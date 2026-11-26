@@ -6,7 +6,8 @@ requires-python = ">=3.11"
 [tool.uv.workspace]
 members = [
     "shared",
-    "services/*",
+    "services/gateway",
+    "services/reflexd",
     "hermes/plugins/*",
 ]
 

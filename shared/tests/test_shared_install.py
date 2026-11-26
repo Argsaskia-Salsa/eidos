@@ -2,7 +2,10 @@ import os
 import subprocess
 import sys
 
+import pytest
 
+
+@pytest.mark.slow
 def test_shared_package_installs() -> None:
     """Test that the shared package can be installed in development mode."""
     # Run from the shared directory

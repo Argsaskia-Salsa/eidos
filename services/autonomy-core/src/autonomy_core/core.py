@@ -1,0 +1,296 @@
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from eidos_shared.types import (
+    CouplingType,
+    SystemState,
+)
+
+from autonomy_core.agenda import AgendaEngine
+from autonomy_core.config import AutonomyConfig
+from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
+from autonomy_core.governance import GovernanceEngine
+from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
+from autonomy_core.state import StateVector, StateVectorPersistence
+from autonomy_core.stress import StressDetector, StressSignal
+
+
+@dataclass
+class TickResult:
+    """Result of a single autonomy tick."""
+
+    tick_count: int
+    timestamp: datetime
+    stress_signal: StressSignal
+    apperception_mode: str | None = None
+    coherence: float | None = None
+    desire_cycle_run: bool = False
+    goals_generated: int = 0
+    preventive_plans: int = 0
+    top_action: str | None = None
+    governance_passed: bool = True
+    governance_reason: str | None = None
+    action_executed: bool = False
+    learn_signal: dict[str, Any] | None = None
+    state_persisted: bool = False
+    dream_cycle_triggered: bool = False
+    error: str | None = None
+
+
+class AutonomousCore:
+    """Main autonomous agent core with dependency injection."""
+
+    def __init__(
+        self,
+        config: AutonomyConfig,
+        agenda_engine: AgendaEngine,
+        desire_engine: IntrinsicDesireEngine,
+        motive_hierarchy: MotiveHierarchy,
+        governance_engine: GovernanceEngine,
+        stress_detector: StressDetector,
+        state_vector: StateVector,
+        state_persistence: StateVectorPersistence,
+        apperception_client: ApperceptionClient,
+        predict_learn_client: PredictLearnClient,
+        reflexd_client: ReflexdClient,
+    ):
+        self.config = config
+        self.agenda = agenda_engine
+        self.desire_engine = desire_engine
+        self.motive_hierarchy = motive_hierarchy
+        self.governance = governance_engine
+        self.stress_detector = stress_detector
+        self.state = state_vector
+        self.state_persistence = state_persistence
+        self.apperception_client = apperception_client
+        self.predict_learn_client = predict_learn_client
+        self.reflexd_client = reflexd_client
+
+        self._tick_count = 0
+        self._running = False
+
+    async def autonomous_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
+        """Execute one autonomous tick cycle."""
+        self._tick_count += 1
+        start_time = datetime.now(UTC)
+
+        result = TickResult(
+            tick_count=self._tick_count,
+            timestamp=start_time,
+            stress_signal=StressSignal(
+                level=0.0,
+                source="A_W",
+                coupling_type=CouplingType.TACTICAL_A_W,
+                timestamp=start_time,
+            ),
+        )
+
+        try:
+            system_state = self._build_system_state()
+
+            stress_signal = self.stress_detector.detect(system_state)
+            result.stress_signal = stress_signal
+            system_state.stress_level = stress_signal.level
+            system_state.stress_source = stress_signal.source
+
+            apperception_result = await self._perceive(system_state, external_input)
+            result.apperception_mode = apperception_result.mode.value
+            result.coherence = apperception_result.coherence
+            mass = apperception_result.synthesized_mass
+            system_state.valence = mass.get("valence", system_state.valence)
+            system_state.arousal = mass.get("arousal", system_state.arousal)
+            system_state.clarity = mass.get("clarity", system_state.clarity)
+
+            desire_cycle_run = await self._maybe_run_desire_cycle(system_state)
+            result.desire_cycle_run = desire_cycle_run
+
+            preventive_plans = await self._predict(system_state)
+            result.preventive_plans = len(preventive_plans)
+
+            goals_generated = self._generate_goals(system_state)
+            result.goals_generated = goals_generated
+
+            self.agenda.reprioritize(system_state)
+
+            top_action = await self._govern_and_activate(system_state, preventive_plans)
+            result.top_action = top_action.get("tool") if top_action else None
+            result.governance_passed = top_action is not None
+            result.governance_reason = "governance blocked" if top_action is None else "passed"
+            result.action_executed = top_action is not None
+
+            await self._learn(system_state, preventive_plans, top_action)
+            result.learn_signal = {"status": "completed"}
+
+            self.state_persistence.save(self.state)
+            result.state_persisted = True
+
+            dream_triggered = await self._maybe_trigger_dream_cycle()
+            result.dream_cycle_triggered = dream_triggered
+
+        except Exception as e:
+            result.error = str(e)
+
+        return result
+
+    def _build_system_state(self) -> SystemState:
+        """Build SystemState from current state vector."""
+        return self.state.to_system_state()
+
+    async def _perceive(
+        self, system_state: SystemState, external_input: dict[str, Any] | None
+    ) -> Any:
+        """Call apperception service via MCP."""
+        mass = {
+            "raw_perception": external_input or {},
+            "stress": system_state.stress_level,
+            "chosen_family": system_state.leading_motive,
+            "soul_signature": system_state.active_couplings,
+        }
+
+        try:
+            response = await self.apperception_client.apperceive(mass)
+            from eidos_shared.types import ApperceptionResult
+            return ApperceptionResult(
+                mode=response.get("mode", "normal"),
+                coherence=response.get("coherence", 0.5),
+                synthesized_mass=response.get("synthesized_mass", {}),
+                stress_level=response.get("stress_level", 0.0),
+            )
+        except Exception:
+            from eidos_shared.types import ApperceptionMode, ApperceptionResult
+            return ApperceptionResult(
+                mode=ApperceptionMode.NORMAL,
+                coherence=0.5,
+                synthesized_mass={},
+                stress_level=system_state.stress_level,
+            )
+
+    async def _maybe_run_desire_cycle(self, system_state: SystemState) -> bool:
+        """Run desire cycle if due."""
+        if not self.state.desire_cycle_due(self.config.desire_cycle_interval_hours):
+            return False
+
+        desires = self.desire_engine.generate_desires(system_state)
+        leading_motive = self.motive_hierarchy.select_leading(system_state, desires)
+
+        system_state.leading_motive = leading_motive.leading_motive
+        system_state.valence = leading_motive.valence
+
+        goal_specs = self.desire_engine.create_goal_specs(desires)
+        for goal in goal_specs:
+            self.agenda.enqueue(goal)
+
+        self.state.last_desire_cycle = datetime.now(UTC)
+        return True
+
+    async def _predict(self, system_state: SystemState) -> list[Any]:
+        """Call predict-learn service for preventive branching."""
+        candidates = self._generate_action_candidates(system_state)
+        if not candidates:
+            return []
+
+        try:
+            response = await self.predict_learn_client.predict(candidates, system_state)
+            return response.get("plans", [])
+        except Exception:
+            return []
+
+    def _generate_action_candidates(self, system_state: SystemState) -> list[dict[str, Any]]:
+        """Generate action candidates from agenda and preventive plans."""
+        candidates = []
+        pending = self.agenda.get_pending()
+        for intent in pending[:5]:
+            candidates.append({
+                "tool": intent.assigned_t1_tool or "speak",
+                "description": intent.goal_spec.description,
+                "parameters": {"text": intent.goal_spec.description},
+                "goal_spec": intent.goal_spec,
+                "intent_id": intent.id,
+            })
+        return candidates
+
+    def _generate_goals(self, system_state: SystemState) -> int:
+        """Generate additional goals from desire engine."""
+        desires = self.desire_engine.generate_desires(system_state)
+        goal_specs = self.desire_engine.create_goal_specs(desires)
+        for goal in goal_specs:
+            self.agenda.enqueue(goal)
+        return len(goal_specs)
+
+    async def _govern_and_activate(
+        self, system_state: SystemState, preventive_plans: list[Any]
+    ) -> dict[str, Any] | None:
+        """Run governance checks and activate top action."""
+        top_intent = self.agenda.pop_next_action()
+        if not top_intent:
+            return None
+
+        action = {
+            "tool": top_intent.assigned_t1_tool or "speak",
+            "description": top_intent.goal_spec.description,
+            "parameters": {"text": top_intent.goal_spec.description},
+            "goal_spec": top_intent.goal_spec,
+        }
+
+        if not self.governance.check(action, system_state, top_intent.goal_spec):
+            self.agenda.block_intent(top_intent, "governance")
+            return None
+
+        try:
+            await self.reflexd_client.execute_tool(action["tool"], action["parameters"])
+            self.agenda.complete_intent(top_intent)
+            return action
+        except Exception:
+            self.agenda.fail_intent(top_intent)
+            return None
+
+    async def _learn(
+        self, system_state: SystemState, preventive_plans: list[Any], action: dict[str, Any] | None
+    ) -> None:
+        """Call predict-learn service for learning step."""
+        if not preventive_plans or not action:
+            return
+
+        predicted = preventive_plans[0].get("predicted_state", {}) if preventive_plans else {}
+        actual = {
+            "valence": system_state.valence,
+            "arousal": system_state.arousal,
+            "clarity": system_state.clarity,
+        }
+
+        try:
+            await self.predict_learn_client.learn(predicted, actual)
+        except Exception:
+            pass
+
+    async def _maybe_trigger_dream_cycle(self) -> bool:
+        """Trigger dream cycle if due."""
+        if not self.state.dream_cycle_due(self.config.dream_cycle_interval_hours):
+            return False
+
+        self.state.last_dream_cycle = datetime.now(UTC)
+        return True
+
+    def inject_event(self, event_type: str, data: dict[str, Any]) -> None:
+        """Inject external event into the system."""
+        if event_type == "perception":
+            pass
+        elif event_type == "goal":
+            if "goal_spec" in data:
+                from eidos_shared.types import GoalSpec
+                goal = GoalSpec(**data["goal_spec"])
+                self.agenda.enqueue(goal)
+
+    def get_coupling_health(self) -> dict[CouplingType, float]:
+        """Get current coupling health."""
+        return {CouplingType(k): v for k, v in self.state.active_couplings.items()}
+
+    def shutdown(self) -> None:
+        """Graceful shutdown."""
+        self._running = False
+        self.state_persistence.save(self.state)
+
+    @property
+    def tick_count(self) -> int:
+        return self._tick_count

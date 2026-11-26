@@ -1,0 +1,13 @@
+[Unit]
+Description=Autonomy Core Tick Timer (30s)
+Documentation=https://github.com/eidos/eidos
+Requires=autonomy-core.service
+
+[Timer]
+OnCalendar=*:0/30
+AccuracySec=1s
+Persistent=true
+WakeSystem=false
+
+[Install]
+WantedBy=timers.target

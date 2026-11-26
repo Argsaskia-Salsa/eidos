@@ -1,0 +1,222 @@
+import asyncio
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+from eidos_shared.types import ApperceptionResult, PreventivePlan
+from tenacity import retry, stop_after_attempt, wait_exponential
+
+
+@dataclass
+class CircuitBreakerState:
+    """Circuit breaker state tracking."""
+
+    failures: int = 0
+    last_failure: datetime | None = None
+    state: str = "closed"
+    opened_at: datetime | None = None
+
+
+class CircuitBreaker:
+    """Circuit breaker for MCP calls."""
+
+    def __init__(
+        self,
+        failure_threshold: int = 5,
+        recovery_timeout: float = 60.0,
+        half_open_max_calls: int = 3,
+    ):
+        self.failure_threshold = failure_threshold
+        self.recovery_timeout = recovery_timeout
+        self.half_open_max_calls = half_open_max_calls
+        self._state = CircuitBreakerState()
+        self._half_open_calls = 0
+        self._lock = asyncio.Lock()
+
+    async def call(self, func, *args, **kwargs):
+        """Execute function with circuit breaker protection."""
+        async with self._lock:
+            if not await self._can_execute():
+                raise CircuitBreakerOpenError("Circuit breaker is open")
+
+        try:
+            result = await func(*args, **kwargs)
+            await self._on_success()
+            return result
+        except Exception:
+            await self._on_failure()
+            raise
+
+    async def _can_execute(self) -> bool:
+        if self._state.state == "closed":
+            return True
+
+        if self._state.state == "open":
+            if self._state.opened_at:
+                elapsed = (datetime.now(UTC) - self._state.opened_at).total_seconds()
+                if elapsed >= self.recovery_timeout:
+                    self._state.state = "half_open"
+                    self._half_open_calls = 0
+                    return True
+            return False
+
+        if self._state.state == "half_open":
+            return self._half_open_calls < self.half_open_max_calls
+
+        return False
+
+    async def _on_success(self) -> None:
+        async with self._lock:
+            if self._state.state == "half_open":
+                self._half_open_calls += 1
+                if self._half_open_calls >= self.half_open_max_calls:
+                    self._state.state = "closed"
+                    self._state.failures = 0
+            elif self._state.state == "closed":
+                self._state.failures = max(0, self._state.failures - 1)
+
+    async def _on_failure(self) -> None:
+        async with self._lock:
+            self._state.failures += 1
+            self._state.last_failure = datetime.now(UTC)
+
+            if self._state.state == "half_open":
+                self._state.state = "open"
+                self._state.opened_at = datetime.now(UTC)
+            elif self._state.state == "closed" and self._state.failures >= self.failure_threshold:
+                self._state.state = "open"
+                self._state.opened_at = datetime.now(UTC)
+
+    def get_state(self) -> dict[str, Any]:
+        last_failure = self._state.last_failure
+        return {
+            "state": self._state.state,
+            "failures": self._state.failures,
+            "last_failure": last_failure.isoformat() if last_failure else None,
+        }
+
+
+class CircuitBreakerOpenError(Exception):
+    """Raised when circuit breaker is open."""
+
+
+class BaseMCPClient:
+    """Base MCP client with retry, timeout, and circuit breaker."""
+
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float = 30.0,
+        max_retries: int = 3,
+        failure_threshold: int = 5,
+        recovery_timeout: float = 60.0,
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self._client = httpx.AsyncClient(timeout=timeout)
+        self._circuit_breaker = CircuitBreaker(failure_threshold, recovery_timeout)
+
+    @retry(
+        wait=wait_exponential(multiplier=1, min=1, max=10),
+        stop=stop_after_attempt(3),
+        reraise=True,
+    )
+    async def _call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        return await self._circuit_breaker.call(self._do_call_tool, tool_name, arguments)
+
+    async def _do_call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        resp = await self._client.post(
+            f"{self.base_url}/tools/{tool_name}",
+            json={"arguments": arguments},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def health_check(self) -> bool:
+        try:
+            resp = await self._client.get(f"{self.base_url}/health", timeout=5.0)
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+    def get_circuit_breaker_state(self) -> dict[str, Any]:
+        return self._circuit_breaker.get_state()
+
+
+class ApperceptionClient(BaseMCPClient):
+    """MCP client for Apperception service."""
+
+    async def apperceive(self, mass: dict[str, Any]) -> ApperceptionResult:
+        """Call apperceive tool."""
+        response = await self._call_tool("apperceive", {"mass": mass})
+
+        return ApperceptionResult(
+            mode=response.get("mode", "normal"),
+            coherence=response.get("coherence", 0.5),
+            synthesized_mass=response.get("synthesized_mass", {}),
+            stress_level=response.get("stress_level", 0.0),
+        )
+
+
+class PredictLearnClient(BaseMCPClient):
+    """MCP client for Predict-Learn service."""
+
+    async def predict(
+        self, candidates: list[dict[str, Any]], system_state: dict[str, Any]
+    ) -> list[PreventivePlan]:
+        """Call predict tool for preventive branching."""
+        response = await self._call_tool("predict", {
+            "candidates": candidates,
+            "system_state": system_state,
+        })
+
+        plans = []
+        for p in response.get("plans", []):
+            plans.append(PreventivePlan(
+                action=p.get("action", {}),
+                predicted_state=p.get("predicted_state", {}),
+                acceptor_score=p.get("acceptor_score", {}),
+                confidence=p.get("confidence", 0.0),
+            ))
+        return plans
+
+    async def learn(self, prediction: dict[str, Any], actual: dict[str, Any]) -> dict[str, Any]:
+        """Call learn tool for learning step."""
+        response = await self._call_tool("learn", {
+            "prediction": prediction,
+            "actual": actual,
+        })
+        return response
+
+    async def model_status(self) -> dict[str, Any]:
+        """Get model status."""
+        response = await self._call_tool("model_status", {})
+        return response
+
+
+class ReflexdClient(BaseMCPClient):
+    """MCP client for Reflexd service (T2→T1 bridge)."""
+
+    async def execute_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Execute a T1 tool via reflexd."""
+        return await self._call_tool(tool_name, arguments)
+
+    async def move_head(self, angles: dict[str, float]) -> dict[str, Any]:
+        return await self.execute_tool("move_head", {"angles": angles})
+
+    async def set_face(self, avatar: str) -> dict[str, Any]:
+        return await self.execute_tool("set_face", {"avatar": avatar})
+
+    async def set_led(self, pattern: str, color: str | None = None) -> dict[str, Any]:
+        args = {"pattern": pattern}
+        if color:
+            args["color"] = color
+        return await self.execute_tool("set_led", args)
+
+    async def speak(self, text: str) -> dict[str, Any]:
+        return await self.execute_tool("speak", {"text": text})

@@ -1,0 +1,30 @@
+[Unit]
+Description=Eidos Autonomy Core
+Documentation=https://github.com/eidos/eidos
+After=network.target apperception.service predict-learn.service reflexd.service
+Requires=apperception.service predict-learn.service reflexd.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/autonomy-core
+ExecStart=%h/projects/eidos/.venv/bin/python -m autonomy_core
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=autonomy-core
+
+# Resource limits
+MemoryMax=512M
+CPUQuota=50%
+
+# Security
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.config/eidos
+
+[Install]
+WantedBy=default.target
