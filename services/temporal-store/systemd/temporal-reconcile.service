@@ -1,0 +1,7 @@
+[Unit]
+Description=Run Temporal Reconciliation
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/eidos/services/temporal-store
+ExecStart=%h/projects/eidos/.venv/bin/python -m temporal_store.reconcile

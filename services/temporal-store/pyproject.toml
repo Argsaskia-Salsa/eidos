@@ -1,0 +1,55 @@
+[project]
+name = "temporal-store"
+version = "0.1.0"
+description = "Eidos Temporal Store - SQLite event store with reconciliation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "eidos-shared @ file:///C:/Development/Erika/eidos/shared",
+    "sqlalchemy",
+    "aiosqlite",
+    "pyyaml",
+]
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "pytest-mock",
+    "ruff",
+    "mypy",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["temporal_store*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+select = ["E", "W", "F", "I", "C4", "PIE", "RUF", "UP"]
+ignore = [
+    "BLE001",
+    "S101",
+    "T201",
+]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+strict_optional = true
+no_implicit_optional = true
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+pythonpath = ["src"]

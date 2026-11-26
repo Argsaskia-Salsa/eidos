@@ -1,0 +1,10 @@
+[Unit]
+Description=Temporal Reconciliation (every 6h)
+
+[Timer]
+OnCalendar=*:0/6
+AccuracySec=1m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
