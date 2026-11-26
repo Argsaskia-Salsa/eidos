@@ -1,0 +1,17 @@
+[Unit]
+Description=Eidos Predict-Learn Service
+After=network.target hindsight.service
+Requires=hindsight.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/predict-learn
+ExecStart=%h/projects/eidos/.venv/bin/python -m predict_learn.mcp_server
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos/services/predict-learn/src:%h/projects/eidos/shared/src
+Environment=PREDICT_LEARN_HINDSIGHT_URL=http://localhost:8888
+Environment=PREDICT_LEARN_HINDSIGHT_BANK=hermes
+
+[Install]
+WantedBy=default.target

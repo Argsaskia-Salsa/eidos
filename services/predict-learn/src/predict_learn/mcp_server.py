@@ -1,0 +1,256 @@
+"""
+MCP Server for Predict-Learn Service.
+
+Tools:
+- predict: Generate preventive plans for action candidates
+- learn: Compare prediction vs actual, update forward model
+- model_status: Return forward model statistics
+"""
+
+import logging
+
+from fastmcp import FastMCP
+
+from .acceptor import Acceptor
+from .config import PredictLearnConfig
+from .continual import ContinualCouplingFormation
+from .forward_model import ForwardModel
+from .hindsight_client import HindsightClient
+from .learn_step import LearnStep
+from .predict_step import PredictStep
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Global service instances (initialized on startup)
+_forward_model: ForwardModel | None = None
+_acceptor: Acceptor | None = None
+_predict_step: PredictStep | None = None
+_learn_step: LearnStep | None = None
+_continual: ContinualCouplingFormation | None = None
+_hindsight_client: HindsightClient | None = None
+_config: PredictLearnConfig | None = None
+
+
+def initialize_services(config: PredictLearnConfig | None = None) -> None:
+    """Initialize all service components."""
+    global _forward_model, _acceptor, _predict_step, _learn_step, _continual, _hindsight_client, _config
+
+    _config = config or PredictLearnConfig()
+    _forward_model = ForwardModel(_config)
+    _acceptor = Acceptor(_config)
+    _hindsight_client = HindsightClient(
+        base_url=_config.hindsight_url,
+        bank=_config.hindsight_bank,
+        config=_config,
+    )
+    _predict_step = PredictStep(
+        forward_model=_forward_model,
+        acceptor=_acceptor,
+        hindsight_client=_hindsight_client,
+        config=_config,
+    )
+    _learn_step = LearnStep(
+        forward_model=_forward_model,
+        hindsight_client=_hindsight_client,
+        config=_config,
+    )
+    _continual = ContinualCouplingFormation(
+        forward_model=_forward_model,
+        meaning_engine=None,  # Would be injected in full implementation
+        config=_config,
+    )
+
+    # Try to load existing model
+    if _config.model_path.exists():
+        try:
+            _forward_model = ForwardModel.load(_config.model_path, _config)
+            logger.info(f"Loaded forward model from {_config.model_path}")
+        except Exception as e:
+            logger.warning(f"Failed to load model: {e}")
+
+    logger.info("Predict-Learn services initialized")
+
+
+# Create MCP server
+mcp = FastMCP("predict-learn")
+
+
+@mcp.tool()
+async def predict(candidates: list[dict], state: dict) -> list[dict]:
+    """
+    Generate preventive plans for action candidates.
+
+    Args:
+        candidates: List of action candidates with id, type, params, description
+        state: Current system state with valence, arousal, clarity, stress_level, etc.
+
+    Returns:
+        List of preventive plans with predicted state, acceptor score, and confidence
+    """
+    if _predict_step is None:
+        initialize_services()
+    assert _predict_step is not None
+
+    plans = _predict_step.preventive_branching(candidates, state)
+
+    return [
+        {
+            "action": plan.action,
+            "predicted_state": plan.predicted_state,
+            "acceptor_score": {
+                "viability": plan.acceptor_score.viability,
+                "valence": plan.acceptor_score.valence,
+                "arousal": plan.acceptor_score.arousal,
+                "clarity": plan.acceptor_score.clarity,
+            },
+            "confidence": plan.confidence,
+            "hindsight_confidence_boost": plan.hindsight_confidence_boost,
+        }
+        for plan in plans
+    ]
+
+
+@mcp.tool()
+async def learn(prediction: dict, actual: dict) -> dict:
+    """
+    Compare prediction vs actual, update forward model.
+
+    Args:
+        prediction: Dict with predicted_valence, predicted_arousal, predicted_clarity
+        actual: Dict with actual_valence, actual_arousal, actual_clarity, goal_id, motivation_index
+
+    Returns:
+        Dict with learning signal and update status
+    """
+    if _learn_step is None:
+        initialize_services()
+    assert _learn_step is not None
+
+    training_features = actual.pop("training_features", None)
+    if training_features is not None:
+        import numpy as np
+        training_features = np.array(training_features, dtype=np.float32)
+
+    motivation_index = actual.pop("motivation_index", 0.5)
+
+    signal = _learn_step.compare(
+        prediction=prediction,
+        actual=actual,
+        motivation_index=motivation_index,
+        training_features=training_features,
+    )
+
+    return {
+        "learning_signal": {
+            "valence_error": signal.valence_error,
+            "arousal_error": signal.arousal_error,
+            "clarity_error": signal.clarity_error,
+            "total_error": signal.total_error,
+            "scaled_valence_error": signal.scaled_valence_error,
+            "scaled_arousal_error": signal.scaled_arousal_error,
+            "scaled_clarity_error": signal.scaled_clarity_error,
+            "scaled_total_error": signal.scaled_total_error,
+            "motivation_index": signal.motivation_index,
+            "learning_rate_scale": signal.learning_rate_scale,
+        },
+        "forward_model_loss": signal.forward_model_loss,
+        "forward_model_updated": signal.forward_model_updated,
+    }
+
+
+@mcp.tool()
+async def model_status() -> dict:
+    """
+    Return forward model statistics.
+
+    Returns:
+        Dict with sample count, replay buffer size, loss stats
+    """
+    if _forward_model is None:
+        initialize_services()
+    assert _forward_model is not None
+
+    stats = _forward_model.get_stats()
+
+    # Add continual formation status
+    continual_status = {}
+    if _continual:
+        continual_status = _continual.get_status()
+
+    return {
+        "forward_model": stats,
+        "continual_formation": continual_status,
+        "model_path": str(_config.model_path) if _config else "",
+        "is_trained_enough": _forward_model.is_trained_enough,
+    }
+
+
+@mcp.tool()
+async def continual_step(
+    stress_level: float,
+    prediction_errors: dict[str, float],
+) -> dict:
+    """
+    Run continual coupling formation step.
+
+    Args:
+        stress_level: Current stress level (0-1)
+        prediction_errors: Dict of coupling_type -> prediction error
+
+    Returns:
+        Dict with new couplings formed
+    """
+    if _continual is None:
+        initialize_services()
+    assert _continual is not None
+
+    new_couplings = _continual.step(stress_level, prediction_errors)
+
+    return {
+        "new_couplings": [
+            {
+                "coupling_type": c.coupling_type,
+                "name": c.name,
+                "viability_score": c.viability_score,
+                "meaning_confidence": c.meaning_confidence,
+                "committed_at": c.committed_at.isoformat() if c.committed_at else "",
+            }
+            for c in new_couplings
+        ],
+        "status": _continual.get_status(),
+    }
+
+
+@mcp.tool()
+async def health_check() -> dict:
+    """Health check endpoint."""
+    hindsight_healthy = False
+    if _hindsight_client:
+        hindsight_healthy = await _hindsight_client.health_check()
+
+    return {
+        "status": "healthy",
+        "services": {
+            "forward_model": _forward_model is not None,
+            "acceptor": _acceptor is not None,
+            "predict_step": _predict_step is not None,
+            "learn_step": _learn_step is not None,
+            "continual_formation": _continual is not None,
+            "hindsight_client": hindsight_healthy,
+        },
+    }
+
+
+def main() -> None:
+    """Entry point for running the MCP server."""
+
+    # Initialize services
+    initialize_services()
+
+    # Run MCP server
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

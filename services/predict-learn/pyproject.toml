@@ -1,0 +1,60 @@
+[project]
+name = "predict-learn"
+version = "0.1.0"
+description = "Eidos Predict-Learn Service: Forward Model + Preventive Branching + Acceptor Comparator"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "eidos-shared>=0.1.0",
+    "numpy>=1.26.0",
+    "scipy>=1.11.0",
+    "torch>=2.1.0",
+    "pyyaml>=6.0",
+    "fastmcp>=0.1.0",
+    "httpx>=0.25.0",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-mock>=3.12.0",
+    "ruff>=0.1.0",
+    "mypy>=1.7.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["predict_learn*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+select = ["E", "W", "F", "I", "C4", "PIE", "RUF", "UP"]
+ignore = [
+    "BLE001",
+    "S101",
+    "T201",
+]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+strict_optional = true
+no_implicit_optional = true
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
