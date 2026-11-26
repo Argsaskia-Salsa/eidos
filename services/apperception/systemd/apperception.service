@@ -1,0 +1,14 @@
+[Unit]
+Description=Eidos Apperception Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/apperception
+ExecStart=%h/projects/eidos/.venv/bin/python -m apperception.mcp_server
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos
+
+[Install]
+WantedBy=default.target
