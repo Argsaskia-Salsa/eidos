@@ -34,6 +34,7 @@ test_order = [
     "test_unit.py",
     "test_integration.py"
 ]
+pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py311"
