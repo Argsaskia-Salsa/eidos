@@ -1,0 +1,14 @@
+[Unit]
+Description=Eidos Temporal Store Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/temporal-store
+ExecStart=%h/projects/eidos/.venv/bin/python -m temporal_store.mcp_server
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos
+
+[Install]
+WantedBy=default.target

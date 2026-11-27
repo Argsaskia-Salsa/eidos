@@ -250,7 +250,7 @@ class ApperceptionLayer:
 
     def begin_synthesis(self, apperceptive_mass: dict | None = None) -> None:
         """Step 2: APPERCEPTIVE MASS - Load accumulated experience."""
-        if apperceptive_mass:
+        if apperceptive_mass is not None and isinstance(apperceptive_mass, dict):
             self.apperceptive_mass.update(apperceptive_mass)
 
         self.mode = ApperceptionMode.SYNTHESIZING
@@ -362,15 +362,16 @@ class ApperceptionLayer:
 
     def apperceive(
         self,
-        prompt_embedding: np.ndarray | str,
-        context: dict,
         apperceptive_mass: dict | None = None,
+        prompt_embedding: np.ndarray | str = "stress analysis",
+        context: dict | None = None,
     ) -> ApperceptionResult:
         """
         Full apperception pipeline: perception -> mass -> synthesis ->
         crystallization -> self-awareness -> action.
         Returns ApperceptionResult.
         """
+        context = context or {}
         self.receive_perception(prompt_embedding, context)
         self.begin_synthesis(apperceptive_mass)
 

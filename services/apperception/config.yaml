@@ -1,0 +1,6 @@
+crystallization_threshold: 0.7
+white_noise_dim: 64
+ou_theta: 0.15
+ou_sigma: 0.3
+filter_metrics: true
+log_level: INFO

@@ -39,7 +39,7 @@ def _parse_mass(mass_dict: dict[str, Any]) -> ApperceptiveMass:
 
 @mcp.tool()
 async def apperceive(mass: dict[str, Any]) -> dict[str, Any]:
-    """Run 5-stage apperception synthesis."""
+    """Run 5-stage apperception synthesis. Accepts single mass dict with chosen_family, soul_signature, stress, session_context."""
     logger.info("MCP tool apperceive called")
 
     parsed_mass = _parse_mass(mass)
@@ -48,9 +48,9 @@ async def apperceive(mass: dict[str, Any]) -> dict[str, Any]:
     context = mass.get("context", {})
 
     result: ApperceptionResult = _layer.apperceive(
+        apperceptive_mass=parsed_mass.__dict__,
         prompt_embedding=prompt_embedding,
         context=context,
-        apperceptive_mass=parsed_mass.__dict__,
     )
 
     return {

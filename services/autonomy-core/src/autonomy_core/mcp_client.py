@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
 from eidos_shared.types import ApperceptionResult, PreventivePlan
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -23,13 +24,14 @@ class CircuitBreaker:
 
     def __init__(
         self,
-        failure_threshold: int = 5,
-        recovery_timeout: float = 60.0,
-        half_open_max_calls: int = 3,
+        failure_threshold: int | None = None,
+        recovery_timeout: float | None = None,
+        half_open_max_calls: int | None = None,
     ):
-        self.failure_threshold = failure_threshold
-        self.recovery_timeout = recovery_timeout
-        self.half_open_max_calls = half_open_max_calls
+        config = DEFAULT_CIRCUIT_BREAKER_CONFIG
+        self.failure_threshold = failure_threshold if failure_threshold is not None else config.failure_threshold
+        self.recovery_timeout = recovery_timeout if recovery_timeout is not None else config.recovery_timeout
+        self.half_open_max_calls = half_open_max_calls if half_open_max_calls is not None else config.half_open_max_calls
         self._state = CircuitBreakerState()
         self._half_open_calls = 0
         self._lock = asyncio.Lock()
@@ -109,14 +111,19 @@ class BaseMCPClient:
         base_url: str,
         timeout: float = 30.0,
         max_retries: int = 3,
-        failure_threshold: int = 5,
-        recovery_timeout: float = 60.0,
+        failure_threshold: int | None = None,
+        recovery_timeout: float | None = None,
+        half_open_max_calls: int | None = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
         self._client = httpx.AsyncClient(timeout=timeout)
-        self._circuit_breaker = CircuitBreaker(failure_threshold, recovery_timeout)
+        self._circuit_breaker = CircuitBreaker(
+            failure_threshold=failure_threshold,
+            recovery_timeout=recovery_timeout,
+            half_open_max_calls=half_open_max_calls,
+        )
 
     @retry(
         wait=wait_exponential(multiplier=1, min=1, max=10),
@@ -207,16 +214,22 @@ class ReflexdClient(BaseMCPClient):
         return await self._call_tool(tool_name, arguments)
 
     async def move_head(self, angles: dict[str, float]) -> dict[str, Any]:
-        return await self.execute_tool("move_head", {"angles": angles})
+        """Move head using new EffectGateway tool (angles in radians: yaw, pitch, roll)."""
+        return await self.execute_tool("move_head_angles", {"angles": angles})
 
-    async def set_face(self, avatar: str) -> dict[str, Any]:
-        return await self.execute_tool("set_face", {"avatar": avatar})
+    async def set_face(self, avatar: str, intensity: float = 1.0) -> dict[str, Any]:
+        """Set face avatar using new EffectGateway tool."""
+        return await self.execute_tool("set_face", {"avatar": avatar, "intensity": intensity})
 
-    async def set_led(self, pattern: str, color: str | None = None) -> dict[str, Any]:
-        args = {"pattern": pattern}
-        if color:
-            args["color"] = color
-        return await self.execute_tool("set_led", args)
+    async def set_led(self, pattern: str, color: str | None = None, duration: float = 0.0) -> dict[str, Any]:
+        """Set LED pattern using new EffectGateway tool."""
+        args = {"pattern": pattern, "color": color or "white", "duration": duration}
+        return await self.execute_tool("set_led_pattern", args)
 
-    async def speak(self, text: str) -> dict[str, Any]:
-        return await self.execute_tool("speak", {"text": text})
+    async def speak(self, text: str, voice: str = "default") -> dict[str, Any]:
+        """Speak text using new EffectGateway tool."""
+        return await self.execute_tool("speak", {"text": text, "voice": voice})
+
+    async def get_robot_state(self) -> dict[str, Any]:
+        """Get robot state using new EffectGateway tool."""
+        return await self.execute_tool("get_robot_state", {})

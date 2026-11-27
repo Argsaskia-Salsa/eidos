@@ -262,7 +262,7 @@ class TestConfigurationFromEnv:
     def test_default_half_open_delay(self):
         with patch.dict(os.environ, {}, clear=True):
             from reflexd.circuit_breaker import CB_HALF_OPEN_DELAY
-            assert CB_HALF_OPEN_DELAY == 30.0
+            assert CB_HALF_OPEN_DELAY == 60.0
 
     def test_custom_half_open_delay_from_env(self):
         with patch.dict(os.environ, {"CB_HALF_OPEN_DELAY": "60"}):
@@ -280,7 +280,7 @@ class TestConfigurationFromEnv:
             importlib.reload(cb_module)
             assert cb_module.CB_FAILURE_THRESHOLD == 5
             assert cb_module.CB_RETRY_DELAYS == [0.1, 0.3, 1.0]
-            assert cb_module.CB_HALF_OPEN_DELAY == 30.0
+            assert cb_module.CB_HALF_OPEN_DELAY == 60.0
 
 
 class TestCreateCircuitBreakerFactory:

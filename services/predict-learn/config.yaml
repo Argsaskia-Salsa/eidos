@@ -1,0 +1,10 @@
+predict_horizon_hours: 24
+predict_weight: 0.5
+viability_threshold: 0.5
+learning_rate: 0.01
+replay_interval: 50
+mlp_hidden_dims:
+- 128
+- 64
+- 32
+log_level: INFO

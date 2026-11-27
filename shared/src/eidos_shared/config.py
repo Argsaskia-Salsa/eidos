@@ -1,6 +1,18 @@
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+@dataclass(frozen=True)
+class CircuitBreakerConfig:
+    """Standardized circuit breaker configuration across services."""
+    failure_threshold: int = 5
+    recovery_timeout: float = 60.0
+    half_open_max_calls: int = 3
+
+
+DEFAULT_CIRCUIT_BREAKER_CONFIG = CircuitBreakerConfig()
 
 
 class BaseServiceSettings(BaseSettings):

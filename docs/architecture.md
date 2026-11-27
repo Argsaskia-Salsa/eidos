@@ -117,15 +117,17 @@ sequenceDiagram
 
 ## Service Ports
 
-| Service       | Port | Protocol | Purpose                             |
-|---------------|------|----------|-------------------------------------|
-| reflexd       | 8770 | MCP      | T2→T1 bridge, event processing      |
-| apperception  | 8780 | MCP      | 5-stage perception synthesis        |
-| predict-learn | 8781 | MCP      | Forward model, preventive branching |
-| identity      | 8782 | MCP      | SoulManager, dream cycle (optional) |
-| gateway       | 8765 | WS       | LLM streaming                       |
-| gateway       | 8767 | MCP      | LLM tool orchestration              |
-| hindsight     | 8888 | HTTP     | Memory bank (external)              |
+| Service            | Port | Protocol | Purpose                              |
+|--------------------|------|----------|--------------------------------------|
+| reflexd            | 8770 | MCP      | T2→T1 bridge, event processing       |
+| apperception       | 8780 | MCP      | 5-stage perception synthesis         |
+| predict-learn      | 8781 | MCP      | Forward model, preventive branching  |
+| identity           | 8782 | MCP      | SoulManager, dream cycle, bicameral  |
+| future-letters     | 8783 | MCP      | Teleological delivery scheduling     |
+| gateway (LLM WS)   | 8765 | WS       | LLM streaming                        |
+| gateway (LLM MCP)  | 8767 | MCP      | LLM tool orchestration               |
+| stackchan-gateway  | 8766 | MCP      | StackChan hardware bridge (MCP)      |
+| hindsight          | 8888 | HTTP     | Memory bank (external)               |
 
 ## Data Directories
 

@@ -84,7 +84,11 @@ async def test_correlation_id_propagation() -> None:
     embedding = np.random.normal(0, 0.1, 256).astype(np.float32)
     context = {"valence": 0.0, "arousal": 0.0, "correlation_id": correlation_id}
 
-    result = layer.apperceive(embedding, context, {})
+    result = layer.apperceive(
+        apperceptive_mass={},
+        prompt_embedding=embedding,
+        context=context,
+    )
 
     assert isinstance(result, ApperceptionResult)
     assert hasattr(layer, "_current_context")

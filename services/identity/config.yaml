@@ -1,0 +1,21 @@
+soul_path: /home/erika/.config/eidos/identity/SOUL.md
+dream_hour: 5
+consolidation_window_days: 7
+voice_configs:
+  tatsuya:
+    type: strategic
+    weight: 1.0
+  miyuki:
+    type: ethical
+    weight: 1.0
+  erika:
+    type: tactical
+    weight: 1.0
+  mikihiko:
+    type: pattern
+    weight: 1.0
+  pixie:
+    type: exploratory
+    weight: 1.0
+llm_gateway_url: http://localhost:8767/mcp
+log_level: INFO

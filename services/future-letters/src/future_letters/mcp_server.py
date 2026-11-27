@@ -7,7 +7,7 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
-from eidos_shared.types import DeliveryPriority, GoalPriority
+from eidos_shared.types import DeliveryPriority, GoalPriority, ScheduledDelivery
 
 from fastmcp import FastMCP
 
@@ -73,13 +73,23 @@ async def schedule(goal_specs: list[dict], now: str) -> list[dict]:
 
 @mcp.tool()
 async def get_due_deliveries(now: str) -> list[dict]:
-    """Get deliveries due in current window."""
-    datetime.fromisoformat(now.replace("Z", "+00:00"))
+    """Get deliveries due in current window from persisted schedule."""
+    current_time = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    scheduled = scheduler.get_scheduled_deliveries()
+    due = scheduler.get_due_deliveries(scheduled, current_time)
 
-    # We need scheduled deliveries - in real usage they come from autonomy-core
-    # For now, return empty list - the caller should provide scheduled deliveries
-    # This is a placeholder - real implementation would get scheduled from storage
-    return []
+    def serialize_delivery(d: ScheduledDelivery) -> dict:
+        return {
+            "goal_spec_id": d.goal_spec_id,
+            "letter_type": d.letter_type,
+            "delivery_time": d.delivery_time.isoformat(),
+            "slot": d.slot,
+            "trigger_hash": d.trigger_hash,
+            "priority": d.priority.name,
+            "cooldown_remaining_hours": d.cooldown_remaining_hours,
+        }
+
+    return [serialize_delivery(d) for d in due]
 
 
 @mcp.tool()

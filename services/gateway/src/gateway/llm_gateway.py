@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 import aiohttp
 
 from .config import GatewayConfig
+from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -25,12 +26,13 @@ class LLMError(Exception):
 class CircuitBreaker:
     def __init__(
         self,
-        failure_threshold: int = 5,
-        recovery_timeout: int = 60,
+        failure_threshold: int | None = None,
+        recovery_timeout: float | None = None,
         expected_exception: type[Exception] = LLMError,
     ):
-        self.failure_threshold = failure_threshold
-        self.recovery_timeout = recovery_timeout
+        config = DEFAULT_CIRCUIT_BREAKER_CONFIG
+        self.failure_threshold = failure_threshold if failure_threshold is not None else config.failure_threshold
+        self.recovery_timeout = recovery_timeout if recovery_timeout is not None else config.recovery_timeout
         self.expected_exception = expected_exception
         self._state = CircuitState.CLOSED
         self._failure_count = 0

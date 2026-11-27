@@ -5,6 +5,8 @@ Teleological Delivery Scheduler — Future-Letters Integration
 import hashlib
 import json
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
 
 from eidos_shared.types import (
     DeliveryDecision,
@@ -33,6 +35,68 @@ class TeleologicalDeliveryScheduler:
         self._skipped_count = 0
         self._suppressed_count = 0
         self._letter_states: dict[str, DeliveryDecision] = {}
+        self._scheduled_deliveries: list[ScheduledDelivery] = []
+        self._persistence_path = config.session_context_dir / "scheduled_deliveries.json"
+        self._load_scheduled_deliveries()
+
+    def _load_scheduled_deliveries(self) -> None:
+        """Load scheduled deliveries from persistence file."""
+        if self._persistence_path.exists():
+            try:
+                with open(self._persistence_path, "r") as f:
+                    data = json.load(f)
+                self._scheduled_deliveries = [
+                    ScheduledDelivery(
+                        goal_spec_id=d["goal_spec_id"],
+                        letter_type=d["letter_type"],
+                        delivery_time=datetime.fromisoformat(d["delivery_time"]),
+                        slot=d["slot"],
+                        trigger_hash=d["trigger_hash"],
+                        priority=DeliveryPriority[d["priority"]],
+                        cooldown_remaining_hours=d["cooldown_remaining_hours"],
+                        goal_spec=GoalSpec(**d["goal_spec"]) if d.get("goal_spec") else None,
+                    )
+                    for d in data
+                ]
+            except Exception:
+                self._scheduled_deliveries = []
+
+    def _save_scheduled_deliveries(self) -> None:
+        """Save scheduled deliveries to persistence file."""
+        try:
+            self._persistence_path.parent.mkdir(parents=True, exist_ok=True)
+            data = []
+            for d in self._scheduled_deliveries:
+                goal_spec_data = None
+                if d.goal_spec:
+                    goal_spec_data = {
+                        "id": d.goal_spec.id,
+                        "letter_type": d.goal_spec.letter_type,
+                        "description": d.goal_spec.description,
+                        "motive": d.goal_spec.motive,
+                        "priority": d.goal_spec.priority.name,
+                        "valence": d.goal_spec.valence,
+                        "prers_dimensions": d.goal_spec.prers_dimensions,
+                        "estimated_effort": d.goal_spec.estimated_effort,
+                        "success_criteria": d.goal_spec.success_criteria,
+                        "source": d.goal_spec.source,
+                        "trigger_hash": d.goal_spec.trigger_hash,
+                        "created_at": d.goal_spec.created_at.isoformat(),
+                    }
+                data.append({
+                    "goal_spec_id": d.goal_spec_id,
+                    "letter_type": d.letter_type,
+                    "delivery_time": d.delivery_time.isoformat(),
+                    "slot": d.slot,
+                    "trigger_hash": d.trigger_hash,
+                    "priority": d.priority.name,
+                    "cooldown_remaining_hours": d.cooldown_remaining_hours,
+                    "goal_spec": goal_spec_data,
+                })
+            with open(self._persistence_path, "w") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
 
     def _compute_trigger_hash(self, state: SystemState, letter_type: str) -> str:
         """Compute hash of trigger conditions for idempotency"""
@@ -395,6 +459,8 @@ class TeleologicalDeliveryScheduler:
             )
             scheduled.append(delivery)
 
+        self._scheduled_deliveries.extend(scheduled)
+        self._save_scheduled_deliveries()
         return scheduled
 
     def _get_cooldown_for_type(self, letter_type: str) -> float:
@@ -454,6 +520,21 @@ class TeleologicalDeliveryScheduler:
             if delivery.delivery_time <= window_end:
                 due.append(delivery)
         return due
+
+    def get_scheduled_deliveries(self) -> list[ScheduledDelivery]:
+        """Get all scheduled deliveries (from persistence)."""
+        return self._scheduled_deliveries
+
+    def clear_scheduled_deliveries(self, goal_spec_ids: list[str] | None = None) -> None:
+        """Clear scheduled deliveries, optionally by goal_spec_id."""
+        if goal_spec_ids is None:
+            self._scheduled_deliveries = []
+        else:
+            self._scheduled_deliveries = [
+                d for d in self._scheduled_deliveries
+                if d.goal_spec_id not in goal_spec_ids
+            ]
+        self._save_scheduled_deliveries()
 
 
 def create_teleological_scheduler(config: FutureLettersConfig) -> TeleologicalDeliveryScheduler:

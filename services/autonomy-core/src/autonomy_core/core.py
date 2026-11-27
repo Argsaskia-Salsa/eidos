@@ -150,9 +150,14 @@ class AutonomousCore:
 
         try:
             response = await self.apperception_client.apperceive(mass)
-            from eidos_shared.types import ApperceptionResult
+            from eidos_shared.types import ApperceptionMode, ApperceptionResult
+            mode_str = response.get("mode", "normal")
+            try:
+                mode = ApperceptionMode(mode_str)
+            except ValueError:
+                mode = ApperceptionMode.NORMAL
             return ApperceptionResult(
-                mode=response.get("mode", "normal"),
+                mode=mode,
                 coherence=response.get("coherence", 0.5),
                 synthesized_mass=response.get("synthesized_mass", {}),
                 stress_level=response.get("stress_level", 0.0),

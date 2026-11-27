@@ -1,0 +1,7 @@
+db_path: /home/erika/.config/eidos/temporal.db
+reconcile_interval_hours: 6
+tag_batches: 100
+alert_tags:
+- error
+- critical
+log_level: INFO

@@ -1,14 +1,41 @@
 #!/usr/bin/env python3
 """Migrate old teleological_config.py + env vars to per-service YAML configs."""
+import sys
 import yaml
 from pathlib import Path
+
+try:
+    sys.path.insert(0, str(Path(__file__).parent.parent.parent / "eidos_tmp" / "projects" / "coupling-architecture" / "src"))
+    from coupling_architecture.teleological_config import CONFIG as OLD_CONFIG
+    HAS_OLD_CONFIG = True
+except ImportError:
+    HAS_OLD_CONFIG = False
+    OLD_CONFIG = None
+
+
+def _get_scheduled_times():
+    if HAS_OLD_CONFIG and OLD_CONFIG:
+        return [t.strftime("%H:%M") for t in OLD_CONFIG.SCHEDULED_TIMES]
+    return ["08:00", "14:00", "20:00"]
+
+
+def _get_cooldown_hours():
+    if HAS_OLD_CONFIG and OLD_CONFIG:
+        return {k: v for k, v in OLD_CONFIG.COOLDOWN_HOURS.items()}
+    return {"CRITICAL": 0, "HIGH": 2, "MEDIUM": 4, "LOW": 8}
+
+
+def _get_max_hours_without_delivery():
+    if HAS_OLD_CONFIG and OLD_CONFIG:
+        return OLD_CONFIG.MAX_HOURS_WITHOUT_DELIVERY
+    return 24
 
 
 SERVICE_CONFIGS = {
     "autonomy-core": {
         "tick_interval": 30,
-        "scheduled_times": ["08:00", "14:00", "20:00"],
-        "cooldown_hours": {"CRITICAL": 0, "HIGH": 2, "MEDIUM": 4, "LOW": 8},
+        "scheduled_times": _get_scheduled_times(),
+        "cooldown_hours": _get_cooldown_hours(),
         "compact_max_delivered_keep": 50,
         "compact_max_total_size_kb": 8,
         "stress_threshold_high": 0.7,
@@ -65,9 +92,9 @@ SERVICE_CONFIGS = {
     "future-letters": {
         "notes_path": str(Path.home() / ".config" / "eidos" / "future-letters" / "notes.md"),
         "session_context_dir": str(Path.home() / ".config" / "eidos" / "future-letters" / "sessions"),
-        "scheduled_times": ["08:00", "14:00", "20:00"],
+        "scheduled_times": _get_scheduled_times(),
         "window_minutes": 30,
-        "cooldown_hours": {"CRITICAL": 0, "HIGH": 2, "MEDIUM": 4, "LOW": 8},
+        "cooldown_hours": _get_cooldown_hours(),
         "compact_max_delivered_keep": 50,
         "compact_max_total_size_kb": 8,
         "log_level": "INFO",

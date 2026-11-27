@@ -1,0 +1,14 @@
+[Unit]
+Description=Eidos LLM Gateway Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/gateway
+ExecStart=%h/projects/eidos/.venv/bin/python -m gateway
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos
+
+[Install]
+WantedBy=default.target

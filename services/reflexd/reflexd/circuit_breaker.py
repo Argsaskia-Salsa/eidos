@@ -5,6 +5,8 @@ import time
 from enum import Enum
 from typing import Any
 
+from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,9 +43,9 @@ def _parse_env_float(env_var: str, default: float) -> float:
         return default
 
 
-CB_FAILURE_THRESHOLD = _parse_env_int("CB_FAILURE_THRESHOLD", 5)
+CB_FAILURE_THRESHOLD = _parse_env_int("CB_FAILURE_THRESHOLD", DEFAULT_CIRCUIT_BREAKER_CONFIG.failure_threshold)
 CB_RETRY_DELAYS = _parse_env_delays("CB_RETRY_DELAYS", "0.1,0.3,1.0")
-CB_HALF_OPEN_DELAY = _parse_env_float("CB_HALF_OPEN_DELAY", 30.0)
+CB_HALF_OPEN_DELAY = _parse_env_float("CB_HALF_OPEN_DELAY", DEFAULT_CIRCUIT_BREAKER_CONFIG.recovery_timeout)
 
 
 class CircuitBreaker:
