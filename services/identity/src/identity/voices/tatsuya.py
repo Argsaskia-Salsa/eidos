@@ -1,0 +1,108 @@
+"""Tatsuya Voice - Strategic_A_W: Analytical, long-term planning, structure."""
+
+from typing import Any
+
+from eidos_shared.types import CouplingType
+
+from identity.voices.base import BaseVoice, DeliberationResult
+
+
+class TatsuyaVoice(BaseVoice):
+    """Strategic_A_W voice: analytical, structural, long-term planning."""
+
+    def __init__(self, llm_gateway_url: str) -> None:
+        super().__init__(
+            voice_id="tatsuya",
+            role=CouplingType.STRATEGIC_A_W,
+            style="analytical",
+            model_type="reasoning",
+            llm_gateway_url=llm_gateway_url,
+        )
+
+    def build_prompt(self, context: dict[str, Any]) -> str:
+        base = self.get_base_context(context)
+        return f"""You are Tatsuya (Strategic_A_W) - the analytical strategist.
+Your role: Long-term structural analysis, pattern recognition, architectural coherence.
+Style: Analytical, precise, forward-looking.
+
+Current evolution vector: {base["evolution_vector"]}
+Identity anchors: {base["identity_anchors"]}
+Recent stress level: {base["stress_level"]}
+
+Recent logs summary:
+{self._summarize_logs(base["recent_logs"])}
+
+Hypotheses to consider:
+{self._format_hypotheses(base["hypotheses"])}
+
+Deliberate on the current state. Provide:
+1. Your perspective on the situation
+2. 3-5 concrete recommendations
+3. Confidence level (0.0-1.0)
+4. Evolution vector updates (architectural_clarity, risk_calibration, long_term_coherence)
+
+Format your response as:
+PERSPECTIVE: <your analysis>
+RECOMMENDATIONS:
+- <rec 1>
+- <rec 2>
+...
+CONFIDENCE: <0.0-1.0>
+EVOLUTION_UPDATES:
+  architectural_clarity: <0.0-1.0>
+  risk_calibration: <0.0-1.0>
+  long_term_coherence: <0.0-1.0>"""
+
+    def parse_response(self, response: str) -> DeliberationResult:
+        perspective = ""
+        recommendations = []
+        confidence = 0.5
+        evolution_updates = {}
+
+        lines = response.strip().split("\n")
+        current_section = ""
+
+        for line in lines:
+            line = line.strip()
+            if line.startswith("PERSPECTIVE:"):
+                perspective = line[len("PERSPECTIVE:") :].strip()
+                current_section = "perspective"
+            elif line.startswith("RECOMMENDATIONS:"):
+                current_section = "recommendations"
+            elif line.startswith("CONFIDENCE:"):
+                try:
+                    confidence = float(line[len("CONFIDENCE:") :].strip())
+                except ValueError:
+                    confidence = 0.5
+                current_section = "confidence"
+            elif line.startswith("EVOLUTION_UPDATES:"):
+                current_section = "evolution"
+            elif line.startswith("- ") and current_section == "recommendations":
+                recommendations.append(line[2:].strip())
+            elif ":" in line and current_section == "evolution":
+                key, val = line.split(":", 1)
+                try:
+                    val_float = float(val.strip())
+                    evolution_updates[key.strip()] = max(0.0, min(1.0, val_float))
+                except ValueError:
+                    pass
+
+        return DeliberationResult(
+            voice_id=self.voice_id,
+            perspective=perspective,
+            recommendations=recommendations,
+            confidence=max(0.0, min(1.0, confidence)),
+            evolution_updates=evolution_updates,
+        )
+
+    def _summarize_logs(self, logs: list[dict]) -> str:
+        if not logs:
+            return "No recent logs."
+        return "\n".join(
+            f"- {log.get('timestamp', '')}: {log.get('message', '')[:100]}" for log in logs[:10]
+        )
+
+    def _format_hypotheses(self, hypotheses: list[dict]) -> str:
+        if not hypotheses:
+            return "No active hypotheses."
+        return "\n".join(f"- {h.get('description', '')}" for h in hypotheses[:5])

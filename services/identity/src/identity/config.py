@@ -1,0 +1,47 @@
+from pathlib import Path
+from typing import Any
+
+from eidos_shared.config import BaseServiceSettings
+from pydantic import Field
+
+
+class IdentityConfig(BaseServiceSettings):
+    """Configuration for the Identity service."""
+
+    soul_path: Path = Field(
+        default_factory=lambda: Path.home() / ".config" / "eidos" / "identity" / "SOUL.md",
+        description="Path to SOUL.md file",
+    )
+    dream_hour: int = Field(
+        default=5,
+        ge=0,
+        le=23,
+        description="UTC hour for dream cycle (0-23)",
+    )
+    consolidation_window_days: int = Field(
+        default=7,
+        ge=1,
+        description="Days of logs to consolidate in dream cycle",
+    )
+    voice_configs: dict[str, dict[str, Any]] = Field(
+        default_factory=lambda: {
+            "tatsuya": {"role": "Strategic_A_W", "style": "analytical", "model": "reasoning"},
+            "miyuki": {"role": "Ethical_A_O", "style": "ethical", "model": "reasoning"},
+            "erika": {"role": "Tactical_A_W", "style": "tactical", "model": "simple"},
+            "mikihiko": {"role": "Pattern_A_W", "style": "intuitive", "model": "reasoning"},
+            "pixie": {"role": "Exploratory_A_W", "style": "exploratory", "model": "creative"},
+        },
+        description="Configuration for each voice",
+    )
+    llm_gateway_url: str = Field(
+        default="http://localhost:8767/mcp",
+        description="URL for LLM Gateway MCP server",
+    )
+    hindsight_url: str = Field(
+        default="http://localhost:8888",
+        description="URL for Hindsight server",
+    )
+
+    def get_voice_config(self, voice_id: str) -> dict[str, Any]:
+        """Get configuration for a specific voice."""
+        return self.voice_configs.get(voice_id, {})

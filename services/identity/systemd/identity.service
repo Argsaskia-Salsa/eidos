@@ -1,0 +1,16 @@
+[Unit]
+Description=Eidos Identity Service
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/projects/eidos/.venv/bin/python -m identity.mcp_server
+WorkingDirectory=%h/projects/eidos/services/identity
+Environment=PYTHONPATH=%h/projects/eidos/services/identity/src
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

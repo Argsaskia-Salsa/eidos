@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Dream Cycle
+Requires=identity.service
+After=identity.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/eidos/services/identity
+ExecStart=%h/projects/eidos/.venv/bin/python -m identity.mcp_server --tool run_dream_cycle
+StandardOutput=journal
+StandardError=journal

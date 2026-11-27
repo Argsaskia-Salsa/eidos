@@ -1,0 +1,103 @@
+"""MCP Server for Identity Service."""
+
+import argparse
+import asyncio
+from typing import Any
+
+from fastmcp import FastMCP
+
+from identity.bicameral import BicameralOrchestrator
+from identity.config import IdentityConfig
+from identity.dream import DreamCycle
+from identity.soul import SoulManager
+
+
+def create_mcp_server() -> FastMCP:
+    """Create and configure the Identity MCP server."""
+    config = IdentityConfig()
+    mcp = FastMCP("identity")
+
+    soul_manager = SoulManager(config)
+    dream_cycle = DreamCycle(config)
+    bicameral = BicameralOrchestrator(config)
+
+    @mcp.tool()
+    async def run_dream_cycle() -> dict[str, Any]:
+        """Execute full nightly dream cycle."""
+        result = await dream_cycle.run_dream_cycle()
+        return {
+            "logs_processed": result.logs_processed,
+            "patterns_found": result.patterns_found,
+            "hypotheses_generated": result.hypotheses_generated,
+            "soul_patches": result.soul_patches,
+            "identity_md": result.identity_md,
+            "consensus": result.synthesis.consensus,
+            "conflicts_resolved": result.synthesis.conflicts_resolved,
+        }
+
+    @mcp.tool()
+    async def get_identity() -> dict[str, Any]:
+        """Return current SOUL.md evolution_vector + identity_anchors."""
+        soul_manager.load()
+        return {
+            "evolution_vector": soul_manager.get_evolution_vector(),
+            "identity_anchors": soul_manager.get_identity_anchors(),
+        }
+
+    @mcp.tool()
+    async def deliberate(directions: list[str], context: dict[str, Any]) -> dict[str, Any]:
+        """Manual bicameral deliberation on specific directions."""
+        synthesis = await bicameral.run_deliberation(context, directions)
+        return {
+            "consensus": synthesis.consensus,
+            "evolution_updates": synthesis.evolution_updates,
+            "conflicts_resolved": synthesis.conflicts_resolved,
+            "voice_contributions": {
+                vid: {
+                    "perspective": d.perspective,
+                    "recommendations": d.recommendations,
+                    "confidence": d.confidence,
+                    "evolution_updates": d.evolution_updates,
+                }
+                for vid, d in synthesis.voice_contributions.items()
+            },
+        }
+
+    @mcp.tool()
+    async def health_check() -> dict[str, str]:
+        """Health check endpoint."""
+        return {"status": "healthy", "service": "identity"}
+
+    return mcp
+
+
+def main() -> None:
+    """Entry point for running the MCP server."""
+    parser = argparse.ArgumentParser(description="Identity MCP Server")
+    parser.add_argument("--tool", help="Run a specific tool and exit")
+    args = parser.parse_args()
+
+    mcp = create_mcp_server()
+
+    if args.tool:
+
+        async def run_tool() -> None:
+            if args.tool == "run_dream_cycle":
+                result = await mcp.call_tool("run_dream_cycle", {})
+                print(result.structured_content)
+            elif args.tool == "get_identity":
+                result = await mcp.call_tool("get_identity", {})
+                print(result.structured_content)
+            elif args.tool == "health_check":
+                result = await mcp.call_tool("health_check", {})
+                print(result.structured_content)
+            else:
+                print(f"Unknown tool: {args.tool}")
+
+        asyncio.run(run_tool())
+    else:
+        mcp.run()
+
+
+if __name__ == "__main__":
+    main()
