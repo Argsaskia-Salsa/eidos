@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [migration-v1.0] - 2026-11-27
+
+### Added
+- **Phase 0: Foundation** - Shared kernel (`eidos-shared`) with Pydantic Settings base, shared types, MCP helpers, event definitions, structured logging
+- **Phase 1: Autonomy Core** - Main tick loop (30s) as systemd service with DI, StateVector persistence, MCP clients for apperception/predict-learn/reflexd
+- **Phase 2: Apperception Service** - 5-stage perception synthesis (RAW_SENSE → FILTER → SYNTHESIS → COHERENCE_CHECK → STRESS_SIGNAL) as MCP service on port 8780
+- **Phase 3: Predict-Learn Service** - Forward model (MLP + online SGD), preventive branching, Acceptor Comparator, continual coupling formation as MCP service on port 8781
+- **Phase 4: Temporal Store** - SQLite event store with reconciliation (6h timer), Hindsight dual-write integration
+- **Phase 5: Identity Service** - SoulManager (SOUL.md), 5-voice Bicameral deliberation, DreamCycle (05:00 UTC timer)
+- **Phase 6: Future-Letters Service** - Teleological delivery scheduler (08:00/14:00/20:00 UTC cron), notes management with portalocker, pre-session verification
+- **Phase 7: Gateway & Reflexd Extensions** - LLMGateway circuit breaker + provider routing, EffectGateway MCP tools for T2→T1 bridge
+- **Phase 8: Full Integration** - Systemd dependency graph, config/data migration scripts, performance benchmarks, smoke test CI, ADR documentation, architecture diagram
+
+### Changed
+- Migrated from monolithic `coupling-architecture` to 8 decoupled services with MCP interfaces
+- Replaced global `CONFIG` dict with Pydantic Settings per service (env > YAML > defaults)
+- Replaced `fcntl` file locking with cross-platform `portalocker`
+- Replaced `datetime.utcnow()` with `datetime.now(UTC)` for Python 3.12+ compatibility
+- Replaced `file://` dependencies with uv workspace references
+- Systemd services replace daemon/cron scripts with proper dependency ordering
+
+### Fixed
+- Autonomy-core tick latency <200ms p95 (achieved ~19ms p95 with mocks)
+- StateVector atomic writes with backup rotation (keep 5)
+- Circuit breakers on all MCP clients with retry/timeout
+- Cross-platform file locking for Windows/Linux compatibility
+
+### Security
+- Circuit breakers on all external service calls
+- Non-blocking Hindsight dual-write with error logging
+- Systemd service hardening (NoNewPrivileges, PrivateTmp, ProtectSystem)
+
+### Documentation
+- 7 Architecture Decision Records (ADR 002-008) in `docs/adr/`
+- Complete architecture diagram in `docs/architecture.md`
+- Migration scripts with validation checklists
+
+---
+
+## [Unreleased]
+
+### Planned
+- PRERS service (optional, feature flag)
+- Generative FS service (optional, feature flag)
+- Prometheus metrics / OpenTelemetry integration
+- Health endpoints on all MCP servers

@@ -1,12 +1,12 @@
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from eidos_shared.types import ApperceptionMode, ApperceptionResult, GoalPriority, GoalSpec
 
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
 from autonomy_core.tick import create_core
-from eidos_shared.types import GoalPriority, GoalSpec
 
 
 class TestIntegration:
@@ -21,7 +21,6 @@ class TestIntegration:
 
     @pytest.fixture
     def mock_mcp_clients(self):
-        from eidos_shared.types import ApperceptionResult, ApperceptionMode
         apperception = AsyncMock(spec=ApperceptionClient)
         apperception.apperceive.return_value = ApperceptionResult(
             mode=ApperceptionMode.NORMAL, coherence=0.8,

@@ -1,8 +1,8 @@
 [Unit]
 Description=Eidos Autonomy Core
 Documentation=https://github.com/eidos/eidos
-After=network.target apperception.service predict-learn.service reflexd.service
-Requires=apperception.service predict-learn.service reflexd.service
+After=network.target apperception.service predict-learn.service reflexd.service temporal-store.service
+Requires=apperception.service predict-learn.service reflexd.service temporal-store.service
 
 [Service]
 Type=simple

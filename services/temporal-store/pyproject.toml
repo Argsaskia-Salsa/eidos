@@ -5,7 +5,7 @@ description = "Eidos Temporal Store - SQLite event store with reconciliation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "eidos-shared @ file:///C:/Development/Erika/eidos/shared",
+    "eidos-shared",
     "sqlalchemy",
     "aiosqlite",
     "pyyaml",

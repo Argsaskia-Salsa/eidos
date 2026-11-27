@@ -96,8 +96,6 @@ class TestAutonomousCore:
         apperception, predict_learn, reflexd = mock_clients
 
         # Add a goal to the agenda so there's an action to take
-        from eidos_shared.types import GoalPriority, GoalSpec
-        from datetime import UTC, datetime
         goal = GoalSpec(
             id="test", letter_type="TEST", description="Test goal for unit testing",
             motive="growth", priority=GoalPriority.HIGH, valence="positive",

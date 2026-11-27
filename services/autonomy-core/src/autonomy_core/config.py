@@ -1,5 +1,7 @@
+import os
 from pathlib import Path
 
+import yaml
 from eidos_shared.config import BaseServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
@@ -74,9 +76,6 @@ def load_config(config_path: Path | None = None) -> AutonomyConfig:
     Priority: env vars > YAML > defaults
     """
     if config_path and config_path.exists():
-        import os
-        import yaml
-
         with config_path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
 

@@ -54,7 +54,7 @@ class TestAgendaEngine:
         agenda.enqueue(sample_goal, coupling_strength=0.5, feasibility=1.0)
 
         class MockState:
-            active_couplings = {"growth": 0.9}
+            active_couplings: dict = {"growth": 0.9}  # noqa: RUF012
 
         agenda.reprioritize(MockState())
 
@@ -67,7 +67,7 @@ class TestAgendaEngine:
         intent = agenda.pop_next_action()
 
         class MockState:
-            active_couplings = {"growth": 0.8}
+            active_couplings: dict = {"growth": 0.8}  # noqa: RUF012
 
         assert agenda.should_act_now(intent, MockState()) is True
 
@@ -76,7 +76,7 @@ class TestAgendaEngine:
         intent = agenda.pop_next_action()
 
         class MockState:
-            active_couplings = {"growth": 0.2}
+            active_couplings: dict = {"growth": 0.2}  # noqa: RUF012
 
         assert agenda.should_act_now(intent, MockState()) is False
 
@@ -101,7 +101,7 @@ class TestAgendaEngine:
         intent.max_attempts = 1
 
         class MockState:
-            active_couplings = {"growth": 0.8}
+            active_couplings: dict = {"growth": 0.8}  # noqa: RUF012
 
         agenda.should_act_now(intent, MockState())
         assert intent.status == IntentStatus.FAILED
@@ -125,7 +125,7 @@ class TestAgendaEngine:
         agenda.enqueue(goal, coupling_strength=1.0, feasibility=1.0)
 
         class MockState:
-            active_couplings = {"test": 1.0}
+            active_couplings: dict = {"test": 1.0}  # noqa: RUF012
 
         agenda.reprioritize(MockState())
 

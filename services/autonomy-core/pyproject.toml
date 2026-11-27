@@ -5,7 +5,7 @@ description = "Eidos Autonomy Core - Main tick loop for autonomous agent"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "eidos-shared @ file:///C:/Development/Erika/eidos/shared",
+    "eidos-shared",
     "pyyaml",
     "aiohttp",
     "portalocker",

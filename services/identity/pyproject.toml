@@ -5,7 +5,7 @@ description = "Eidos Identity Service - SoulManager + Bicameral + DreamCycle"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "eidos-shared @ file:///C:/Development/Erika/eidos/shared",
+    "eidos-shared",
     "pyyaml",
     "aiohttp",
     "fastmcp",

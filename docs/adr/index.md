@@ -1,8 +1,15 @@
 # Architecture Decision Records (ADRs)
 
-| ID  | Title                          | Status   | Date       |
-|-----|--------------------------------|----------|------------|
-| 001 | LED Stream Package Refactoring | Accepted | 2026-11-20 |
+| ID  | Title                                           | Status   | Date       |
+|-----|-------------------------------------------------|----------|------------|
+| 001 | LED Stream Package Refactoring                  | Accepted | 2026-11-20 |
+| 002 | Autonomy Core - Main Tick Loop Architecture     | Accepted | 2026-11-27 |
+| 003 | Apperception Service - 5-Stage Perception       | Accepted | 2026-11-27 |
+| 004 | Predict-Learn - Forward Model + Branching       | Accepted | 2026-11-27 |
+| 005 | Temporal Store - SQLite Event Store             | Accepted | 2026-11-27 |
+| 006 | Identity Service - SoulManager + DreamCycle     | Accepted | 2026-11-27 |
+| 007 | Future-Letters - Teleological Delivery          | Accepted | 2026-11-27 |
+| 008 | Governance - Three-Filter Protocol + EthicsGate | Accepted | 2026-11-27 |
 
 ---
 

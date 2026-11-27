@@ -1,26 +1,18 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-      - run: uv sync --all-extras
-      - run: uv run ruff check .
-
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
-      - run: uv sync --all-extras
-      - run: uv run mypy .
-
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
-      - run: uv sync --all-extras
-      - run: uv run pytest tests/ -v --tb=short
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run lint
+        run: uv run ruff check .
+      - name: Run type check
+        run: uv run mypy .
+      - name: Run tests
+        run: uv run pytest tests/ -v --cov=services --cov-report=term-missing
+      - name: Run integration tests
+        run: uv run pytest tests/integration/ -v --tb=short
