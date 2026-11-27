@@ -55,6 +55,8 @@ class SystemState:
     prediction_error_rate: float
     prers_scores: dict[str, float]
     active_couplings: dict[str, float]
+    verification_completed: bool = False
+    meaning_extracted: bool = False
 
 
 @dataclass
@@ -129,6 +131,8 @@ class DeliveryDecision:
     state: str = "PENDING"
     cooldown_remaining_hours: float = 0.0
     cooldown_hours: float = 0.0
+    priority_override: GoalPriority | None = None
+    goal_id: str | None = None
 
 
 @dataclass

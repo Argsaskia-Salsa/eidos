@@ -1,0 +1,12 @@
+[Unit]
+Description=Future Letters Pre-Session Check
+Requires=autonomy-core.service
+After=autonomy-core.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/projects/eidos/.venv/bin/python -m future_letters.mcp_server --tool pre_session_check
+WorkingDirectory=%h/projects/eidos/services/future-letters
+Environment=PYTHONPATH=%h/projects/eidos/services/future-letters/src
+StandardOutput=journal
+StandardError=journal

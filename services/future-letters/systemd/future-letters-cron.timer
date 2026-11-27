@@ -1,0 +1,10 @@
+[Unit]
+Description=Future Letters Cron (08:00, 14:00, 20:00 UTC)
+
+[Timer]
+OnCalendar=08:00,14:00,20:00 UTC
+AccuracySec=1m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
