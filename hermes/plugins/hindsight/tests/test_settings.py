@@ -1,6 +1,6 @@
 """Pure config normalizers — no Hermes, no network."""
 
-from hindsight_hermes.settings import (
+from ..settings import (
     _normalize_observation_scopes,
     _normalize_retain_tags,
     _parse_int_setting,

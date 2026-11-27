@@ -200,6 +200,12 @@ class SessionManager:
     def _apply_connection_settings(self, cfg: dict) -> None:
         self._api_url = cfg.get("api_url") or get_secret("HINDSIGHT_API_URL", "") or self._client_manager.get_default_url(self._mode)
         self._llm_base_url = cfg.get("llm_base_url", "")
+        # Sync client manager's mode AND api_url so get_client() creates the right client with the right URL
+        self._client_manager._mode = self._mode
+        self._client_manager._api_url = self._api_url
+        if self._mode in {"local_embedded", "local_external"}:
+            # For local modes, reset client to force recreation with new mode/URL
+            self._client_manager._client = None
 
         banks = cfg_get(cfg, "banks", "hermes", default={})
         self._bank_id_template = cfg.get("bank_id_template", "") or ""

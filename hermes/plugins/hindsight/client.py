@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import logging
 import time
 from collections.abc import Callable
@@ -19,6 +20,10 @@ from .settings import (
 )
 
 logger = logging.getLogger(__name__)
+
+def _get_parent_module():
+    """Get the parent package module (__init__.py) for accessing shared functions."""
+    return importlib.import_module(__package__)
 
 
 class HindsightClientManager:
@@ -73,6 +78,8 @@ class HindsightClientManager:
             if self._embedded_client_factory:
                 return self._embedded_client_factory()
             return self._new_embedded_client()
+        # local_external and cloud both use the Hindsight cloud client;
+        # the difference is only the base URL (local vs cloud)
         if self._cloud_client_factory:
             return self._cloud_client_factory()
         return self._new_cloud_client()
@@ -147,8 +154,8 @@ class HindsightClientManager:
             return self._run_sync(operation(self._client))
 
     def _run_sync(self, coro) -> Any:
-        from hindsight_hermes import _run_sync as global_run_sync
-        return global_run_sync(coro, timeout=self._timeout)
+        parent = _get_parent_module()
+        return parent._run_sync(coro, timeout=self._timeout)
 
     def close(self) -> None:
         """Close the client and clear cache."""
@@ -171,13 +178,10 @@ class HindsightClientManager:
         """Resolve document_id and update_mode based on API capability."""
         url = getattr(self._client, "url", None) if self._mode == "local_embedded" else None
         probe_url = str(url) if url else (self._api_url or "")
-        from hindsight_hermes import (
-            _check_api_supports_update_mode_append,
-            _mint_document_id,
-        )
-        if session_id and _check_api_supports_update_mode_append(probe_url, self._api_key):
+        parent = _get_parent_module()
+        if session_id and parent._check_api_supports_update_mode_append(probe_url, self._api_key):
             return session_id, "append"
-        return _mint_document_id(session_id), None
+        return parent._mint_document_id(session_id), None
 
     @staticmethod
     def get_default_url(mode: str) -> str:

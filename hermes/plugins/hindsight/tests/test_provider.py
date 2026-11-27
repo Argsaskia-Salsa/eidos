@@ -2,8 +2,9 @@
 sends to Hindsight (a recording fake client stands in for the real SDK)."""
 
 import json
+import os
 
-import hindsight_hermes as plugin
+from .. import HindsightMemoryProvider, _check_api_supports_update_mode_append
 from conftest import FakeClient
 
 
@@ -131,7 +132,7 @@ def test_session_switch_starts_a_new_document(provider):
 
 def test_register_exposes_the_provider_to_hermes():
     registered = []
-    plugin.register(type("Ctx", (), {"register_memory_provider": lambda _self, p: registered.append(p)})())
+    HindsightMemoryProvider.register(type("Ctx", (), {"register_memory_provider": lambda _self, p: registered.append(p)})())
     assert registered and registered[0].name == "hindsight"
 
 
@@ -162,7 +163,7 @@ def test_overwrite_mode_keeps_every_turn(provider, monkeypatch):
     instance, fake = provider({})
     # An API without update_mode='append' support: the fixture pins the probe on, so
     # turn it back off to exercise the overwrite path.
-    monkeypatch.setattr(plugin, "_check_api_supports_update_mode_append", lambda *a, **k: False)
+    monkeypatch.setattr("_check_api_supports_update_mode_append", lambda *a, **k: False)
     instance.sync_turn("one", "1")
     instance.sync_turn("two", "2")
 
@@ -180,7 +181,7 @@ def test_root_warning_goes_through_the_hosts_warning_callback(provider, monkeypa
     instance, _ = provider({}, warning_callback=seen.append, platform="telegram")
     assert instance._platform == "telegram"
 
-    monkeypatch.setattr(plugin.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
     instance._mode = "local_embedded"
     instance._start_embedded_daemon()
 
@@ -192,6 +193,6 @@ def test_root_warning_goes_through_the_hosts_warning_callback(provider, monkeypa
 def test_warning_sink_defaults_exist_without_initialize():
     """_start_embedded_daemon reads these directly, and availability probes construct a
     provider without ever calling initialize() — so __init__ must supply both."""
-    bare = plugin.HindsightMemoryProvider()
+    bare = HindsightMemoryProvider()
     assert bare._warning_callback is None
     assert bare._platform == "cli"
