@@ -1,7 +1,6 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from reflexd import call
 from reflexd.gateway_client import GatewayClient
 

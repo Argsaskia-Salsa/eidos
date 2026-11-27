@@ -7,14 +7,12 @@ WebSocket LED Stream Test Client.
 """
 
 import asyncio
-import aiohttp
 import os
 import subprocess
-import signal
 import sys
-import time
 import uuid
 
+import aiohttp
 
 GATEWAY_MCP_URL = os.getenv("GATEWAY_MCP_URL", "http://127.0.0.1:8767/mcp")
 STACKCHAN_TOKEN = os.getenv("STACKCHAN_TOKEN", "")
@@ -151,7 +149,7 @@ async def main() -> int:
         # Give server time to start
         await asyncio.sleep(1.0)
     else:
-        print(f"WebSocket server already running on port 8772")
+        print("WebSocket server already running on port 8772")
 
     try:
         print("Connecting to gateway...")

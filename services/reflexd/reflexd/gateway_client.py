@@ -4,6 +4,7 @@ import os
 import random
 import time
 import uuid
+from typing import Any, cast
 
 import aiohttp
 
@@ -69,9 +70,14 @@ class GatewayClient:
 
         self.circuit_breakers: dict[str, CircuitBreaker] = {
             "move_head": create_circuit_breaker(),
+            "move_head_angles": create_circuit_breaker(),
             "set_avatar": create_circuit_breaker(),
+            "set_face": create_circuit_breaker(),
             "set_all_leds": create_circuit_breaker(),
+            "set_led_pattern": create_circuit_breaker(),
+            "speak": create_circuit_breaker(),
             "clear_leds": create_circuit_breaker(),
+            "get_robot_state": create_circuit_breaker(),
         }
 
     def _get_breaker(self, tool: str) -> CircuitBreaker:
@@ -148,7 +154,7 @@ class GatewayClient:
             if not self.session_id:
                 raise RuntimeError("No Mcp-Session-Id in response")
 
-    async def call(self, tool: str, args: dict) -> dict:
+    async def call(self, tool: str, args: dict) -> dict[str, Any]:  # type: ignore[return]
         if not self.session or not self.session_id:
             raise RuntimeError("Not connected to gateway")
 
@@ -164,12 +170,35 @@ class GatewayClient:
             yaw, pitch, speed = clamp_move_head(yaw, pitch, speed)
             args = {"yaw": yaw, "pitch": pitch, "speed": speed}
 
-        if tool in ("move_head", "set_all_leds"):
+        if tool == "move_head_angles":
+            angles = args.get("angles", {})
+            yaw_rad = angles.get("yaw", 0.0)
+            pitch_rad = angles.get("pitch", 0.0)
+            angles.get("roll", 0.0)
+            yaw_deg = yaw_rad * 180.0 / 3.14159
+            pitch_deg = pitch_rad * 180.0 / 3.14159
+            yaw_deg, pitch_deg, speed = clamp_move_head(yaw_deg, pitch_deg, 100)
+            args = {"yaw": yaw_deg, "pitch": pitch_deg, "speed": speed}
+
+        if tool == "set_face":
+            avatar = args.get("avatar", "neutral")
+            args = {"face": avatar}
+
+        if tool == "set_led_pattern":
+            args.get("pattern", "solid")
+            color = args.get("color", "#FFFFFF")
+            args.get("duration", 0)
+            r = int(color[1:3], 16) if color.startswith("#") else 255
+            g = int(color[3:5], 16) if color.startswith("#") else 255
+            b = int(color[5:7], 16) if color.startswith("#") else 255
+            args = {"r": r, "g": g, "b": b}
+
+        if tool in ("move_head", "move_head_angles", "set_all_leds", "set_led_pattern"):
             await _rate_limiter.acquire()
 
         breaker = self._get_breaker(tool)
 
-        async def _do_call() -> dict:
+        async def _do_call() -> dict[str, Any]:
             request = {
                 "jsonrpc": "2.0",
                 "id": str(uuid.uuid4()),
@@ -192,39 +221,43 @@ class GatewayClient:
                         logger.warning("Session expired, reinitializing...")
                         await self._reinitialize()
                         # Update session_id after reinit
-                        new_session_id = self.session_id
-                        headers["Mcp-Session-Id"] = new_session_id
+                        new_session_id_1: str = self.session_id or ""
+                        headers["Mcp-Session-Id"] = new_session_id_1
                         # Retry once
                         async with session.post(self.url, json=request, headers=headers) as retry_resp:
                             if retry_resp.status != 200:
                                 retry_text = await retry_resp.text()
                                 raise RuntimeError(f"Tool call failed after reinit: {retry_resp.status} - {retry_text}")
-                            retry_data = await retry_resp.json()
-                            if "error" in retry_data:
-                                raise RuntimeError(f"Tool error: {retry_data['error']}")
-                            return retry_data.get("result", {})
+                            retry_data_1: dict[str, Any] = await retry_resp.json()
+                            if "error" in retry_data_1:
+                                raise RuntimeError(f"Tool error: {retry_data_1['error']}")
+                            result_1: dict[str, Any] = retry_data_1.get("result", {})
+                            return result_1
                     raise RuntimeError(f"Tool call failed: {resp.status} - {text}")
-                data = await resp.json()
+                data: dict[str, Any] = await resp.json()
                 if "error" in data:
                     # Check for session expiry in error response
                     error_msg = str(data['error'])
                     if "Session not found" in error_msg:
                         logger.warning("Session expired (in error), reinitializing...")
                         await self._reinitialize()
-                        new_session_id = self.session_id
-                        headers["Mcp-Session-Id"] = new_session_id
+                        new_session_id_2: str = self.session_id or ""
+                        headers["Mcp-Session-Id"] = new_session_id_2
                         async with session.post(self.url, json=request, headers=headers) as retry_resp:
                             if retry_resp.status != 200:
                                 retry_text = await retry_resp.text()
                                 raise RuntimeError(f"Tool call failed after reinit: {retry_resp.status} - {retry_text}")
-                            retry_data = await retry_resp.json()
-                            if "error" in retry_data:
-                                raise RuntimeError(f"Tool error: {retry_data['error']}")
-                            return retry_data.get("result", {})
+                            retry_data_2: dict[str, Any] = await retry_resp.json()
+                            if "error" in retry_data_2:
+                                raise RuntimeError(f"Tool error: {retry_data_2['error']}")
+                            result_2: dict[str, Any] = retry_data_2.get("result", {})
+                            return result_2
                     raise RuntimeError(f"Tool error: {data['error']}")
-                return data.get("result", {})
+                result: dict[str, Any] = data.get("result", {})
+                return result
 
-        return await breaker.call(_do_call)
+        call_result = await breaker.call(_do_call)
+        return cast(dict[str, Any], call_result)
 
     async def _reinitialize(self) -> None:
         """Reinitialize MCP session after expiry."""

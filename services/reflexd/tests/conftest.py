@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-
 from reflexd.gateway_client import GatewayClient
 from reflexd.registry import clear
 from reflexd.server import _running, create_app

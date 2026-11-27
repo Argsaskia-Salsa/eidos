@@ -5,7 +5,6 @@ import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 from reflexd.main import (
     JSONFormatter,
     _shutdown_event,

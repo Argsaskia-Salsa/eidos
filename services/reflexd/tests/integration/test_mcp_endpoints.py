@@ -3,9 +3,8 @@ import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
-
 import reflexd.gateway_client as gateway_client_module
+from aiohttp.test_utils import TestClient, TestServer
 from reflexd.gateway_client import GatewayClient
 from reflexd.registry import clear
 from reflexd.server import create_app

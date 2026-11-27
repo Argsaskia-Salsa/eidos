@@ -1,30 +1,44 @@
 [project]
-name = "eidos-gateway-service"
+name = "eidos-gateway"
 version = "0.1.0"
-description = "Gateway service wrapper for stackchan-mcp (production StackChan MCP gateway)"
+description = "LLM Gateway with circuit breaker and provider routing"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "stackchan-mcp",
+    "eidos-shared",
+    "aiohttp>=3.9",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest",
+    "pytest-asyncio",
+    "pytest-mock",
     "ruff",
     "mypy",
 ]
 
-[build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
-
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+select = ["E", "W", "F", "I", "C4", "PIE", "RUF", "UP"]
+ignore = ["BLE001", "S101", "T201"]
 
 [tool.mypy]
 python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
+strict_optional = true
+no_implicit_optional = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"

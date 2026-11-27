@@ -1,0 +1,14 @@
+[Unit]
+Description=StackChan MCP Gateway Service (eidos)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/stackchan-gateway
+EnvironmentFile=%h/projects/eidos/services/stackchan-gateway/.env
+ExecStart=%h/projects/eidos/services/stackchan-gateway/.venv/bin/python -m stackchan_mcp serve --transport streamable-http
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

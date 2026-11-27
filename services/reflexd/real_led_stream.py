@@ -4,8 +4,9 @@ Minimal LED test: LED 0 red for 1s, then LED 1 green
 """
 
 import asyncio
-import aiohttp
 import os
+
+import aiohttp
 
 GATEWAY_MCP_URL = os.getenv("GATEWAY_MCP_URL", "http://127.0.0.1:8767/mcp")
 STACKCHAN_TOKEN = os.getenv("STACKCHAN_TOKEN", "")
@@ -121,7 +122,8 @@ async def call_tool(
 
 if __name__ == "__main__":
     import asyncio
-    import aiohttp
     import os
+
+    import aiohttp
 
     asyncio.run(main())

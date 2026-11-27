@@ -17,10 +17,8 @@ from __future__ import annotations
 import asyncio
 import random
 from dataclasses import dataclass
-from typing import Any
 
 from reflexd import call, on_cleanup, on_event
-
 
 # =============================================================================
 # Configuration

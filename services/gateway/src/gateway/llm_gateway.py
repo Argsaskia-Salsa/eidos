@@ -1,0 +1,280 @@
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, ClassVar
+
+import aiohttp
+
+from .config import GatewayConfig
+
+logger = logging.getLogger(__name__)
+
+
+class CircuitState(Enum):
+    CLOSED = "closed"
+    OPEN = "open"
+    HALF_OPEN = "half_open"
+
+
+class LLMError(Exception):
+    pass
+
+
+class CircuitBreaker:
+    def __init__(
+        self,
+        failure_threshold: int = 5,
+        recovery_timeout: int = 60,
+        expected_exception: type[Exception] = LLMError,
+    ):
+        self.failure_threshold = failure_threshold
+        self.recovery_timeout = recovery_timeout
+        self.expected_exception = expected_exception
+        self._state = CircuitState.CLOSED
+        self._failure_count = 0
+        self._last_failure_time: float | None = None
+        self._lock = asyncio.Lock()
+
+    @property
+    def state(self) -> CircuitState:
+        return self._state
+
+    def is_open(self) -> bool:
+        if self._state == CircuitState.OPEN:
+            if (
+                self._last_failure_time
+                and time.time() - self._last_failure_time >= self.recovery_timeout
+            ):
+                return False
+            return True
+        return False
+
+    async def try_transition_to_half_open(self) -> None:
+        """Attempt to transition from OPEN to HALF_OPEN if recovery timeout has passed."""
+        async with self._lock:
+            if (
+                self._state == CircuitState.OPEN
+                and self._last_failure_time
+                and time.time() - self._last_failure_time >= self.recovery_timeout
+            ):
+                logger.info("Circuit breaker transitioning to HALF_OPEN")
+                self._state = CircuitState.HALF_OPEN
+
+    async def record_success(self) -> None:
+        async with self._lock:
+            if self._state == CircuitState.HALF_OPEN:
+                logger.info("Circuit breaker transitioning to CLOSED after successful probe")
+                self._state = CircuitState.CLOSED
+                self._failure_count = 0
+            elif self._state == CircuitState.CLOSED:
+                self._failure_count = 0
+
+    async def record_failure(self) -> None:
+        async with self._lock:
+            self._failure_count += 1
+            self._last_failure_time = time.time()
+
+            if self._state == CircuitState.HALF_OPEN:
+                logger.warning(
+                    "Circuit breaker transitioning to OPEN after HALF_OPEN probe failure"
+                )
+                self._state = CircuitState.OPEN
+            elif (
+                self._state == CircuitState.CLOSED
+                and self._failure_count >= self.failure_threshold
+            ):
+                logger.warning(
+                    "Circuit breaker transitioning to OPEN after %d failures",
+                    self._failure_count,
+                )
+                self._state = CircuitState.OPEN
+
+
+@dataclass
+class ActionResult:
+    success: bool
+    content: str | None = None
+    error: str | None = None
+    provider_used: str | None = None
+
+
+class LLMProvider:
+    def __init__(self, name: str, api_url: str, api_key: str = "", timeout: float = 30.0):
+        self.name = name
+        self.api_url = api_url
+        self.api_key = api_key
+        self.timeout = timeout
+        self.session: aiohttp.ClientSession | None = None
+
+    async def connect(self) -> None:
+        if self.session is None:
+            self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout))
+
+    async def close(self) -> None:
+        if self.session:
+            await self.session.close()
+            self.session = None
+
+    async def call(self, prompt: str, temperature: float = 0.3, max_tokens: int = 2048) -> str:
+        raise NotImplementedError
+
+
+class OpenRouterProvider(LLMProvider):
+    async def call(self, prompt: str, temperature: float = 0.3, max_tokens: int = 2048) -> str:
+        if not self.session:
+            await self.connect()
+        assert self.session is not None
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        payload = {
+            "model": "anthropic/claude-3.5-sonnet",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+
+        url = f"{self.api_url}/chat/completions"
+        async with self.session.post(url, json=payload, headers=headers) as resp:
+            if resp.status != 200:
+                text = await resp.text()
+                raise LLMError(f"OpenRouter API error {resp.status}: {text}")
+            data: dict[str, Any] = await resp.json()
+            content = data["choices"][0]["message"]["content"]
+            return str(content)
+
+
+class LocalLLMProvider(LLMProvider):
+    async def call(self, prompt: str, temperature: float = 0.3, max_tokens: int = 2048) -> str:
+        if not self.session:
+            await self.connect()
+        assert self.session is not None
+
+        payload = {
+            "model": "llama3.1",
+            "prompt": prompt,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+
+        url = f"{self.api_url}/api/generate"
+        async with self.session.post(url, json=payload) as resp:
+            if resp.status != 200:
+                text = await resp.text()
+                raise LLMError(f"Local LLM API error {resp.status}: {text}")
+            data: dict[str, Any] = await resp.json()
+            response = data.get("response", "")
+            return str(response)
+
+
+class LLMGateway:
+    ACTION_ROUTING: ClassVar[dict[str, str]] = {
+        "reasoning": "openrouter",
+        "coding": "openrouter",
+        "analysis": "openrouter",
+        "planning": "openrouter",
+        "creative": "openrouter",
+        "simple": "local",
+    }
+
+    def __init__(self, config: GatewayConfig):
+        self.config = config
+        self.providers: dict[str, LLMProvider] = {}
+        self.circuit_breakers: dict[str, CircuitBreaker] = {}
+
+    async def initialize(self) -> None:
+        self.providers["openrouter"] = OpenRouterProvider(
+            name="openrouter",
+            api_url="https://openrouter.ai/api/v1",
+            api_key=self.config.openrouter_api_key,
+            timeout=self.config.request_timeout,
+        )
+        self.providers["local"] = LocalLLMProvider(
+            name="local",
+            api_url=self.config.local_llm_url,
+            timeout=self.config.request_timeout,
+        )
+
+        for provider_name in self.providers:
+            self.circuit_breakers[provider_name] = CircuitBreaker(
+                failure_threshold=self.config.circuit_breaker_failure_threshold,
+                recovery_timeout=self.config.circuit_breaker_recovery_timeout,
+            )
+
+        await self.providers["openrouter"].connect()
+        await self.providers["local"].connect()
+
+    async def close(self) -> None:
+        for provider in self.providers.values():
+            await provider.close()
+
+    def _select_provider(self, action_type: str) -> str:
+        return self.ACTION_ROUTING.get(action_type, "openrouter")
+
+    def _build_system_prompt(self, state: dict[str, Any]) -> str:
+        parts = [
+            "You are an autonomous cognitive agent.",
+            f"Current valence: {state.get('valence', 0):.2f}",
+            f"Current arousal: {state.get('arousal', 0):.2f}",
+            f"Current clarity: {state.get('clarity', 0):.2f}",
+            f"Stress level: {state.get('stress_level', 0):.2f}",
+            f"Leading motive: {state.get('leading_motive', 'none')}",
+        ]
+        return "\n".join(parts)
+
+    async def execute_action(self, action: dict[str, Any], state: dict[str, Any]) -> ActionResult:
+        action_type = action.get("action_type", "reasoning")
+        prompt = action.get("prompt", "")
+
+        provider_name = self._select_provider(action_type)
+
+        await self.circuit_breakers[provider_name].try_transition_to_half_open()
+
+        if self.circuit_breakers[provider_name].is_open():
+            logger.warning("Circuit breaker open for %s, falling back to local", provider_name)
+            provider_name = "local"
+            if self.circuit_breakers["local"].is_open():
+                return ActionResult(
+                    success=False,
+                    error="All providers unavailable (circuit breakers open)",
+                    provider_used="none",
+                )
+
+        provider = self.providers[provider_name]
+        breaker = self.circuit_breakers[provider_name]
+
+        system_prompt = self._build_system_prompt(state)
+        full_prompt = f"{system_prompt}\n\nTask: {prompt}"
+
+        try:
+            content = await provider.call(
+                full_prompt,
+                temperature=self.config.default_temperature,
+                max_tokens=self.config.default_max_tokens,
+            )
+            await breaker.record_success()
+            return ActionResult(success=True, content=content, provider_used=provider_name)
+        except LLMError as e:
+            await breaker.record_failure()
+            if provider_name != "local":
+                logger.warning("Provider %s failed, trying local fallback: %s", provider_name, e)
+                try:
+                    local_provider = self.providers["local"]
+                    local_breaker = self.circuit_breakers["local"]
+                    content = await local_provider.call(
+                        full_prompt,
+                        temperature=self.config.default_temperature,
+                        max_tokens=self.config.default_max_tokens,
+                    )
+                    await local_breaker.record_success()
+                    return ActionResult(success=True, content=content, provider_used="local")
+                except LLMError as e2:
+                    await local_breaker.record_failure()
+                    return ActionResult(success=False, error=str(e2), provider_used="local")
+            return ActionResult(success=False, error=str(e), provider_used=provider_name)

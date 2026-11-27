@@ -1,5 +1,4 @@
 import pytest
-
 from reflexd.registry import (
     clear,
     get_cleanup,

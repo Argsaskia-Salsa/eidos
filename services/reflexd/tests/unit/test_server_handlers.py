@@ -3,7 +3,6 @@ import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from reflexd.gateway_client import GatewayClient
 from reflexd.gateway_tools import GATEWAY_TOOLS
 from reflexd.registry import clear
@@ -290,8 +289,7 @@ class TestHandleJsonRpc:
         from unittest.mock import AsyncMock, MagicMock, patch
 
         from aiohttp import web
-
-        from reflexd.server import _create_session, _get_session
+        from reflexd.server import _create_session
 
         request = MagicMock(spec=web.Request)
         request.json = AsyncMock(
@@ -324,8 +322,7 @@ class TestHandleJsonRpc:
         from unittest.mock import AsyncMock, MagicMock, patch
 
         from aiohttp import web
-
-        from reflexd.server import _create_session, _get_session
+        from reflexd.server import _create_session
 
         request = MagicMock(spec=web.Request)
         request.json = AsyncMock(
@@ -358,9 +355,8 @@ class TestHandleJsonRpc:
         from unittest.mock import AsyncMock, MagicMock, patch
 
         from aiohttp import web
-
         from reflexd.registry import on_event
-        from reflexd.server import _create_session, _get_session
+        from reflexd.server import _create_session
 
         @on_event("user_response")
         async def handler(data):
@@ -384,13 +380,12 @@ class TestHandleJsonRpc:
         with patch(
             "reflexd.server.get_gateway_client",
             return_value=AsyncMock(spec=GatewayClient),
+        ), patch(
+            "reflexd.server._get_session", return_value={"created": 0, "data": {}}
         ):
-            with patch(
-                "reflexd.server._get_session", return_value={"created": 0, "data": {}}
-            ):
-                from reflexd.server import handle_jsonrpc
+            from reflexd.server import handle_jsonrpc
 
-                resp = await handle_jsonrpc(request)
+            resp = await handle_jsonrpc(request)
 
         assert resp.status == 200
         data = json.loads(resp.text)
@@ -402,9 +397,8 @@ class TestHandleJsonRpc:
         from unittest.mock import AsyncMock, MagicMock, patch
 
         from aiohttp import web
-
         from reflexd.registry import on_event
-        from reflexd.server import _create_session, _get_session
+        from reflexd.server import _create_session
 
         @on_event("thinking_end")
         async def handler(data):
@@ -425,13 +419,12 @@ class TestHandleJsonRpc:
         with patch(
             "reflexd.server.get_gateway_client",
             return_value=AsyncMock(spec=GatewayClient),
+        ), patch(
+            "reflexd.server._get_session", return_value={"created": 0, "data": {}}
         ):
-            with patch(
-                "reflexd.server._get_session", return_value={"created": 0, "data": {}}
-            ):
-                from reflexd.server import handle_jsonrpc
+            from reflexd.server import handle_jsonrpc
 
-                resp = await handle_jsonrpc(request)
+            resp = await handle_jsonrpc(request)
 
         assert resp.status == 200
         data = json.loads(resp.text)
@@ -443,8 +436,7 @@ class TestHandleJsonRpc:
         from unittest.mock import AsyncMock, MagicMock, patch
 
         from aiohttp import web
-
-        from reflexd.server import _create_session, _get_session
+        from reflexd.server import _create_session
 
         request = MagicMock(spec=web.Request)
         request.json = AsyncMock(
@@ -464,13 +456,12 @@ class TestHandleJsonRpc:
         mock_client = AsyncMock(spec=GatewayClient)
         mock_client.call.side_effect = RuntimeError("Gateway down")
 
-        with patch("reflexd.server.get_gateway_client", return_value=mock_client):
-            with patch(
-                "reflexd.server._get_session", return_value={"created": 0, "data": {}}
-            ):
-                from reflexd.server import handle_jsonrpc
+        with patch("reflexd.server.get_gateway_client", return_value=mock_client), patch(
+            "reflexd.server._get_session", return_value={"created": 0, "data": {}}
+        ):
+            from reflexd.server import handle_jsonrpc
 
-                resp = await handle_jsonrpc(request)
+            resp = await handle_jsonrpc(request)
 
         assert resp.status == 500
         data = json.loads(resp.text)

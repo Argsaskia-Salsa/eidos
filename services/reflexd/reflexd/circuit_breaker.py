@@ -3,6 +3,7 @@ import logging
 import os
 import time
 from enum import Enum
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ class CircuitBreaker:
     def state(self) -> CircuitState:
         return self._state
 
-    async def call(self, func, *args, **kwargs):
+    async def call(self, func, *args, **kwargs) -> Any:
         allow_probe = False
         async with self._lock:
             if self._state == CircuitState.OPEN:

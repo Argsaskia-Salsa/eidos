@@ -6,10 +6,12 @@ requires-python = ">=3.11"
 [tool.uv.workspace]
 members = [
     "shared",
-    "services/gateway",
-    "services/reflexd",
+    "services/*",
     "hermes/plugins/*",
 ]
+
+[tool.uv.sources]
+eidos-shared = { workspace = true }
 
 [tool.ruff]
 line-length = 100

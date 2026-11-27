@@ -19,10 +19,8 @@ from __future__ import annotations
 import asyncio
 import random
 from dataclasses import dataclass
-from typing import Any
 
 from reflexd import call, on_cleanup, on_event
-
 
 # =============================================================================
 # Configuration
@@ -164,8 +162,7 @@ class AttentionReflex:
                 elapsed = asyncio.get_event_loop().time() - self.state.last_interaction_time
                 target_level = min(cfg.max_escalation_level, 1 + int(elapsed / cfg.escalation_interval))
 
-                if target_level > self.state.current_level:
-                    self.state.current_level = target_level
+                self.state.current_level = max(self.state.current_level, target_level)
 
                 # Pick random behavior from current level
                 behaviors = BEHAVIORS.get(self.state.current_level, BEHAVIORS[1])

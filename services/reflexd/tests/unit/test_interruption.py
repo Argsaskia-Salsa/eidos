@@ -2,7 +2,6 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from reflexd.gateway_client import GatewayClient
 from reflexd.registry import clear, on_event
 from reflexd.server import (

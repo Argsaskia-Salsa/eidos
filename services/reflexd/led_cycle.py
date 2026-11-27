@@ -5,9 +5,10 @@ Stable: connection reuse, timeouts, retry, graceful shutdown.
 """
 
 import asyncio
-import aiohttp
 import os
 import signal
+
+import aiohttp
 
 # Configuration
 GATEWAY_MCP_URL = os.getenv("GATEWAY_MCP_URL", "http://127.0.0.1:8767/mcp")
@@ -64,7 +65,7 @@ async def _call_with_retry(
                 if "error" in data:
                     raise RuntimeError(f"Tool error: {data['error']}")
                 return data.get("result", {})
-        except (asyncio.TimeoutError, aiohttp.ClientError) as e:
+        except (TimeoutError, aiohttp.ClientError):
             if attempt == max_retries - 1:
                 raise
             await asyncio.sleep(RETRY_BASE_DELAY * (2**attempt))
@@ -73,30 +74,29 @@ async def _call_with_retry(
 
 
 async def get_session_id(token: str) -> str:
-    async with aiohttp.ClientSession() as s:
-        async with s.post(
-            GATEWAY_MCP_URL,
-            json={
-                "jsonrpc": "2.0",
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "led_cycle", "version": "1.0"},
-                },
-                "id": 1,
+    async with aiohttp.ClientSession() as s, s.post(
+        GATEWAY_MCP_URL,
+        json={
+            "jsonrpc": "2.0",
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "led_cycle", "version": "1.0"},
             },
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-                "Authorization": f"Bearer {token}",
-            },
-            timeout=REQUEST_TIMEOUT,
-        ) as resp:
-            session_id = resp.headers.get("Mcp-Session-Id")
-            if not session_id:
-                raise RuntimeError("No Mcp-Session-Id")
-            return session_id
+            "id": 1,
+        },
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "Authorization": f"Bearer {token}",
+        },
+        timeout=REQUEST_TIMEOUT,
+    ) as resp:
+        session_id = resp.headers.get("Mcp-Session-Id")
+        if not session_id:
+            raise RuntimeError("No Mcp-Session-Id")
+        return session_id
 
 
 async def main():

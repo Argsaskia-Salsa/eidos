@@ -1,0 +1,38 @@
+[project]
+name = "eidos-stackchan-gateway"
+version = "0.1.0"
+description = "StackChan MCP gateway service for M5Stack hardware (runs stackchan-mcp)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "stackchan-mcp",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+    "mypy",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"

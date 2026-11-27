@@ -7,12 +7,12 @@ Gateway connects using: stackchan_follow_led_stream(action="start", url="ws://ho
 
 import asyncio
 import json
-import time
 import os
 import signal
-import websockets
-from typing import AsyncGenerator
+import time
+from collections.abc import AsyncGenerator
 
+import websockets
 
 # Configuration
 WS_HOST = os.getenv("WS_HOST", "0.0.0.0")

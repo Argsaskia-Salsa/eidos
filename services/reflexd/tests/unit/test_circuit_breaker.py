@@ -4,11 +4,7 @@ import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from reflexd.circuit_breaker import (
-    CB_FAILURE_THRESHOLD,
-    CB_HALF_OPEN_DELAY,
-    CB_RETRY_DELAYS,
     CircuitBreaker,
     CircuitState,
     create_circuit_breaker,
@@ -245,6 +241,7 @@ class TestConfigurationFromEnv:
     def test_custom_failure_threshold_from_env(self):
         with patch.dict(os.environ, {"CB_FAILURE_THRESHOLD": "3"}):
             import importlib
+
             import reflexd.circuit_breaker as cb_module
             importlib.reload(cb_module)
             assert cb_module.CB_FAILURE_THRESHOLD == 3
@@ -257,6 +254,7 @@ class TestConfigurationFromEnv:
     def test_custom_retry_delays_from_env(self):
         with patch.dict(os.environ, {"CB_RETRY_DELAYS": "0.2,0.5,1.5"}):
             import importlib
+
             import reflexd.circuit_breaker as cb_module
             importlib.reload(cb_module)
             assert cb_module.CB_RETRY_DELAYS == [0.2, 0.5, 1.5]
@@ -269,6 +267,7 @@ class TestConfigurationFromEnv:
     def test_custom_half_open_delay_from_env(self):
         with patch.dict(os.environ, {"CB_HALF_OPEN_DELAY": "60"}):
             import importlib
+
             import reflexd.circuit_breaker as cb_module
             importlib.reload(cb_module)
             assert cb_module.CB_HALF_OPEN_DELAY == 60.0
@@ -276,6 +275,7 @@ class TestConfigurationFromEnv:
     def test_invalid_env_falls_back_to_defaults(self):
         with patch.dict(os.environ, {"CB_FAILURE_THRESHOLD": "invalid", "CB_RETRY_DELAYS": "not,valid", "CB_HALF_OPEN_DELAY": "bad"}):
             import importlib
+
             import reflexd.circuit_breaker as cb_module
             importlib.reload(cb_module)
             assert cb_module.CB_FAILURE_THRESHOLD == 5
@@ -294,6 +294,7 @@ class TestCreateCircuitBreakerFactory:
     def test_create_circuit_breaker_uses_env_config(self):
         with patch.dict(os.environ, {"CB_FAILURE_THRESHOLD": "7"}):
             import importlib
+
             import reflexd.circuit_breaker as cb_module
             importlib.reload(cb_module)
             cb = cb_module.create_circuit_breaker()

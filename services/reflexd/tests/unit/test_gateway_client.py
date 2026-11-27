@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import aiohttp
 import pytest
-
 from reflexd.gateway_client import GatewayClient, _get_timeout
 
 
@@ -293,6 +292,7 @@ class TestPerToolCircuitBreakers:
     @pytest.mark.asyncio
     async def test_move_head_failures_do_not_block_set_avatar(self, gateway_client):
         from unittest.mock import Mock
+
         from reflexd.circuit_breaker import CircuitBreaker
 
         # Replace breakers with explicit config to avoid module-level pollution
@@ -335,6 +335,7 @@ class TestPerToolCircuitBreakers:
     @pytest.mark.asyncio
     async def test_separate_circuit_breakers_per_tool(self, gateway_client):
         from unittest.mock import Mock
+
         from reflexd.circuit_breaker import CircuitBreaker
 
         # Replace breakers with explicit config to avoid module-level pollution
@@ -385,6 +386,7 @@ class TestHalfOpenProbing:
     @pytest.mark.asyncio
     async def test_half_open_probe_after_delay(self):
         from unittest.mock import Mock
+
         from reflexd.circuit_breaker import CircuitBreaker
 
         client = GatewayClient("http://test-gateway:8767/mcp", "test-token")

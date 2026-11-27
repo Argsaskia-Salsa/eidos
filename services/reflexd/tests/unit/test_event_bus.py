@@ -1,7 +1,6 @@
 import asyncio
 
 import pytest
-
 from reflexd.event_bus import _subscribers, publish, subscribe, unsubscribe
 
 

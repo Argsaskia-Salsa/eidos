@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-
 from reflexd.server import (
     VALID_EVENT_TYPES,
     _event_processor_task,

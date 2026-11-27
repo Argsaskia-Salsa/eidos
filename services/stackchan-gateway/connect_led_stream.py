@@ -1,28 +1,30 @@
 #!/usr/bin/env python3
 """Auto-connect gateway to LED Stream Server on startup."""
 import asyncio
-import aiohttp
 import os
 import sys
+
+import aiohttp
+
 
 async def connect():
     token = os.getenv('STACKCHAN_TOKEN')
     print(f"DEBUG: token={'set' if token else 'NOT SET'}", file=sys.stderr)
     url = 'http://127.0.0.1:8767/mcp'
-    
+
     # Wait for gateway MCP HTTP to be ready
     for attempt in range(30):
         try:
             async with aiohttp.ClientSession() as s:
-                async with s.get(f'http://127.0.0.1:8767/healthz', timeout=aiohttp.ClientTimeout(total=1)) as r:
+                healthz_url = 'http://127.0.0.1:8767/healthz'
+                async with s.get(healthz_url, timeout=aiohttp.ClientTimeout(total=1)) as r:
                     if r.status == 200:
                         print(f"DEBUG: healthz ok at attempt {attempt}", file=sys.stderr)
                         break
         except Exception as e:
             print(f"DEBUG: healthz attempt {attempt} failed: {e}", file=sys.stderr)
-            pass
         await asyncio.sleep(0.5)
-    
+
     async with aiohttp.ClientSession() as s:
         r = await s.post(url, json={
             'jsonrpc': '2.0',
@@ -45,9 +47,9 @@ async def connect():
             print(f"DEBUG: initialize failed: {text}", file=sys.stderr)
             print("Failed to get session ID", file=sys.stderr)
             return
-        
+
         print(f"DEBUG: got session_id={sid}", file=sys.stderr)
-        
+
         # Wait for ESP32 to be connected
         for attempt in range(60):
             resp = await s.post(url, json={
@@ -74,7 +76,7 @@ async def connect():
         else:
             print("DEBUG: ESP32 never connected", file=sys.stderr)
             return
-        
+
         # Start LED stream
         resp2 = await s.post(url, json={
             'jsonrpc': '2.0',
