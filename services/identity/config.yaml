@@ -17,5 +17,5 @@ voice_configs:
   pixie:
     type: exploratory
     weight: 1.0
-llm_gateway_url: http://localhost:8767/mcp
+llm_gateway_url: http://localhost:8768/mcp
 log_level: INFO

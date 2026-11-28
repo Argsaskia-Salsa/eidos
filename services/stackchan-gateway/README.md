@@ -4,7 +4,7 @@ Production StackChan MCP gateway for M5Stack hardware. Runs `stackchan-mcp serve
 
 ## Prerequisites
 
-Navigate to the service directory (`~/projects/eidos/services/gateway`):
+Navigate to the service directory (`~/projects/eidos/services/eidos-gateway`):
 
 1. **Create virtual environment and install package in editable mode:**
    ```bash
@@ -34,14 +34,14 @@ Navigate to the service directory (`~/projects/eidos/services/gateway`):
 
 ## Install and Run as systemd Service
 
-The service is configured as a user unit (`systemctl --user`) using the directory `~/projects/eidos/services/gateway`.
+The service is configured as a user unit (`systemctl --user`) using the directory `~/projects/eidos/services/eidos-gateway`.
 
 ### 1. Create Service File
 
 Run the following command to generate the unit. The heredoc intentionally uses unquoted `EOF` so that the `SERVICE_DIR` variable expands to an absolute path:
 
 ```bash
-SERVICE_DIR="$HOME/projects/eidos/services/gateway"
+SERVICE_DIR="$HOME/projects/eidos/services/eidos-gateway"
 mkdir -p ~/.config/systemd/user
 
 cat > ~/.config/systemd/user/eidos-gateway.service <<EOF
@@ -85,7 +85,7 @@ sudo loginctl enable-linger "$USER"
 
 ## Update Service and Dependencies
 
-After pulling fresh changes from the repository (`git pull`) in `~/projects/eidos/services/gateway`:
+After pulling fresh changes from the repository (`git pull`) in `~/projects/eidos/services/eidos-gateway`:
 
 1. **Update dependencies (if `pyproject.toml` changed):**
    ```bash

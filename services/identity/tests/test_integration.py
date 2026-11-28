@@ -26,7 +26,7 @@ class TestIdentityIntegration:
             soul_path=temp_dir / "identity" / "SOUL.md",
             dream_hour=5,
             consolidation_window_days=7,
-            llm_gateway_url="http://localhost:8767/mcp",
+            llm_gateway_url="http://localhost:8768/mcp",
             hindsight_url="http://localhost:8888",
         )
 

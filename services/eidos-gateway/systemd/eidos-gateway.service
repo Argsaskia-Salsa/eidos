@@ -4,11 +4,12 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/projects/eidos/services/gateway
+WorkingDirectory=%h/projects/eidos/services/eidos-gateway
 ExecStart=%h/projects/eidos/.venv/bin/python -m gateway
 Restart=on-failure
 RestartSec=5
 Environment=PYTHONPATH=%h/projects/eidos
+EnvironmentFile=%h/projects/eidos/services/eidos-gateway/.env
 
 [Install]
 WantedBy=default.target

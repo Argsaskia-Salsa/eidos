@@ -34,7 +34,7 @@ class IdentityConfig(BaseServiceSettings):
         description="Configuration for each voice",
     )
     llm_gateway_url: str = Field(
-        default="http://localhost:8767/mcp",
+        default="http://localhost:8768/mcp",
         description="URL for LLM Gateway MCP server",
     )
     hindsight_url: str = Field(

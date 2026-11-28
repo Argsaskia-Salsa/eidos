@@ -138,3 +138,4 @@ result = await llm_gateway.execute_action(action, state)
 - **Not** the hardware StackChan gateway (that's `services/stackchan-gateway` running `stackchan-mcp` on port 8767)
 - This service has no MCP server — it's a pure Python LLM orchestrator
 - Designed for in-process use by autonomy-core with injected dependencies
+- **MCP HTTP server runs on port 8768** (configurable via `MCP_HTTP_PORT` in `.env`)
