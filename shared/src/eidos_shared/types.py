@@ -136,6 +136,13 @@ class DeliveryDecision:
 
 
 @dataclass
+class ReconciliationReport:
+    matched: int
+    unmatched: int
+    errors: list[str]
+
+
+@dataclass
 class VoiceContract:
     voice_id: str
     role: str

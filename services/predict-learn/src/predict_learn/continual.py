@@ -10,6 +10,7 @@ Implements on-the-fly coupling formation with meaning extraction and validation:
 """
 
 import logging
+import numpy as np
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta

@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
-from eidos_shared.types import ApperceptionResult, PreventivePlan
+from eidos_shared.types import ApperceptionResult, PreventivePlan, ReconciliationReport
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 
@@ -233,3 +233,44 @@ class ReflexdClient(BaseMCPClient):
     async def get_robot_state(self) -> dict[str, Any]:
         """Get robot state using new EffectGateway tool."""
         return await self.execute_tool("get_robot_state", {})
+
+
+class TemporalStoreClient(BaseMCPClient):
+    """MCP client for Temporal Store service."""
+
+    async def store_fact(
+        self,
+        content: str,
+        tags: list[str] | None = None,
+        source: str = "autonomy",
+        occurred_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Store a temporal fact."""
+        return await self._call_tool("store_fact", {
+            "content": content,
+            "tags": tags,
+            "source": source,
+            "occurred_at": occurred_at,
+        })
+
+    async def query_facts(
+        self,
+        query: str,
+        limit: int = 10,
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Query temporal facts."""
+        return await self._call_tool("query_facts", {
+            "query": query,
+            "limit": limit,
+            "tags": tags,
+        })
+
+    async def reconcile(self) -> ReconciliationReport:
+        """Run reconciliation."""
+        response = await self._call_tool("reconcile", {})
+        return ReconciliationReport(
+            matched=response.get("matched", 0),
+            unmatched=response.get("unmatched", 0),
+            errors=response.get("errors", []),
+        )

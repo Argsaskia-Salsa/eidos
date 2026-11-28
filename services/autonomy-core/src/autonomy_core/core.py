@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+import asyncio
 
 from eidos_shared.types import (
     CouplingType,
@@ -11,7 +12,7 @@ from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
+from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector, StressSignal
 
@@ -54,6 +55,7 @@ class AutonomousCore:
         apperception_client: ApperceptionClient,
         predict_learn_client: PredictLearnClient,
         reflexd_client: ReflexdClient,
+        temporal_store_client: TemporalStoreClient,
     ):
         self.config = config
         self.agenda = agenda_engine
@@ -66,6 +68,7 @@ class AutonomousCore:
         self.apperception_client = apperception_client
         self.predict_learn_client = predict_learn_client
         self.reflexd_client = reflexd_client
+        self.temporal_store_client = temporal_store_client
 
         self._tick_count = 0
         self._running = False
@@ -295,6 +298,16 @@ class AutonomousCore:
         """Graceful shutdown."""
         self._running = False
         self.state_persistence.save(self.state)
+
+        # Close MCP clients
+        if hasattr(self, 'apperception_client'):
+            asyncio.create_task(self.apperception_client.close())
+        if hasattr(self, 'predict_learn_client'):
+            asyncio.create_task(self.predict_learn_client.close())
+        if hasattr(self, 'reflexd_client'):
+            asyncio.create_task(self.reflexd_client.close())
+        if hasattr(self, 'temporal_store_client'):
+            asyncio.create_task(self.temporal_store_client.close())
 
     @property
     def tick_count(self) -> int:

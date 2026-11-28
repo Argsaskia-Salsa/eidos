@@ -5,3 +5,4 @@ alert_tags:
 - error
 - critical
 log_level: INFO
+mcp_port: 8782

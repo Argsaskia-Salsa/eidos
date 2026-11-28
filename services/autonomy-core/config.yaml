@@ -1,8 +1,8 @@
 tick_interval: 30
 scheduled_times:
 - 08:00
-- '14:00'
-- '20:00'
+- "14:00"
+- "20:00"
 cooldown_hours:
   CRITICAL: 0
   HIGH: 2
@@ -18,7 +18,13 @@ dream_cycle_interval_hours: 24
 apperception_mcp_url: http://localhost:8780
 predict_learn_mcp_url: http://localhost:8781
 reflexd_mcp_url: http://localhost:8770
+temporal_store_mcp_url: http://localhost:8782
 mcp_timeout: 30.0
 mcp_max_retries: 3
 state_vector_path: /home/erika/.config/eidos/state_vector.json
 state_backup_count: 5
+stress_threshold_high: 0.7
+stress_threshold_critical: 0.85
+governance_enabled: true
+desire_cycle_interval_hours: 6
+dream_cycle_interval_hours: 24

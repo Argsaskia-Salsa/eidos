@@ -58,6 +58,9 @@ class AutonomyConfig(BaseServiceSettings):
     reflexd_mcp_url: str = Field(
         default="http://localhost:8770", description="Reflexd MCP server URL"
     )
+    temporal_store_mcp_url: str = Field(
+        default="http://localhost:8782", description="Temporal Store MCP server URL"
+    )
 
     mcp_timeout: float = Field(default=30.0, ge=0.1, description="MCP call timeout in seconds")
     mcp_max_retries: int = Field(default=3, ge=0, description="Max MCP call retries")

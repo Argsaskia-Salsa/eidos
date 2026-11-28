@@ -10,7 +10,7 @@ from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.core import AutonomousCore, TickResult
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
+from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import StressDetector
 
@@ -52,6 +52,11 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         timeout=config.mcp_timeout,
         max_retries=config.mcp_max_retries,
     )
+    temporal_store_client = TemporalStoreClient(
+        base_url=config.temporal_store_mcp_url,
+        timeout=config.mcp_timeout,
+        max_retries=config.mcp_max_retries,
+    )
 
     core = AutonomousCore(
         config=config,
@@ -65,6 +70,7 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         apperception_client=apperception_client,
         predict_learn_client=predict_learn_client,
         reflexd_client=reflexd_client,
+        temporal_store_client=temporal_store_client,
     )
 
     return core
