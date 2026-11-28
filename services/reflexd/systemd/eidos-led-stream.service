@@ -1,7 +1,7 @@
 [Unit]
 Description=Eidos LED Stream Server
-After=network.target eidos-gateway.service
-Wants=eidos-gateway.service
+After=network.target stackchan-gateway.service
+Wants=stackchan-gateway.service
 
 [Service]
 Type=simple

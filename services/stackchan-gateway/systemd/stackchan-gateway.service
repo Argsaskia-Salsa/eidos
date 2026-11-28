@@ -7,6 +7,7 @@ Type=simple
 WorkingDirectory=%h/projects/eidos/services/stackchan-gateway
 EnvironmentFile=%h/projects/eidos/services/stackchan-gateway/.env
 ExecStart=%h/projects/eidos/services/stackchan-gateway/.venv/bin/python -m stackchan_mcp serve --transport streamable-http
+ExecStartPost=%h/projects/eidos/services/stackchan-gateway/.venv/bin/python %h/projects/eidos/services/stackchan-gateway/connect_led_stream.py
 Restart=always
 RestartSec=5
 
