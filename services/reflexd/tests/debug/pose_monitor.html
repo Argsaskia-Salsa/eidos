@@ -373,7 +373,7 @@
             const params = new URLSearchParams(window.location.search);
             const host = params.get('host') || window.location.hostname + ':8774';
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            return `${protocol}//${host}/events/stream`;
+            return `${protocol}//${host}/`;
         }
 
         // Update connection status UI
@@ -574,7 +574,7 @@
             const params = new URLSearchParams(window.location.search);
             const host = params.get('host') || window.location.hostname + ':8774';
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-            return `${protocol}//${host}/events/stream`;
+            return `${protocol}//${host}/`;
         }
 
         // Update connection status UI
