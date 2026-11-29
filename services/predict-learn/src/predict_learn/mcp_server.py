@@ -8,8 +8,11 @@ Tools:
 """
 
 import logging
+import os
 
 from fastmcp import FastMCP
+from starlette.staticfiles import StaticFiles
+from starlette.websockets import WebSocket
 
 from .acceptor import Acceptor
 from .config import PredictLearnConfig
@@ -30,6 +33,12 @@ _learn_step: LearnStep | None = None
 _continual: ContinualCouplingFormation | None = None
 _hindsight_client: HindsightClient | None = None
 _config: PredictLearnConfig | None = None
+
+# Event types for monitoring
+EVENT_TYPES = [
+    "predict", "learn", "model_status", "continual_step", "health_check",
+    "forward_model_update", "new_coupling_formed", "hindsight_query"
+]
 
 
 def initialize_services(config: PredictLearnConfig | None = None) -> None:
@@ -242,17 +251,41 @@ async def health_check() -> dict:
     }
 
 
+# WebSocket endpoint for event streaming
+async def events_stream(ws: WebSocket):
+    await ws.accept()
+    await ws.send_json({"type": "connected", "event_types": EVENT_TYPES})
+    try:
+        while True:
+            await ws.receive_text()
+    except Exception:
+        pass
+
+
+def create_app():
+    """Create the HTTP app with custom routes."""
+    app = mcp.http_app()
+
+    # Add WebSocket route
+    app.router.add_websocket_route("/events/stream", events_stream)
+
+    # Serve debug UI
+    debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
+    if os.path.exists(debug_path):
+        app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
+
+    return app
+
+
 def main() -> None:
     """Entry point for running the MCP server."""
-
-    import os
-
     # Initialize services
     initialize_services()
 
     # Run MCP server - HTTP mode for systemd service
     port = int(os.environ.get("MCP_HTTP_PORT", "8781"))
-    mcp.run(transport="http", host="0.0.0.0", port=port)
+    import uvicorn
+    uvicorn.run(create_app(), host="0.0.0.0", port=port, log_level="info")
 
 
 if __name__ == "__main__":

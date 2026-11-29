@@ -8,9 +8,12 @@ Tools:
 """
 
 import logging
+import os
 from typing import Any
 
 from fastmcp import FastMCP
+from starlette.staticfiles import StaticFiles
+from starlette.websockets import WebSocket
 
 from .config import TemporalStoreConfig
 from .store import TemporalStore
@@ -21,6 +24,12 @@ logger = logging.getLogger(__name__)
 # Global store instance
 _store: TemporalStore | None = None
 _config: TemporalStoreConfig | None = None
+
+# Event types for monitoring
+EVENT_TYPES = [
+    "store_fact", "query_facts", "reconcile", "health_check",
+    "fact_stored", "facts_queried", "reconciliation_complete", "reconciliation_error"
+]
 
 
 def initialize_services(config: TemporalStoreConfig | None = None) -> None:
@@ -86,10 +95,37 @@ async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "temporal-store"}
 
 
+# WebSocket endpoint for event streaming
+async def events_stream(ws: WebSocket):
+    await ws.accept()
+    await ws.send_json({"type": "connected", "event_types": EVENT_TYPES})
+    try:
+        while True:
+            await ws.receive_text()
+    except Exception:
+        pass
+
+
+def create_app():
+    """Create the HTTP app with custom routes."""
+    app = mcp.http_app()
+
+    # Add WebSocket route
+    app.router.add_websocket_route("/events/stream", events_stream)
+
+    # Serve debug UI
+    debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
+    if os.path.exists(debug_path):
+        app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
+
+    return app
+
+
 def main() -> None:
     """Run the MCP server."""
     logger.info("Starting Temporal Store MCP server on port 8782")
-    mcp.run(transport="http", host="0.0.0.0", port=8782)
+    import uvicorn
+    uvicorn.run(create_app(), host="0.0.0.0", port=8782, log_level="info")
 
 
 if __name__ == "__main__":
