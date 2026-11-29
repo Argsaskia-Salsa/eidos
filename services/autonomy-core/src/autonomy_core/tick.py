@@ -2,8 +2,14 @@ import asyncio
 import signal
 from datetime import UTC, datetime
 from typing import Any
+import os
+import time
 
 from eidos_shared.logging import setup_logging
+from starlette.applications import Starlette
+from starlette.websockets import WebSocket
+from starlette.staticfiles import StaticFiles
+import websockets
 
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig, load_config
@@ -15,6 +21,43 @@ from autonomy_core.state import create_state_vector
 from autonomy_core.stress import StressDetector
 
 logger = setup_logging("autonomy-core", log_level="INFO")
+
+# Event types for monitoring
+EVENT_TYPES = [
+    "tick_started", "tick_completed", "stress_detected", "apperception_called",
+    "apperception_result", "desire_cycle", "goal_generated", "predictive_plans",
+    "governance_check", "action_executed", "learning_step", "state_persisted",
+    "dream_cycle_triggered", "error", "shutdown"
+]
+
+# WebSocket clients for event streaming
+_ws_clients: set = set()
+
+
+async def _broadcast_event(event_type: str, payload: dict, meta: dict | None = None):
+    """Broadcast event to all connected WebSocket clients."""
+    if not _ws_clients:
+        print(f"[DEBUG] No WS clients connected, skipping broadcast: {event_type}")
+        return
+
+    print(f"[DEBUG] Broadcasting {event_type} to {len(_ws_clients)} clients")
+
+    import json
+    event = {
+        "type": "event",
+        "event_type": event_type,
+        "payload": payload,
+        "meta": meta or {"ts": time.time()}
+    }
+    event_str = json.dumps(event)
+
+    for ws in list(_ws_clients):
+        try:
+            await ws.send(event_str)
+            print(f"[DEBUG] Sent event to client")
+        except Exception as e:
+            print(f"[DEBUG] Error sending to client: {e}")
+            _ws_clients.discard(ws)
 
 
 async def run_tick(
@@ -76,35 +119,24 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
     return core
 
 
-async def run_service(config: AutonomyConfig | None = None) -> None:
-    """Run the autonomy core as a service."""
-    if config is None:
-        config = load_config()
-
-    logger.info("autonomy_core_starting", tick_interval=config.tick_interval)
-
-    core = await create_core(config)
-
-    loop = asyncio.get_running_loop()
-    stop_event = asyncio.Event()
-
-    def signal_handler():
-        logger.info("shutdown_signal_received")
-        stop_event.set()
-
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        try:
-            loop.add_signal_handler(sig, signal_handler)
-        except NotImplementedError:
-            pass
-
+async def _tick_loop(core, config, stop_event):
+    """Background task that runs the autonomy tick loop."""
     tick_interval = config.tick_interval
-    next_tick = datetime.now(UTC)
 
     while not stop_event.is_set():
+        start = datetime.now(UTC)
         try:
-            start = datetime.now(UTC)
             result = await run_tick(core)
+
+            # Broadcast tick completion event
+            await _broadcast_event("tick_completed", {
+                "tick": result.tick_count,
+                "stress": result.stress_signal.level,
+                "coherence": result.coherence,
+                "goals": result.goals_generated,
+                "action": result.top_action,
+                "duration_ms": (datetime.now(UTC) - start).total_seconds() * 1000,
+            })
 
             logger.info(
                 "tick_completed",
@@ -118,10 +150,11 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
 
         except Exception as e:
             logger.error("tick_error", error=str(e), exc_info=True)
+            await _broadcast_event("error", {"error": str(e), "tick": core.tick_count})
 
         next_tick = datetime.now(UTC)
         elapsed = (next_tick - start).total_seconds()
-        sleep_time = max(0, tick_interval - elapsed)
+        sleep_time = max(0, config.tick_interval - elapsed)
 
         if sleep_time > 0:
             try:
@@ -129,12 +162,104 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
             except TimeoutError:
                 pass
 
-    logger.info("autonomy_core_shutdown", total_ticks=core.tick_count)
-    core.shutdown()
 
-    await core.apperception_client.close()
-    await core.predict_learn_client.close()
-    await core.reflexd_client.close()
+# WebSocket server for monitoring (using websockets library directly)
+async def _monitor_ws_server(websocket):
+    """Handle WebSocket connections for monitoring."""
+    _ws_clients.add(websocket)
+    print(f"[DEBUG] WS client connected, total clients: {len(_ws_clients)}")
+    try:
+        import json
+        await websocket.send(json.dumps({"type": "connected", "event_types": EVENT_TYPES}))
+        async for message in websocket:
+            print(f"[DEBUG] Received from client: {message}")
+    except Exception as e:
+        print(f"[DEBUG] WS client error: {e}")
+    finally:
+        _ws_clients.discard(websocket)
+        print(f"[DEBUG] WS client disconnected, remaining clients: {len(_ws_clients)}")
+
+
+async def run_service(config: AutonomyConfig | None = None) -> None:
+    """Run the autonomy core as a service with monitoring HTTP server."""
+    if config is None:
+        config = load_config()
+
+    logger.info("autonomy_core_starting", tick_interval=config.tick_interval, monitor_port=config.monitor_port)
+
+    core = await create_core(config)
+
+    # Create Starlette app for HTTP endpoints (debug UI)
+    app = Starlette()
+    debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
+    if os.path.exists(debug_path):
+        app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
+
+    # Start monitoring WebSocket server (using websockets library directly)
+    import json
+    ws_server = await websockets.serve(
+        _monitor_ws_server,
+        "0.0.0.0",
+        config.monitor_port,
+        ping_interval=20,
+        ping_timeout=20,
+    )
+
+    # Start HTTP server for debug UI
+    import uvicorn
+    http_config = uvicorn.Config(
+        app, host="0.0.0.0", port=config.monitor_port + 1, log_level="info"
+    )
+    http_server = uvicorn.Server(http_config)
+    http_task = asyncio.create_task(http_server.serve())
+
+    # Run tick loop
+    stop_event = asyncio.Event()
+
+    def signal_handler():
+        logger.info("shutdown_signal_received")
+        stop_event.set()
+
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, signal_handler)
+        except NotImplementedError:
+            pass
+
+    # Run tick loop
+    tick_task = asyncio.create_task(_tick_loop(core, config, stop_event))
+
+    try:
+        # Run WebSocket server, HTTP server, and tick loop concurrently
+        await asyncio.gather(
+            ws_server.wait_closed(),
+            http_task,
+            stop_event.wait()
+        )
+    finally:
+        logger.info("autonomy_core_shutdown", total_ticks=core.tick_count)
+        stop_event.set()
+
+        # Cancel tasks
+        tick_task.cancel()
+        http_task.cancel()
+        ws_server.close()
+        await ws_server.wait_closed()
+
+        try:
+            await tick_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await http_task
+        except asyncio.CancelledError:
+            pass
+
+        await core.apperception_client.close()
+        await core.predict_learn_client.close()
+        await core.reflexd_client.close()
+        await core.temporal_store_client.close()
 
 
 def main() -> None:

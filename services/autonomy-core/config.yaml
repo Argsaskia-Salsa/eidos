@@ -1,4 +1,5 @@
 tick_interval: 30
+monitor_port: 8783
 scheduled_times:
 - 08:00
 - "14:00"

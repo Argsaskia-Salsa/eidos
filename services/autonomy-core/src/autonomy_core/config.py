@@ -19,6 +19,7 @@ class AutonomyConfig(BaseServiceSettings):
     )
 
     tick_interval: int = Field(default=30, ge=1, description="Tick interval in seconds")
+    monitor_port: int = Field(default=8783, ge=1, le=65535, description="Monitor HTTP/WebSocket port")
     scheduled_times: list[str] = Field(
         default=["08:00", "14:00", "20:00"],
         description="Scheduled delivery times (UTC)",
