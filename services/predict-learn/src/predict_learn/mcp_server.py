@@ -245,11 +245,14 @@ async def health_check() -> dict:
 def main() -> None:
     """Entry point for running the MCP server."""
 
+    import os
+
     # Initialize services
     initialize_services()
 
-    # Run MCP server
-    mcp.run(transport="stdio")
+    # Run MCP server - HTTP mode for systemd service
+    port = int(os.environ.get("MCP_HTTP_PORT", "8781"))
+    mcp.run(transport="http", host="0.0.0.0", port=port)
 
 
 if __name__ == "__main__":
