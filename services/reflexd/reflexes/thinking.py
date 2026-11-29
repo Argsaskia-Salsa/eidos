@@ -9,8 +9,8 @@ Events (from body_expression_bridge via reflexd MCP):
 - user_response: fallback for thinking_end (if LLM middleware not used)
 
 Architecture:
+- Uses Pose Stream Server (HTTP API) for head poses via stackchan_follow_pose_stream
 - Uses LED Stream Server (HTTP API) for LED patterns via stackchan_follow_led_stream
-- Direct MCP calls for head movement and face via reflexd.call()
 - State machine for clear lifecycle management
 - Reflexes are additional layer over behavior patterns (not base)
 """
@@ -23,10 +23,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+import httpx
+
 from reflexd import call, on_cleanup, on_event
-
-# =============================================================================
-
 
 # =============================================================================
 # Configuration (dataclass, in code — easy to find and modify)
@@ -37,7 +36,7 @@ from reflexd import call, on_cleanup, on_event
 class ThinkingConfig:
     """Thinking reflex configuration. All values in code — easy to find and modify."""
 
-    # Head movement
+    # Head movement via Pose Stream Server
     thinking_yaw: int = 30
     thinking_pitch: int = 15
     center_yaw: int = 0
@@ -64,17 +63,8 @@ class ThinkingConfig:
     # LED Stream Server connection
     led_stream_server_url: str = "http://127.0.0.1:8773"
 
-    # Safety
-    max_head_speed: int = 200
-    pitch_min: int = 5
-    pitch_max: int = 85
-    yaw_min: int = -90
-    yaw_max: int = 90
-    led_brightness: float = 1.0
-    led_cycle_interval: float = 2.0  # seconds per frame for rainbow
-
-    # LED Stream Server connection
-    led_stream_server_url: str = "http://127.0.0.1:8773"
+    # Pose Stream Server connection
+    pose_stream_server_url: str = "http://127.0.0.1:8775"
 
     # Safety
     max_head_speed: int = 200
@@ -114,6 +104,65 @@ class ThinkingStateData:
 
 
 # =============================================================================
+# Pose Stream Server Client (HTTP API for head poses)
+# =============================================================================
+
+
+class PoseStreamClient:
+    """HTTP client for Pose Stream Server (stackchan_follow_pose_stream)."""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8775"):
+        self.base_url = base_url.rstrip("/")
+        self._session: httpx.AsyncClient | None = None
+
+    async def __aenter__(self):
+        self._session = httpx.AsyncClient(timeout=5.0)
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self._session:
+            await self._session.aclose()
+            self._session = None
+
+    def _require_session(self):
+        if self._session is None:
+            raise RuntimeError("Use async with PoseStreamClient() as client:")
+        return self._session
+
+    async def set_pose(self, name: str, **args) -> dict:
+        """Set pose (wave, nod, track, idle, off, thinking, thinking_idle, shake)."""
+        return await self._post("/pose", {"pose": name, "args": args})
+
+    async def set_fps(self, fps: float) -> dict:
+        """Set FPS (1-60)."""
+        return await self._post("/fps", {"fps": fps})
+
+    async def set_smoothing(self, smoothing: float) -> dict:
+        """Set smoothing (0.0-1.0)."""
+        return await self._post("/smoothing", {"smoothing": smoothing})
+
+    async def status(self) -> dict:
+        """Get server status."""
+        return await self._get("/status")
+
+    async def list_poses(self) -> dict:
+        """List available poses."""
+        return await self._get("/poses")
+
+    async def _get(self, path: str) -> dict:
+        session = self._require_session()
+        resp = await session.get(f"{self.base_url}{path}")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _post(self, path: str, data: dict) -> dict:
+        session = self._require_session()
+        resp = await session.post(f"{self.base_url}{path}", json=data)
+        resp.raise_for_status()
+        return resp.json()
+
+
+# =============================================================================
 # LED Stream Server Client (HTTP API for stackchan_follow_led_stream)
 # =============================================================================
 
@@ -123,11 +172,9 @@ class LEDStreamClient:
 
     def __init__(self, base_url: str = "http://127.0.0.1:8773"):
         self.base_url = base_url.rstrip("/")
-        self._session: Any | None = None  # httpx.AsyncClient
+        self._session: httpx.AsyncClient | None = None
 
     async def __aenter__(self):
-        import httpx
-
         self._session = httpx.AsyncClient(timeout=5.0)
         return self
 
@@ -191,6 +238,8 @@ class ThinkingReflex:
         self.state_data = ThinkingStateData()
         self._led_client: LEDStreamClient | None = None
         self._led_client_cm: Any | None = None  # context manager
+        self._pose_client: PoseStreamClient | None = None
+        self._pose_client_cm: Any | None = None
 
     async def _get_led_client(self) -> LEDStreamClient:
         """Get or create LED Stream Client."""
@@ -200,18 +249,32 @@ class ThinkingReflex:
             await self._led_client_cm
         return self._led_client
 
+    async def _get_pose_client(self) -> PoseStreamClient:
+        """Get or create Pose Stream Client."""
+        if self._pose_client is None:
+            self._pose_client = PoseStreamClient(self.config.pose_stream_server_url)
+            self._pose_client_cm = self._pose_client.__aenter__()
+            await self._pose_client_cm
+        return self._pose_client
+
     async def _cleanup_led_client(self):
         if self._led_client_cm:
             await self._led_client_cm.__aexit__(None, None, None)
             self._led_client_cm = None
             self._led_client = None
 
+    async def _cleanup_pose_client(self):
+        if self._pose_client_cm:
+            await self._pose_client_cm.__aexit__(None, None, None)
+            self._pose_client_cm = None
+            self._pose_client = None
+
     # ----- State transitions -----
 
     async def _enter_thinking(self):
         """Enter THINKING state: pose + LED + micro-movements.
-        
-        Uses direct MCP for head movement (Pose Stream Server has gateway integration bug).
+
+        Uses Pose Stream Server for head movement.
         Uses LED Stream Server for LED patterns.
         """
         cfg = self.config
@@ -220,13 +283,19 @@ class ThinkingReflex:
         # Cancel any existing tasks
         await self._cancel_all_tasks()
 
-        # Head pose via direct MCP (reliable)
-        await self._safe_call(
-            "move_head",
-            yaw=cfg.thinking_yaw,
-            pitch=cfg.thinking_pitch,
-            speed=cfg.move_speed,
-        )
+        # Head pose via Pose Stream Server
+        try:
+            pose_client = await self._get_pose_client()
+            await pose_client.set_pose("thinking", yaw=cfg.thinking_yaw, pitch=cfg.thinking_pitch)
+            await pose_client.set_fps(20)
+        except Exception:
+            # Fallback to direct MCP if Pose Stream Server unavailable
+            await self._safe_call(
+                "move_head",
+                yaw=cfg.thinking_yaw,
+                pitch=cfg.thinking_pitch,
+                speed=cfg.move_speed,
+            )
 
         # Face expression
         await self._safe_call("set_avatar", face="thinking")
@@ -257,13 +326,18 @@ class ThinkingReflex:
             except asyncio.CancelledError:
                 pass
 
-        # Return to neutral pose via direct MCP
-        await self._safe_call(
-            "move_head",
-            yaw=self.config.center_yaw,
-            pitch=self.config.center_pitch,
-            speed=self.config.move_speed,
-        )
+        # Return to neutral pose via Pose Stream Server
+        try:
+            pose_client = await self._get_pose_client()
+            await pose_client.set_pose("off")  # neutral position
+        except Exception:
+            # Fallback to direct MCP
+            await self._safe_call(
+                "move_head",
+                yaw=self.config.center_yaw,
+                pitch=self.config.center_pitch,
+                speed=self.config.move_speed,
+            )
 
         # Happy pose + green LED
         await self._safe_call("set_all_leds", r=0, g=255, b=0)
@@ -283,13 +357,20 @@ class ThinkingReflex:
     async def _enter_idle(self):
         """Enter IDLE state: neutral pose, LEDs off."""
         await self._cancel_all_tasks()
-        # Neutral pose via direct MCP
-        await self._safe_call(
-            "move_head",
-            yaw=self.config.center_yaw,
-            pitch=self.config.center_pitch,
-            speed=self.config.move_speed,
-        )
+
+        # Neutral pose via Pose Stream Server
+        try:
+            pose_client = await self._get_pose_client()
+            await pose_client.set_pose("off")
+        except Exception:
+            # Fallback to direct MCP
+            await self._safe_call(
+                "move_head",
+                yaw=self.config.center_yaw,
+                pitch=self.config.center_pitch,
+                speed=self.config.move_speed,
+            )
+
         # LED: turn off via LED Stream Server
         try:
             async with LEDStreamClient(self.config.led_stream_server_url) as client:
@@ -303,7 +384,7 @@ class ThinkingReflex:
     async def _cancel_all_tasks(self):
         """Cancel all running tasks."""
         sd = self.state_data
-        for task in [sd.thinking_task, None]:  # LED task handled via HTTP, no task
+        for task in [sd.thinking_task, sd.return_task]:
             if task and not task.done():
                 task.cancel()
                 try:
@@ -311,13 +392,14 @@ class ThinkingReflex:
                 except asyncio.CancelledError:
                     pass
         self.state_data.thinking_task = None
+        self.state_data.return_task = None
 
     # ----- Background tasks -----
 
     async def _micro_movements_loop(self):
         """Background micro-movements during thinking to prevent idle timeout.
-        
-        Uses direct MCP with small random movements around thinking pose.
+
+        Uses Pose Stream Server for smooth micro-movements around thinking pose.
         """
         cfg = self.config
         sd = self.state_data
@@ -329,13 +411,18 @@ class ThinkingReflex:
                 if sd.state != ThinkingState.THINKING:
                     break
 
-                # Small random movement around thinking pose via direct MCP
+                # Small random movement around thinking pose via Pose Stream Server
                 yaw = cfg.thinking_yaw + random.randint(*cfg.micro_yaw_range)
                 pitch = cfg.thinking_pitch + random.randint(*cfg.micro_pitch_range)
                 yaw = max(cfg.yaw_min, min(cfg.yaw_max, yaw))
                 pitch = max(cfg.pitch_min, min(cfg.pitch_max, pitch))
 
-                await self._safe_call("move_head", yaw=yaw, pitch=pitch, speed=cfg.micro_speed)
+                try:
+                    pose_client = await self._get_pose_client()
+                    await pose_client.set_pose("thinking_idle", base_yaw=yaw, base_pitch=pitch, jitter_yaw=0, jitter_pitch=0)
+                except Exception:
+                    # Fallback to direct MCP
+                    await self._safe_call("move_head", yaw=yaw, pitch=pitch, speed=cfg.micro_speed)
 
         except asyncio.CancelledError:
             pass
@@ -401,6 +488,7 @@ class ThinkingReflex:
             except asyncio.CancelledError:
                 pass
         await self._cleanup_led_client()
+        await self._cleanup_pose_client()
 
 
 # =============================================================================

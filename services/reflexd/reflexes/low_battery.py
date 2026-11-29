@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 
+import httpx
+
 from reflexd import call, on_cleanup, on_event
 
 # =============================================================================
@@ -42,6 +44,12 @@ class BatteryConfig:
     # Reaction timing
     pulse_interval: float = 2.0  # seconds between LED pulses
     check_interval: float = 30.0  # seconds between battery checks (if polling)
+
+    # Pose Stream Server connection
+    pose_stream_server_url: str = "http://127.0.0.1:8775"
+
+    # LED Stream Server connection
+    led_stream_server_url: str = "http://127.0.0.1:8773"
 
     # Safety
     max_head_speed: int = 200
@@ -68,6 +76,128 @@ class BatteryStateData:
     current_level: int = 100
     is_charging: bool = False
     state: str = "normal"  # normal, low, critical, charging, full
+
+
+# =============================================================================
+# Pose Stream Server Client (HTTP API for head poses)
+# =============================================================================
+
+
+class PoseStreamClient:
+    """HTTP client for Pose Stream Server (stackchan_follow_pose_stream)."""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8775"):
+        self.base_url = base_url.rstrip("/")
+        self._session: httpx.AsyncClient | None = None
+
+    async def __aenter__(self):
+        self._session = httpx.AsyncClient(timeout=5.0)
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self._session:
+            await self._session.aclose()
+            self._session = None
+
+    def _require_session(self):
+        if self._session is None:
+            raise RuntimeError("Use async with PoseStreamClient() as client:")
+        return self._session
+
+    async def set_pose(self, name: str, **args) -> dict:
+        """Set pose (wave, nod, track, idle, off, thinking, thinking_idle, shake)."""
+        return await self._post("/pose", {"pose": name, "args": args})
+
+    async def set_fps(self, fps: float) -> dict:
+        """Set FPS (1-60)."""
+        return await self._post("/fps", {"fps": fps})
+
+    async def set_smoothing(self, smoothing: float) -> dict:
+        """Set smoothing (0.0-1.0)."""
+        return await self._post("/smoothing", {"smoothing": smoothing})
+
+    async def status(self) -> dict:
+        """Get server status."""
+        return await self._get("/status")
+
+    async def list_poses(self) -> dict:
+        """List available poses."""
+        return await self._get("/poses")
+
+    async def _get(self, path: str) -> dict:
+        session = self._require_session()
+        resp = await session.get(f"{self.base_url}{path}")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _post(self, path: str, data: dict) -> dict:
+        session = self._require_session()
+        resp = await session.post(f"{self.base_url}{path}", json=data)
+        resp.raise_for_status()
+        return resp.json()
+
+
+# =============================================================================
+# LED Stream Server Client (HTTP API for stackchan_follow_led_stream)
+# =============================================================================
+
+
+class LEDStreamClient:
+    """HTTP client for LED Stream Server (stackchan_follow_led_stream)."""
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8773"):
+        self.base_url = base_url.rstrip("/")
+        self._session: httpx.AsyncClient | None = None
+
+    async def __aenter__(self):
+        self._session = httpx.AsyncClient(timeout=5.0)
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        if self._session:
+            await self._session.aclose()
+            self._session = None
+
+    def _require_session(self):
+        if self._session is None:
+            raise RuntimeError("Use async with LEDStreamClient() as client:")
+        return self._session
+
+    async def set_pattern(self, pattern: str) -> dict:
+        """Set LED pattern (cycle, rainbow, breathing, kitt, solid, off)."""
+        return await self._post("/pattern", {"pattern": pattern})
+
+    async def set_fps(self, fps: float) -> dict:
+        """Set FPS (1-30)."""
+        return await self._post("/fps", {"fps": fps})
+
+    async def set_brightness(self, brightness: float) -> dict:
+        """Set brightness (0.0-1.0)."""
+        return await self._post("/brightness", {"brightness": brightness})
+
+    async def reload_patterns(self) -> dict:
+        """Reload custom patterns from custom/ directory."""
+        return await self._post("/patterns/reload", {})
+
+    async def status(self) -> dict:
+        """Get server status."""
+        return await self._get("/status")
+
+    async def list_patterns(self) -> dict:
+        """List available patterns."""
+        return await self._get("/patterns")
+
+    async def _get(self, path: str) -> dict:
+        session = self._require_session()
+        resp = await session.get(f"{self.base_url}{path}")
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _post(self, path: str, data: dict) -> dict:
+        session = self._require_session()
+        resp = await session.post(f"{self.base_url}{path}", json=data)
+        resp.raise_for_status()
+        return resp.json()
 
 
 # =============================================================================
@@ -130,6 +260,12 @@ class BatteryReflex:
         if new_state == "normal":
             # Recovery: happy + green
             await self._safe_call("set_avatar", face="happy")
+            try:
+                pose_client = PoseStreamClient(self.config.pose_stream_server_url)
+                async with pose_client:
+                    await pose_client.set_pose("off")
+            except Exception:
+                await self._safe_call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch, speed=cfg.move_speed)
             await self._safe_call("set_all_leds", r=0, g=255, b=0)
             await asyncio.sleep(1.0)
             await self._safe_call("clear_leds")
@@ -152,13 +288,23 @@ class BatteryReflex:
         elif new_state == "low":
             # Low: sad + red pulse, slow movements
             await self._safe_call("set_avatar", face="sad")
-            await self._safe_call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch + 10, speed=cfg.move_speed)
+            try:
+                pose_client = PoseStreamClient(self.config.pose_stream_server_url)
+                async with pose_client:
+                    await pose_client.set_pose("thinking", yaw=cfg.center_yaw, pitch=cfg.center_pitch + 10)
+            except Exception:
+                await self._safe_call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch + 10, speed=cfg.move_speed)
             self.state.pulse_task = asyncio.create_task(self._pulse_led((255, 50, 50), "sad"))
 
         elif new_state == "critical":
             # Critical: sad + faster red pulse, very slow, head down
             await self._safe_call("set_avatar", face="sad")
-            await self._safe_call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch + 15, speed=max(10, cfg.move_speed // 2))
+            try:
+                pose_client = PoseStreamClient(self.config.pose_stream_server_url)
+                async with pose_client:
+                    await pose_client.set_pose("thinking", yaw=cfg.center_yaw, pitch=cfg.center_pitch + 15)
+            except Exception:
+                await self._safe_call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch + 15, speed=max(10, cfg.move_speed // 2))
             self.state.pulse_task = asyncio.create_task(self._pulse_led((255, 0, 0), "sad"))
 
     async def on_battery_low(self, event: dict):
@@ -249,6 +395,11 @@ async def on_battery_update(event: dict):
 async def cleanup_battery():
     """Cleanup: ensure neutral."""
     cfg = DEFAULT_CONFIG
-    await call("set_avatar", face="idle")
-    await call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch, speed=cfg.move_speed)
+    try:
+        pose_client = PoseStreamClient(cfg.pose_stream_server_url)
+        async with pose_client:
+            await pose_client.set_pose("off")
+    except Exception:
+        await call("set_avatar", face="idle")
+        await call("move_head", yaw=cfg.center_yaw, pitch=cfg.center_pitch, speed=cfg.move_speed)
     await call("clear_leds")

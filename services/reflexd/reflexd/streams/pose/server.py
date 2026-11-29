@@ -1,11 +1,12 @@
-"""
-Pose Stream Server - extends StreamServer for pose patterns.
+"""Pose Stream Server - extends StreamServer for pose patterns.
 WS format matches stackchan_follow_pose_stream expectations.
 """
 
+import os
 import time
 from typing import Any
 
+from aiohttp import web
 from ..base.server import ServerConfig, StreamServer
 from .config import CONFIG
 from .registry import PoseRegistry
@@ -48,6 +49,24 @@ class PoseStreamServer(StreamServer):
 
     def _create_state(self):
         return PoseState(self)
+
+    def _setup_routes(self, app: web.Application):
+        """Setup HTTP routes including debug UI."""
+        # Call parent setup for standard routes
+        element = self.element_name
+        intensity = self.intensity_name
+
+        app.router.add_get("/status", self.http_status)
+        app.router.add_post(f"/{element}", self.http_set_element)
+        app.router.add_post("/fps", self.http_set_fps)
+        app.router.add_post(f"/{intensity}", self.http_set_intensity)
+        app.router.add_get(f"/{element}s", self.http_list_elements)
+        app.router.add_post(f"/{element}s/reload", self.http_reload_elements)
+
+        # Serve debug UI
+        debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "tests", "debug")
+        if os.path.exists(debug_path):
+            app.router.add_static("/tests/debug", debug_path, name="debug")
 
 
 class PoseState(StreamServer.StreamState):
