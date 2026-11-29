@@ -5,7 +5,7 @@ After=future-letters.service
 
 [Service]
 Type=oneshot
-ExecStart=%h/projects/eidos/.venv/bin/python -m future_letters.mcp_server --tool get_due_deliveries --tool deliver
+ExecStart=%h/projects/eidos/.venv/bin/python %h/projects/eidos/services/future-letters/src/future_letters/cron_deliver.py
 WorkingDirectory=%h/projects/eidos/services/future-letters
 Environment=PYTHONPATH=%h/projects/eidos/services/future-letters/src
 StandardOutput=journal
