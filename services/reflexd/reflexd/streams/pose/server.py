@@ -32,12 +32,14 @@ class PoseStreamServer(StreamServer):
     def make_frame(self, frame_angles: list[float], smoothing: float) -> dict:
             """Serialize to WS JSON format expected by stackchan_follow_pose_stream.
         
-            Gateway expects flat angles array: [yaw, pitch, roll]
+            Gateway expects flat angles with yaw/pitch fields:
+            { "ts": ..., "yaw": ..., "pitch": ..., "roll": ... }
             """
             return {
                 "ts": time.time(),
-                "kind": "continuous",
-                "angles": frame_angles  # Flat array: [yaw, pitch, roll]
+                "yaw": frame_angles[0] if len(frame_angles) > 0 else 0.0,
+                "pitch": frame_angles[1] if len(frame_angles) > 1 else 0.0,
+                "roll": frame_angles[2] if len(frame_angles) > 2 else 0.0,
             }
 
     def generate_frames(self, pose_func: callable, **args: Any) -> list:  # type: ignore[valid-type,override]
