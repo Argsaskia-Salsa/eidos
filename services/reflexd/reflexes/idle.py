@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Idle Reflex — gentle swaying during inactivity.
+"""Idle Reflex — gentle swaying during inactivity.
 
 Events:
 - idle_tick: 60s of no user interaction → start gentle swaying
@@ -10,6 +9,7 @@ Design:
 - Runs only when no other reflex is active (conflict_group="head_movement")
 - Gentle, slow movements — breathing-like sway
 - Returns to center on any interrupt
+- Respects sleep schedule (disabled during sleep hours)
 """
 
 from __future__ import annotations
@@ -17,12 +17,30 @@ from __future__ import annotations
 import asyncio
 import random
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
 
 from reflexd import call, on_cleanup, on_event
 
 # =============================================================================
 # Configuration
 # =============================================================================
+
+
+@dataclass(frozen=True)
+class SleepPeriod:
+    """A single sleep/rest period with associated behavior."""
+
+    name: str
+    start_hour: int          # 0-23
+    end_hour: int            # 0-23
+    start_minute: int = 0    # 0-59
+    end_minute: int = 0      # 0-59
+    sleep_type: Literal["deep", "light", "power_nap"] = "deep"
+    behavior: Literal["full_sleep", "light_sway", "still"] = "full_sleep"
+    # behavior: "full_sleep" = idle off + pose neutral + LEDs off
+    #           "light_sway" = мягкое качание
+    #           "still" = полностью неподвижно
 
 
 @dataclass(frozen=True)
@@ -40,12 +58,69 @@ class IdleConfig:
     sway_pitch_range: tuple[int, int] = (-5, 5)
     sway_speed: int = 20
 
+    # Sleep schedule (None = disabled)
+    # Default: night sleep 22:00-08:00
+    # Format: (start_hour, start_minute, end_hour, end_minute, sleep_type, behavior)
+    sleep_periods: tuple[tuple[int, int, int, int, str, str], ...] = (
+        (22, 0, 8, 0, "deep", "full_sleep"),      # night sleep 22:00-08:00
+    )
+
     # Safety
     max_head_speed: int = 200
     pitch_min: int = 5
     pitch_max: int = 85
     yaw_min: int = -90
     yaw_max: int = 90
+
+    # Sway parameters
+    sway_interval: tuple[float, float] = (3.0, 6.0)  # random interval between sways
+    sway_yaw_range: tuple[int, int] = (-20, 20)
+    sway_pitch_range: tuple[int, int] = (-5, 5)
+    sway_speed: int = 20
+
+    # Neutral position
+    center_yaw: int = 0
+    center_pitch: int = 12
+    move_speed: int = 40
+
+    # Safety
+    max_head_speed: int = 200
+    pitch_min: int = 5
+    pitch_max: int = 85
+    yaw_min: int = -90
+    yaw_max: int = 90
+
+
+def _is_sleep_time(config: IdleConfig) -> bool:
+    """Check if current time falls within any sleep period."""
+    now = datetime.now()
+    current_minutes = now.hour * 60 + now.minute
+    for start_h, start_m, end_h, end_m, _, _ in config.sleep_periods:
+        start = start_h * 60 + start_m
+        end = end_h * 60 + end_m
+        if start > end:  # spans midnight (e.g., 22:00-08:00)
+            if current_minutes >= start or current_minutes < end:
+                return True
+        else:
+            if start <= current_minutes < end:
+                return True
+    return False
+
+
+def _get_sleep_behavior(config: IdleConfig) -> tuple[str, str] | None:
+    """Get sleep type and behavior for current time, or None if not sleep time."""
+    now = datetime.now()
+    current_minutes = now.hour * 60 + now.minute
+    for start_h, start_m, end_h, end_m, sleep_type, behavior in config.sleep_periods:
+        start = start_h * 60 + start_m
+        end = end_h * 60 + end_m
+        if start > end:  # spans midnight
+            if current_minutes >= start or current_minutes < end:
+                return (sleep_type, behavior)
+        else:
+            if start <= current_minutes < end:
+                return (sleep_type, behavior)
+    return None
 
 
 DEFAULT_CONFIG = IdleConfig()
@@ -97,6 +172,13 @@ class IdleReflex:
 
         try:
             while self.state.is_active:
+                # Check sleep time before each movement
+                sleep_info = _get_sleep_behavior(self.config)
+                if sleep_info is not None:
+                    # Sleep time - stop swaying
+                    await self.stop_swaying()
+                    return
+
                 # Random interval
                 interval = random.uniform(*cfg.sway_interval)
                 await asyncio.sleep(interval)
@@ -123,6 +205,25 @@ class IdleReflex:
             return
 
         cfg = self.config
+
+        # Check if it's sleep time
+        sleep_info = _get_sleep_behavior(self.config)
+        if sleep_info is not None:
+            sleep_type, behavior = sleep_info
+            if behavior == "full_sleep":
+                return  # Full sleep - don't sway at all
+            elif behavior == "still":
+                # Just go to neutral position, no swaying
+                await self._safe_call(
+                    "move_head",
+                    yaw=cfg.center_yaw,
+                    pitch=cfg.center_pitch,
+                    speed=cfg.move_speed,
+                )
+                self.state.is_active = True
+                return
+            # behavior == "light_sway" - proceed with gentle swaying
+
         self.state.is_active = True
 
         # Start from center
