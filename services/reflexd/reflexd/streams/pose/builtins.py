@@ -83,19 +83,19 @@ def off(num_joints: int = NUM_JOINTS) -> list[Frame]:
 def thinking(
     num_joints: int = NUM_JOINTS,
     yaw: float = 30.0,
-    pitch: float = 35.0,
+    pitch: float = 0.0,
     hold_frames: int = 60,
 ) -> list[Frame]:
-    """Static thinking pose - head tilted up and slightly turned. hold_frames keeps pose active."""
+    """Static thinking pose - head tilted slightly turned, neutral pitch. hold_frames keeps pose active."""
     return [[yaw, pitch, 0.0]] * hold_frames
 
 
 def thinking_idle(
     num_joints: int = NUM_JOINTS,
     base_yaw: float = 30.0,
-    base_pitch: float = 35.0,
+    base_pitch: float = 0.0,
     jitter_yaw: float = 15.0,
-    jitter_pitch: float = 10.0,
+    jitter_pitch: float = 3.0,
     frames: int = 30,
 ) -> list[Frame]:
     """Micro-movements around thinking pose to prevent idle timeout."""
@@ -139,7 +139,7 @@ BUILTIN_POSES: dict[str, SpecProtocol] = {
     "thinking": PoseSpec(
         "thinking",
         thinking,
-        {"yaw": 30.0, "pitch": 35.0, "hold_frames": 60},
+        {"yaw": 30.0, "pitch": 0.0, "hold_frames": 60},
         "Static thinking pose",
     ),
     "thinking_idle": PoseSpec(
@@ -147,9 +147,9 @@ BUILTIN_POSES: dict[str, SpecProtocol] = {
         thinking_idle,
         {
             "base_yaw": 30.0,
-            "base_pitch": 35.0,
+            "base_pitch": 0.0,
             "jitter_yaw": 15.0,
-            "jitter_pitch": 10.0,
+            "jitter_pitch": 3.0,
             "frames": 30,
         },
         "Micro-movements during thinking",

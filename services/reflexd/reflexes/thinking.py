@@ -43,15 +43,15 @@ class ThinkingConfig:
 
     # Head movement via Pose Stream Server
     thinking_yaw: int = 30
-    thinking_pitch: int = 15
+    thinking_pitch: int = 0
     center_yaw: int = 0
-    center_pitch: int = 12
+    center_pitch: int = 0
     move_speed: int = 80
 
     # Micro-movements during thinking (prevent idle timeout)
     micro_move_interval: float = 1.5  # seconds between micro-moves (was 3.0)
     micro_yaw_range: tuple[int, int] = (-8, 8)      # was (-15, 15)
-    micro_pitch_range: tuple[int, int] = (-3, 5)    # was (-5, 10)
+    micro_pitch_range: tuple[int, int] = (-3, 2)    # was (-5, 10), keep servo pitch in 12-17°
     micro_speed: int = 20       # was 30, slower for smoothness
 
     # Return to neutral after thinking_end

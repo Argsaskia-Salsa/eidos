@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Auto-connect gateway to LED Stream Server on startup."""
+"""Auto-connect gateway to LED Stream Server and Pose Stream Server on startup."""
 import asyncio
 import os
 import sys
@@ -98,9 +98,38 @@ async def connect():
             'Accept': 'application/json',
             'Mcp-Session-Id': sid
         })
-        print(f"DEBUG: start status={resp2.status}", file=sys.stderr)
+        print(f"DEBUG: LED start status={resp2.status}", file=sys.stderr)
         text = await resp2.text()
-        print(f"DEBUG: start response={text}", file=sys.stderr)
+        print(f"DEBUG: LED start response={text}", file=sys.stderr)
         print("LED stream connected")
+
+        # Start Pose stream
+        resp3 = await s.post(url, json={
+            'jsonrpc': '2.0',
+            'method': 'tools/call',
+            'params': {
+                'name': 'stackchan_follow_pose_stream',
+                'arguments': {
+                    'action': 'start',
+                    'url': 'ws://192.168.2.145:8774',
+                    'pitch_center_deg': 15,
+                    'flip_yaw': 1,
+                    'flip_pitch': 1,
+                    'downsample_hz': 20,
+                    'max_step_deg': 12
+                }
+            },
+            'id': 4
+        }, headers={
+            'Authorization': f'Bearer {token}',
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Mcp-Session-Id': sid
+        })
+        print(f"DEBUG: Pose start status={resp3.status}", file=sys.stderr)
+        text = await resp3.text()
+        print(f"DEBUG: Pose start response={text}", file=sys.stderr)
+        print("Pose stream connected")
+
 
 asyncio.run(connect())

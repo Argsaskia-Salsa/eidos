@@ -43,9 +43,9 @@ class PoseStreamServer(StreamServer):
                 "roll": frame_angles[2] if len(frame_angles) > 2 else 0.0,
             }
 
-    def generate_frames(self, pose_func: callable, **args: Any) -> list:  # type: ignore[valid-type,override]
+    def generate_frames(self, element_func: callable, **args: Any) -> list:  # type: ignore[valid-type,override]
         """Call pose function with num_joints and args."""
-        return pose_func(CONFIG.NUM_JOINTS, **args)  # type: ignore[misc]
+        return element_func(CONFIG.NUM_JOINTS, **args)  # type: ignore[misc]
 
     def _create_state(self):
         return PoseState(self)
