@@ -1,0 +1,17 @@
+[Unit]
+Description=Eidos Future Letters Monitor HTTP Server
+After=network.target future-letters.service
+Wants=future-letters.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/future-letters
+Environment=PYTHONPATH=%h/projects/eidos/services/future-letters/src
+ExecStart=%h/projects/eidos/services/future-letters/.venv/bin/python -m future_letters.http_monitor
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

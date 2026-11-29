@@ -15,6 +15,7 @@ DASHBOARDS: List[Tuple[str, str, int]] = [
     ("Reflexd Event Monitor", "http://localhost:8770/tests/debug/event_monitor.html", 8770),
     ("Pose Stream Monitor", "http://localhost:8774/tests/debug/pose_monitor.html", 8774),
     ("Identity Service Monitor", "http://localhost:8776/debug/identity_monitor.html", 8776),
+    ("Future Letters Monitor", "http://localhost:8784/debug/future_letters_monitor.html", 8784),
     # Add more as they become available
 ]
 
