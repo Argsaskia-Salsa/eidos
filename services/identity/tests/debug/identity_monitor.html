@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Identity Service Monitor</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #1a1a2e;
+            color: #eaeaea;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background: #16213e;
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid #0f3460;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        h1 { font-size: 1.25rem; font-weight: 600; color: #eaeaea; }
+        .status {
+            display: flex; align-items: center; gap: 0.5rem;
+            font-size: 0.875rem; padding: 0.375rem 0.75rem;
+            border-radius: 9999px; background: #1a1a2e; border: 1px solid #0f3460;
+        }
+        .status-indicator {
+            width: 8px; height: 8px; border-radius: 50%; background: #64748b;
+        }
+        .status.connected .status-indicator { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+        .status.connecting .status-indicator { background: #f59e0b; animation: pulse 1.5s infinite; }
+        .status.disconnected .status-indicator { background: #ef4444; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .controls { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+        button {
+            background: #0f3460; color: #eaeaea; border: 1px solid #1e3a5f;
+            padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer;
+            font-size: 0.8125rem; transition: all 0.15s ease;
+        }
+        button:hover { background: #1e3a5f; border-color: #2d4a6f; }
+        button:active { background: #16213e; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        button.primary { background: #2563eb; border-color: #1d4ed8; }
+        button.primary:hover { background: #1d4ed8; }
+        button.danger { background: #dc2626; border-color: #b91c1c; }
+        button.danger:hover { background: #b91c1c; }
+        button.secondary { background: #374151; border-color: #4b5563; }
+        button.secondary:hover { background: #4b5563; }
+        main { flex: 1; display: flex; overflow: hidden; }
+        .sidebar {
+            width: 300px; background: #16213e; border-right: 1px solid #0f3460;
+            padding: 1rem; overflow-y: auto; flex-shrink: 0;
+        }
+        .sidebar h2 {
+            font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em;
+            color: #94a3b8; margin-bottom: 1rem;
+        }
+        .panel { background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+        .panel h3 { font-size: 0.8125rem; font-weight: 600; margin-bottom: 0.75rem; color: #eaeaea; }
+        .metric { display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid #1e3a5f; font-size: 0.8125rem; }
+        .metric:last-child { border-bottom: none; }
+        .metric-label { color: #94a3b8; }
+        .metric-value { font-family: 'SF Mono', 'Fira Code', monospace; font-weight: 600; }
+        .metric-value.positive { color: #22c55e; }
+        .metric-value.negative { color: #ef4444; }
+        .metric-value.neutral { color: #f59e0b; }
+        .content { flex: 1; overflow-y: auto; padding: 1rem; }
+        .section { margin-bottom: 1.5rem; }
+        .section h2 { font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; color: #eaeaea; border-bottom: 1px solid #0f3460; padding-bottom: 0.5rem; }
+        .voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+        .voice-card {
+            background: #16213e; border: 1px solid #1e3a5f; border-radius: 8px; padding: 1rem;
+            transition: border-color 0.15s ease;
+        }
+        .voice-card:hover { border-color: #2d4a6f; }
+        .voice-header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+        .voice-avatar { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.25rem; }
+        .voice-name { font-size: 1rem; font-weight: 600; }
+        .voice-type { font-size: 0.75rem; text-transform: uppercase; color: #94a3b8; }
+        .voice-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-size: 0.8125rem; }
+        .voice-meta-item { background: #1a1a2e; padding: 0.5rem; border-radius: 4px; }
+        .voice-meta-label { color: #64748b; font-size: 0.6875rem; text-transform: uppercase; }
+        .voice-meta-value { font-family: 'SF Mono', 'Fira Code', monospace; font-weight: 600; }
+        .evolution-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75rem; }
+        .evolution-item { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 0.75rem; }
+        .evolution-key { font-size: 0.75rem; text-transform: uppercase; color: #94a3b8; margin-bottom: 0.25rem; }
+        .evolution-value { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 1.5rem; font-weight: 700; }
+        .evolution-value.positive { color: #22c55e; }
+        .evolution-value.negative { color: #ef4444; }
+        .evolution-value.neutral { color: #f59e0b; }
+        .anchor-list { display: flex; flex-direction: column; gap: 0.5rem; }
+        .anchor-item { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 0.75rem; }
+        .anchor-title { font-weight: 600; margin-bottom: 0.25rem; }
+        .anchor-desc { font-size: 0.8125rem; color: #94a3b8; }
+        .deliberation-form { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+        .form-group { margin-bottom: 0.75rem; }
+        .form-group label { display: block; font-size: 0.75rem; text-transform: uppercase; color: #94a3b8; margin-bottom: 0.25rem; }
+        .form-group textarea { width: 100%; background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 0.5rem; color: #eaeaea; font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.8125rem; min-height: 80px; resize: vertical; }
+        .form-group input { width: 100%; background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 0.5rem; color: #eaeaea; font-size: 0.8125rem; }
+        .direction-tags { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+        .direction-tag { background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 9999px; padding: 0.25rem 0.75rem; font-size: 0.75rem; cursor: pointer; transition: all 0.15s ease; }
+        .direction-tag.selected { background: #2563eb; border-color: #1d4ed8; color: #eaeaea; }
+        .deliberation-result { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; white-space: pre-wrap; font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.8125rem; max-height: 400px; overflow-y: auto; }
+        .voice-contribution { margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #1e3a5f; }
+        .voice-contribution:last-child { border-bottom: none; }
+        .voice-contribution-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+        .voice-confidence { background: #1a1a2e; padding: 0.125rem 0.5rem; border-radius: 9999px; font-size: 0.6875rem; font-weight: 600; }
+        .voice-confidence.high { color: #22c55e; border: 1px solid #22c55e; }
+        .voice-confidence.medium { color: #f59e0b; border: 1px solid #f59e0b; }
+        .voice-confidence.low { color: #ef4444; border: 1px solid #ef4444; }
+        .recommendations { margin-left: 1rem; font-size: 0.8125rem; }
+        .recommendations li { margin: 0.25rem 0; color: #eaeaea; }
+        .conflict { background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; border-radius: 4px; padding: 0.75rem; margin: 0.5rem 0; font-size: 0.8125rem; }
+        .empty-state { text-align: center; padding: 3rem; color: #64748b; }
+        .empty-state svg { width: 64px; height: 64px; margin-bottom: 1rem; opacity: 0.5; }
+        
+        /* Streaming deliberation styles */
+        .streaming-panel { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
+        .streaming-status { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; padding: 0.75rem; background: #1a1a2e; border-radius: 6px; }
+        .streaming-spinner { width: 20px; height: 20px; border: 2px solid #1e3a5f; border-top-color: #2563eb; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .voice-stream-card {
+            background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-bottom: 0.75rem;
+            opacity: 0.5; transition: opacity 0.3s, border-color 0.3s;
+        }
+        .voice-stream-card.complete { opacity: 1; border-color: #22c55e; }
+        .voice-stream-card.error { opacity: 1; border-color: #ef4444; }
+        .voice-stream-header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+        .voice-stream-avatar { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1rem; }
+        .voice-stream-name { font-size: 0.875rem; font-weight: 600; }
+        .voice-stream-status { font-size: 0.6875rem; padding: 0.125rem 0.5rem; border-radius: 9999px; font-weight: 600; }
+        .voice-stream-status.pending { background: #f59e0b20; color: #f59e0b; border: 1px solid #f59e0b; }
+        .voice-stream-status.complete { background: #22c55e20; color: #22c55e; border: 1px solid #22c55e; }
+        .voice-stream-status.error { background: #ef444420; color: #ef4444; border: 1px solid #ef4444; }
+        .voice-stream-content { font-size: 0.8125rem; color: #94a3b8; }
+        .voice-stream-content.loaded { color: #eaeaea; }
+        .stream-section { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid #1e3a5f; font-size: 0.75rem; }
+        .stream-section-title { color: #64748b; text-transform: uppercase; font-size: 0.625rem; margin-bottom: 0.25rem; }
+        .stream-recommendations { margin-left: 1rem; font-size: 0.75rem; }
+        .stream-recommendations li { margin: 0.125rem 0; color: #eaeaea; }
+        .stream-evolution { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem; color: #f59e0b; }
+        .stream-final { background: #16213e; border: 1px solid #22c55e; border-radius: 6px; padding: 1rem; margin-top: 1rem; }
+        .stream-final h4 { color: #22c55e; margin-bottom: 0.5rem; }
+        
+        /* History panel styles */
+        .history-panel { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; }
+        .history-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+        .history-list { max-height: 400px; overflow-y: auto; }
+        .history-item {
+            background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.5rem;
+            cursor: pointer; transition: border-color 0.15s;
+        }
+        .history-item:hover { border-color: #2d4a6f; }
+        .history-item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+        .history-item-id { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem; color: #64748b; }
+        .history-item-time { font-size: 0.75rem; color: #94a3b8; }
+        .history-item-directions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
+        .history-direction-tag { background: #0f3460; color: #94a3b8; padding: 0.125rem 0.5rem; border-radius: 9999px; font-size: 0.625rem; }
+        .history-item-summary { font-size: 0.75rem; color: #94a3b8; }
+        .history-item-summary .consensus-preview { color: #eaeaea; font-weight: 500; }
+        .history-pagination { display: flex; justify-content: center; gap: 0.5rem; margin-top: 1rem; }
+        .history-detail { background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-top: 1rem; max-height: 400px; overflow-y: auto; }
+        
+        .tab-buttons { display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid #1e3a5f; padding-bottom: 0.5rem; }
+        .tab-btn { background: none; border: none; color: #94a3b8; padding: 0.5rem 1rem; font-size: 0.8125rem; cursor: pointer; border-radius: 4px; }
+        .tab-btn.active { color: #eaeaea; background: #1a1a2e; border: 1px solid #1e3a5f; }
+        .tab-btn:hover:not(.active) { color: #eaeaea; }
+        .tab-panel { display: none; }
+        .tab-panel.active { display: block; }
+        
+        @media (max-width: 768px) { .sidebar { display: none; } .voice-grid { grid-template-columns: 1fr; } }
+        .reconnect-info { font-size: 0.75rem; color: #64748b; margin-left: 0.5rem; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Identity Service Monitor</h1>
+        <div class="status disconnected" id="status">
+            <span class="status-indicator"></span>
+            <span id="status-text">Disconnected</span>
+            <span class="reconnect-info" id="reconnect-info"></span>
+        </div>
+        <div class="controls">
+            <button id="refresh-btn" onclick="loadAllData()">Refresh</button>
+            <button id="deliberate-btn" class="primary" onclick="showDeliberationModal()">Deliberate</button>
+        </div>
+    </header>
+
+    <main>
+        <aside class="sidebar">
+            <h2>System Status</h2>
+            <div class="panel" id="system-status">
+                <h3>Health</h3>
+                <div class="metric"><span class="metric-label">Service</span><span class="metric-value" id="health-service">—</span></div>
+                <div class="metric"><span class="metric-label">Status</span><span class="metric-value" id="health-status">—</span></div>
+                <div class="metric"><span class="metric-label">Port</span><span class="metric-value" id="health-port">—</span></div>
+            </div>
+            <div class="panel">
+                <h3>Configuration</h3>
+                <div class="metric"><span class="metric-label">Dream Hour</span><span class="metric-value" id="cfg-dream-hour">—</span></div>
+                <div class="metric"><span class="metric-label">Consolidation Window</span><span class="metric-value" id="cfg-window">—</span></div>
+                <div class="metric"><span class="metric-label">SOUL Path</span><span class="metric-value" id="cfg-soul-path" style="font-size: 0.6875rem; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">—</span></div>
+            </div>
+            <div class="panel">
+                <h3>Quick Actions</h3>
+                <button onclick="runDreamCycle()" style="width: 100%; margin-bottom: 0.5rem;">Run Dream Cycle</button>
+                <button onclick="loadAllData()">Refresh Identity</button>
+            </div>
+        </aside>
+
+        <section class="content">
+            <div class="section">
+                <h2>Evolution Vector</h2>
+                <div class="evolution-grid" id="evolution-grid">
+                    <div class="empty-state">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                        <p>Loading evolution vector...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <h2>Identity Anchors</h2>
+                <div class="anchor-list" id="anchor-list">
+                    <div class="empty-state">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                        <p>Loading identity anchors...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <h2>Voices</h2>
+                <div class="voice-grid" id="voice-grid">
+                    <div class="empty-state">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                        </svg>
+                        <p>Loading voices...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <h2>Bicameral Deliberation</h2>
+                
+                <!-- Tabs at TOP of section -->
+                <div class="tab-buttons">
+                    <button class="tab-btn active" data-tab="deliberate-tab" onclick="switchTab('deliberate-tab')">Deliberate</button>
+                    <button class="tab-btn" data-tab="stream-tab" onclick="switchTab('stream-tab')">Streaming</button>
+                    <button class="tab-btn" data-tab="history-tab" onclick="switchTab('history-tab')">History</button>
+                </div>
+
+                <!-- Regular Deliberation Tab -->
+                <div class="tab-panel active" id="deliberate-tab">
+                    <div class="deliberation-form" id="deliberation-form">
+                        <div class="form-group">
+                            <label>Context (JSON)</label>
+                            <textarea id="deliberation-context" placeholder='{"topic": "architecture decision", "constraints": ["performance", "maintainability"]}'>{"topic": "", "constraints": []}</textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Directions</label>
+                            <div class="direction-tags" id="direction-tags"></div>
+                            <input type="hidden" id="deliberation-directions" value="">
+                        </div>
+                        <div style="display: flex; gap: 0.5rem;">
+                            <button class="primary" onclick="runDeliberation()">Run Deliberation</button>
+                            <button onclick="hideDeliberationModal()">Cancel</button>
+                        </div>
+                    </div>
+                    <button id="show-deliberate-btn" onclick="showDeliberationModal()" style="display: none;">Open Deliberation Panel</button>
+                    <div id="deliberation-result" class="deliberation-result" style="display: none;"></div>
+                </div>
+
+                <!-- Streaming Deliberation Tab -->
+                <div class="tab-panel" id="stream-tab">
+                    <div class="streaming-panel" id="streaming-panel" style="display: none;">
+                        <div class="streaming-status">
+                            <div class="streaming-spinner" id="streaming-spinner"></div>
+                            <div>
+                                <div id="streaming-title" style="font-weight: 600;">Streaming Deliberation</div>
+                                <div id="streaming-subtitle" style="font-size: 0.75rem; color: #94a3b8;">Waiting for voices...</div>
+                            </div>
+                        </div>
+                        <div id="streaming-voices"></div>
+                        <div id="streaming-final" class="stream-final" style="display: none;"></div>
+                    </div>
+                    <div class="deliberation-form" id="stream-form">
+                        <div class="form-group">
+                            <label>Context (JSON)</label>
+                            <textarea id="stream-context" placeholder='{"topic": "architecture decision", "constraints": ["performance", "maintainability"]}'>{"topic": "", "constraints": []}</textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Directions</label>
+                            <div class="direction-tags" id="stream-direction-tags"></div>
+                            <input type="hidden" id="stream-directions" value="">
+                        </div>
+                        <div style="display: flex; gap: 0.5rem;">
+                            <button class="primary" onclick="runStreamingDeliberation()">Start Streaming Deliberation</button>
+                            <button class="secondary" onclick="stopStreamingDeliberation()" style="display: none;" id="stop-stream-btn">Stop</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- History Tab -->
+                <div class="tab-panel" id="history-tab">
+                    <div class="history-panel">
+                        <div class="history-header">
+                            <h3 style="font-size: 0.875rem;">Deliberation History</h3>
+                            <button class="secondary" onclick="loadHistory(0, true)" style="font-size: 0.75rem; padding: 0.25rem 0.75rem;">Refresh</button>
+                        </div>
+                        <div class="history-list" id="history-list">
+                            <div class="empty-state" style="padding: 2rem;">
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                                </svg>
+                                <p>No deliberation history yet</p>
+                                <p style="font-size: 0.75rem; margin-top: 0.5rem;">Run a deliberation to see history</p>
+                            </div>
+                        </div>
+                        <div class="history-pagination">
+                            <button class="secondary" onclick="loadHistoryPage(-1)" id="history-prev" disabled>Prev</button>
+                            <span id="history-page-info" style="align-self: center; font-size: 0.75rem; color: #94a3b8;">Page 1</span>
+                            <button class="secondary" onclick="loadHistoryPage(1)" id="history-next" disabled>Next</button>
+                        </div>
+                        <div id="history-detail" class="history-detail" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Configuration
+        const API_BASE = window.location.origin;
+        const RECONNECT_BASE_DELAY = 1000;
+        const MAX_RECONNECT_DELAY = 30000;
+
+        // State
+        let reconnectAttempt = 0;
+        let shouldReconnect = true;
+        let selectedDirections = new Set();
+        let streamSelectedDirections = new Set();
+        let eventSource = null;
+        let historyPage = 0;
+        const HISTORY_PAGE_SIZE = 20;
+        let historyTotal = 0;
+
+        // DOM elements
+        const statusEl = document.getElementById('status');
+        const statusTextEl = document.getElementById('status-text');
+        const reconnectInfoEl = document.getElementById('reconnect-info');
+        const evolutionGridEl = document.getElementById('evolution-grid');
+        const anchorListEl = document.getElementById('anchor-list');
+        const voiceGridEl = document.getElementById('voice-grid');
+        const deliberationFormEl = document.getElementById('deliberation-form');
+        const deliberationResultEl = document.getElementById('deliberation-result');
+        const directionTagsEl = document.getElementById('direction-tags');
+        const deliberationDirectionsInput = document.getElementById('deliberation-directions');
+        
+        // Streaming elements
+        const streamingPanelEl = document.getElementById('streaming-panel');
+        const streamingVoicesEl = document.getElementById('streaming-voices');
+        const streamingFinalEl = document.getElementById('streaming-final');
+        const streamingTitleEl = document.getElementById('streaming-title');
+        const streamingSubtitleEl = document.getElementById('streaming-subtitle');
+        const streamDirectionTagsEl = document.getElementById('stream-direction-tags');
+        const streamDirectionsInput = document.getElementById('stream-directions');
+        
+        // History elements
+        const historyListEl = document.getElementById('history-list');
+        const historyDetailEl = document.getElementById('history-detail');
+        const historyPrevBtn = document.getElementById('history-prev');
+        const historyNextBtn = document.getElementById('history-next');
+        const historyPageInfoEl = document.getElementById('history-page-info');
+
+        // Voice configurations for UI
+        const VOICE_CONFIG = {
+            tatsuya: { emoji: '🎯', color: '#3b82f6', name: 'Tatsuya', type: 'Strategic' },
+            miyuki: { emoji: '❄️', color: '#06b6d4', name: 'Miyuki', type: 'Ethical' },
+            erika: { emoji: '⚔️', color: '#ef4444', name: 'Erika', type: 'Tactical' },
+            mikihiko: { emoji: '🔮', color: '#8b5cf6', name: 'Mikihiko', type: 'Pattern' },
+            pixie: { emoji: '✨', color: '#f59e0b', name: 'Pixie', type: 'Exploratory' },
+        };
+
+        const DIRECTIONS = [
+            'structure', 'ethics', 'tactical', 'pattern', 'exploration',
+            'coherence', 'risk', 'protection', 'innovation', 'stability', 'growth', 'integration'
+        ];
+
+        // Update connection status UI
+        function setStatus(state, message) {
+            statusEl.className = 'status ' + state;
+            statusTextEl.textContent = message;
+        }
+
+        function setReconnectInfo(text) {
+            reconnectInfoEl.textContent = text;
+        }
+
+        // Format evolution value with color
+        function formatEvolutionValue(key, value) {
+            const num = parseFloat(value);
+            if (isNaN(num)) return { text: value, class: 'neutral' };
+            if (num > 0.05) return { text: '+' + num.toFixed(4), class: 'positive' };
+            if (num < -0.05) return { text: num.toFixed(4), class: 'negative' };
+            return { text: num.toFixed(4), class: 'neutral' };
+        }
+
+        // Format timestamp
+        function formatTime(timestamp) {
+            const date = new Date(timestamp * 1000);
+            return date.toLocaleString(undefined, {
+                month: 'short', day: 'numeric',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+        }
+
+        // Load health
+        async function loadHealth() {
+            try {
+                const resp = await fetch(`${API_BASE}/health`);
+                const data = await resp.json();
+                document.getElementById('health-service').textContent = data.service;
+                document.getElementById('health-status').textContent = data.status;
+                document.getElementById('health-port').textContent = data.port;
+                setStatus('connected', 'Connected');
+                setReconnectInfo('');
+                reconnectAttempt = 0;
+            } catch (e) {
+                setStatus('disconnected', 'Disconnected');
+                console.error('Health check failed:', e);
+            }
+        }
+
+        // Load identity data
+        async function loadIdentity() {
+            try {
+                const resp = await fetch(`${API_BASE}/api/identity`);
+                const data = await resp.json();
+                renderEvolution(data.evolution_vector || {});
+                renderAnchors(data.identity_anchors || {});
+            } catch (e) {
+                console.error('Failed to load identity:', e);
+                evolutionGridEl.innerHTML = '<div class="empty-state"><p>Failed to load evolution vector</p></div>';
+                anchorListEl.innerHTML = '<div class="empty-state"><p>Failed to load identity anchors</p></div>';
+            }
+        }
+
+        // Load voices
+        async function loadVoices() {
+            try {
+                const resp = await fetch(`${API_BASE}/api/voices`);
+                const data = await resp.json();
+                renderVoices(data.voices || {});
+            } catch (e) {
+                console.error('Failed to load voices:', e);
+                voiceGridEl.innerHTML = '<div class="empty-state"><p>Failed to load voices</p></div>';
+            }
+        }
+
+        // Load config
+        async function loadConfig() {
+            try {
+                const resp = await fetch(`${API_BASE}/api/dream/status`);
+                const data = await resp.json();
+                document.getElementById('cfg-dream-hour').textContent = data.dream_hour || '—';
+                document.getElementById('cfg-window').textContent = data.consolidation_window_days + ' days' || '—';
+                document.getElementById('cfg-soul-path').textContent = data.soul_path || '—';
+            } catch (e) {
+                console.error('Failed to load config:', e);
+            }
+        }
+
+        // Load all data
+        async function loadAllData() {
+            await Promise.all([loadHealth(), loadIdentity(), loadVoices(), loadConfig()]);
+        }
+
+        // Render evolution vector
+        function renderEvolution(evolution) {
+            if (Object.keys(evolution).length === 0) {
+                evolutionGridEl.innerHTML = '<div class="empty-state"><p>No evolution data</p></div>';
+                return;
+            }
+            evolutionGridEl.innerHTML = '';
+            for (const [key, value] of Object.entries(evolution)) {
+                const formatted = formatEvolutionValue(key, value);
+                const div = document.createElement('div');
+                div.className = 'evolution-item';
+                div.innerHTML = `
+                    <div class="evolution-key">${key}</div>
+                    <div class="evolution-value ${formatted.class}">${formatted.text}</div>
+                `;
+                evolutionGridEl.appendChild(div);
+            }
+        }
+
+        // Render identity anchors
+        function renderAnchors(anchors) {
+            if (Object.keys(anchors).length === 0) {
+                anchorListEl.innerHTML = '<div class="empty-state"><p>No identity anchors</p></div>';
+                return;
+            }
+            anchorListEl.innerHTML = '';
+            for (const [key, value] of Object.entries(anchors)) {
+                const div = document.createElement('div');
+                div.className = 'anchor-item';
+                div.innerHTML = `
+                    <div class="anchor-title">${key}</div>
+                    <div class="anchor-desc">${typeof value === 'string' ? value : JSON.stringify(value)}</div>
+                `;
+                anchorListEl.appendChild(div);
+            }
+        }
+
+        // Render voices
+        function renderVoices(voices) {
+            if (Object.keys(voices).length === 0) {
+                voiceGridEl.innerHTML = '<div class="empty-state"><p>No voices loaded</p></div>';
+                return;
+            }
+            voiceGridEl.innerHTML = '';
+            for (const [vid, info] of Object.entries(voices)) {
+                const config = VOICE_CONFIG[vid] || { emoji: '🎭', color: '#64748b', name: vid, type: info.type };
+                const div = document.createElement('div');
+                div.className = 'voice-card';
+                div.style.borderLeft = `4px solid ${config.color}`;
+                div.innerHTML = `
+                    <div class="voice-header">
+                        <div class="voice-avatar" style="background: ${config.color}20; color: ${config.color};">${config.emoji}</div>
+                        <div>
+                            <div class="voice-name">${config.name}</div>
+                            <div class="voice-type">${info.type || config.type}</div>
+                        </div>
+                    </div>
+                    <div class="voice-meta">
+                        <div class="voice-meta-item">
+                            <div class="voice-meta-label">Weight</div>
+                            <div class="voice-meta-value">${info.weight?.toFixed(2) || '1.00'}</div>
+                        </div>
+                        <div class="voice-meta-item">
+                            <div class="voice-meta-label">Perspective</div>
+                            <div class="voice-meta-value" style="font-size: 0.6875rem; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${info.perspective || '—'}</div>
+                        </div>
+                    </div>
+                `;
+                voiceGridEl.appendChild(div);
+            }
+        }
+
+        // Build direction tags
+        function buildDirectionTags(containerEl, directionsSet, inputEl) {
+            containerEl.innerHTML = '';
+            for (const dir of DIRECTIONS) {
+                const tag = document.createElement('span');
+                tag.className = 'direction-tag' + (directionsSet.has(dir) ? ' selected' : '');
+                tag.textContent = dir;
+                tag.onclick = () => toggleDirection(dir, tag, directionsSet, inputEl);
+                containerEl.appendChild(tag);
+            }
+            updateDirectionsInput(directionsSet, inputEl);
+        }
+
+        function toggleDirection(dir, tagEl, directionsSet, inputEl) {
+            if (directionsSet.has(dir)) {
+                directionsSet.delete(dir);
+                tagEl.classList.remove('selected');
+            } else {
+                directionsSet.add(dir);
+                tagEl.classList.add('selected');
+            }
+            updateDirectionsInput(directionsSet, inputEl);
+        }
+
+        function updateDirectionsInput(directionsSet, inputEl) {
+            inputEl.value = JSON.stringify(Array.from(directionsSet));
+        }
+
+        // Tab switching
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.tab === tabId);
+            });
+            document.querySelectorAll('.tab-panel').forEach(panel => {
+                panel.classList.toggle('active', panel.id === tabId);
+            });
+            
+            if (tabId === 'history-tab' && historyTotal === 0) {
+                loadHistory(0);
+            }
+            if (tabId === 'stream-tab') {
+                buildDirectionTags(streamDirectionTagsEl, streamSelectedDirections, streamDirectionsInput);
+            }
+        }
+
+        // Regular Deliberation Modal
+        function showDeliberationModal() {
+            deliberationFormEl.style.display = 'block';
+            document.getElementById('show-deliberate-btn').style.display = 'none';
+            deliberationResultEl.style.display = 'none';
+            buildDirectionTags(directionTagsEl, selectedDirections, deliberationDirectionsInput);
+        }
+
+        function hideDeliberationModal() {
+            deliberationFormEl.style.display = 'none';
+            document.getElementById('show-deliberate-btn').style.display = 'block';
+            selectedDirections.clear();
+        }
+
+        // Run regular deliberation
+        async function runDeliberation() {
+            const contextText = document.getElementById('deliberation-context').value;
+            const directions = Array.from(selectedDirections);
+            let context;
+            try {
+                context = JSON.parse(contextText);
+            } catch (e) {
+                alert('Invalid JSON in context');
+                return;
+            }
+
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Running...';
+
+            try {
+                const resp = await fetch(`${API_BASE}/api/deliberate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ directions, context })
+                });
+                const data = await resp.json();
+                renderDeliberationResult(data);
+            } catch (e) {
+                deliberationResultEl.textContent = 'Error: ' + e.message;
+                deliberationResultEl.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Run Deliberation';
+            }
+        }
+
+        function renderDeliberationResult(data) {
+            if (data.error) {
+                deliberationResultEl.textContent = 'Error: ' + data.error;
+                deliberationResultEl.style.display = 'block';
+                return;
+            }
+
+            let html = `CONSENSUS:\n${data.consensus}\n\n`;
+            html += `EVOLUTION UPDATES:\n${JSON.stringify(data.evolution_updates, null, 2)}\n\n`;
+            html += `CONFLICTS RESOLVED: ${data.conflicts_resolved?.length || 0}\n`;
+            for (const conflict of data.conflicts_resolved || []) {
+                html += `  - ${conflict.resolution}\n`;
+            }
+            html += `\nVOICE CONTRIBUTIONS:\n`;
+            for (const [vid, contrib] of Object.entries(data.voice_contributions || {})) {
+                const config = VOICE_CONFIG[vid] || { name: vid, color: '#64748b' };
+                const confClass = contrib.confidence >= 0.7 ? 'high' : contrib.confidence >= 0.4 ? 'medium' : 'low';
+                html += `\n${config.emoji} ${config.name} (confidence: ${contrib.confidence.toFixed(2)})`;
+                html += `\n  Perspective: ${contrib.perspective}`;
+                html += `\n  Recommendations:`;
+                for (const rec of contrib.recommendations) {
+                    html += `\n    - ${rec}`;
+                }
+                if (Object.keys(contrib.evolution_updates || {}).length > 0) {
+                    html += `\n  Evolution: ${JSON.stringify(contrib.evolution_updates)}`;
+                }
+            }
+
+            deliberationResultEl.textContent = html;
+            deliberationResultEl.style.display = 'block';
+        }
+
+        // Streaming Deliberation
+        async function runStreamingDeliberation() {
+            const contextText = document.getElementById('stream-context').value;
+            const directions = Array.from(streamSelectedDirections);
+            let context;
+            try {
+                context = JSON.parse(contextText);
+            } catch (e) {
+                alert('Invalid JSON in context');
+                return;
+            }
+
+            if (directions.length === 0) {
+                alert('Select at least one direction');
+                return;
+            }
+
+            // Show streaming panel
+            streamingPanelEl.style.display = 'block';
+            document.getElementById('stream-form').style.display = 'none';
+            document.getElementById('stop-stream-btn').style.display = 'inline-block';
+            streamingVoicesEl.innerHTML = '';
+            streamingFinalEl.style.display = 'none';
+            streamingFinalEl.innerHTML = '';
+            streamingTitleEl.textContent = 'Streaming Deliberation';
+            streamingSubtitleEl.textContent = `Starting ${directions.length} direction(s)...`;
+
+            // Create voice stream cards
+            const voiceIds = getVoiceIdsForDirections(directions);
+            for (const vid of voiceIds) {
+                const config = VOICE_CONFIG[vid];
+                const card = document.createElement('div');
+                card.className = 'voice-stream-card';
+                card.id = `stream-card-${vid}`;
+                card.innerHTML = `
+                    <div class="voice-stream-header">
+                        <div class="voice-stream-avatar" style="background: ${config.color}20; color: ${config.color};">${config.emoji}</div>
+                        <div class="voice-stream-name">${config.name}</div>
+                        <span class="voice-stream-status pending" id="stream-status-${vid}">Pending</span>
+                    </div>
+                    <div class="voice-stream-content" id="stream-content-${vid}">Waiting...</div>
+                `;
+                streamingVoicesEl.appendChild(card);
+            }
+
+            // Connect to SSE endpoint
+            const response = await fetch(`${API_BASE}/api/deliberate/stream`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ directions, context })
+            });
+
+            if (!response.ok) {
+                const err = await response.json();
+                streamingSubtitleEl.textContent = 'Error: ' + (err.error || 'Unknown error');
+                document.getElementById('stop-stream-btn').style.display = 'none';
+                return;
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let completedCount = 0;
+            const totalVoices = voiceIds.length;
+
+            try {
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n\n');
+                    buffer = lines.pop() || '';
+                    
+                    for (const line of lines) {
+                        if (!line.trim()) continue;
+                        parseSSEEvent(line);
+                    }
+                }
+            } catch (e) {
+                streamingSubtitleEl.textContent = 'Error: ' + e.message;
+            } finally {
+                document.getElementById('stop-stream-btn').style.display = 'none';
+            }
+        }
+
+        function parseSSEEvent(eventText) {
+            const lines = eventText.split('\n');
+            let eventType = 'message';
+            let data = '';
+            
+            for (const line of lines) {
+                if (line.startsWith('event:')) {
+                    eventType = line.slice(6).trim();
+                } else if (line.startsWith('data:')) {
+                    data = line.slice(5).trim();
+                }
+            }
+            
+            if (!data) return;
+            
+            try {
+                const parsed = JSON.parse(data);
+                handleSSEEvent(eventType, parsed);
+            } catch (e) {
+                console.error('Failed to parse SSE:', e);
+            }
+        }
+
+        function handleSSEEvent(eventType, data) {
+            switch (eventType) {
+                case 'start':
+                    streamingSubtitleEl.textContent = `Connected — ${data.voice_count} voices deliberating...`;
+                    break;
+                    
+                case 'voice_complete':
+                    updateStreamVoiceCard(data.voice_id, data, 'complete');
+                    break;
+                    
+                case 'voice_error':
+                    updateStreamVoiceCard(data.voice_id, data, 'error');
+                    break;
+                    
+                case 'complete':
+                    streamingSubtitleEl.textContent = 'Complete — synthesis done';
+                    renderStreamFinal(data);
+                    break;
+                    
+                case 'end':
+                    document.getElementById('stop-stream-btn').style.display = 'none';
+                    break;
+                    
+                case 'error':
+                    streamingSubtitleEl.textContent = 'Error: ' + data.error;
+                    document.getElementById('stop-stream-btn').style.display = 'none';
+                    break;
+            }
+        }
+
+        function updateStreamVoiceCard(voiceId, data, status) {
+            const card = document.getElementById(`stream-card-${voiceId}`);
+            if (!card) return;
+            
+            const config = VOICE_CONFIG[voiceId];
+            const statusEl = document.getElementById(`stream-status-${voiceId}`);
+            const contentEl = document.getElementById(`stream-content-${voiceId}`);
+            
+            card.className = 'voice-stream-card ' + status;
+            statusEl.className = 'voice-stream-status ' + status;
+            statusEl.textContent = status === 'complete' ? 'Complete' : status === 'error' ? 'Error' : 'Processing...';
+            
+            if (status === 'complete') {
+                contentEl.className = 'voice-stream-content loaded';
+                contentEl.innerHTML = `
+                    <div class="stream-section">
+                        <div class="stream-section-title">Perspective</div>
+                        <div>${escapeHtml(data.perspective)}</div>
+                    </div>
+                    <div class="stream-section">
+                        <div class="stream-section-title">Confidence</div>
+                        <div>${data.confidence.toFixed(2)}</div>
+                    </div>
+                    <div class="stream-section">
+                        <div class="stream-section-title">Recommendations</div>
+                        <ul class="stream-recommendations">
+                            ${data.recommendations.map(r => `<li>${escapeHtml(r)}</li>`).join('')}
+                        </ul>
+                    </div>
+                    ${data.evolution_updates && Object.keys(data.evolution_updates).length > 0 ? `
+                    <div class="stream-section">
+                        <div class="stream-section-title">Evolution Updates</div>
+                        <div class="stream-evolution">${JSON.stringify(data.evolution_updates, null, 2)}</div>
+                    </div>
+                    ` : ''}
+                `;
+            } else if (status === 'error') {
+                contentEl.innerHTML = `<div style="color: #ef4444;">Error: ${escapeHtml(data.error)}</div>`;
+            }
+        }
+
+        function renderStreamFinal(data) {
+            streamingFinalEl.style.display = 'block';
+            let html = `<h4>Final Synthesis</h4>`;
+            html += `<div class="stream-section"><div class="stream-section-title">Consensus</div><div>${escapeHtml(data.consensus)}</div></div>`;
+            html += `<div class="stream-section"><div class="stream-section-title">Evolution Updates</div><pre class="stream-evolution">${JSON.stringify(data.evolution_updates, null, 2)}</pre></div>`;
+            
+            if (data.conflicts_resolved?.length > 0) {
+                html += `<div class="stream-section"><div class="stream-section-title">Conflicts Resolved (${data.conflicts_resolved.length})</div>`;
+                for (const conflict of data.conflicts_resolved) {
+                    html += `<div class="conflict">${escapeHtml(conflict.resolution)}</div>`;
+                }
+                html += `</div>`;
+            }
+            
+            html += `<div class="stream-section"><div class="stream-section-title">Voice Contributions</div>`;
+            for (const [vid, contrib] of Object.entries(data.voice_contributions || {})) {
+                const config = VOICE_CONFIG[vid] || { name: vid, color: '#64748b' };
+                const confClass = contrib.confidence >= 0.7 ? 'high' : contrib.confidence >= 0.4 ? 'medium' : 'low';
+                html += `<div class="voice-contribution">`;
+                html += `<div class="voice-contribution-header">`;
+                html += `<span class="voice-confidence ${confClass}">${config.emoji} ${config.name} (${contrib.confidence.toFixed(2)})</span>`;
+                html += `</div>`;
+                html += `<div class="stream-section"><div class="stream-section-title">Perspective</div><div>${escapeHtml(contrib.perspective)}</div></div>`;
+                html += `<div class="stream-section"><div class="stream-section-title">Recommendations</div><ul class="stream-recommendations">${contrib.recommendations.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
+                if (Object.keys(contrib.evolution_updates || {}).length > 0) {
+                    html += `<div class="stream-section"><div class="stream-section-title">Evolution</div><div class="stream-evolution">${JSON.stringify(contrib.evolution_updates)}</div></div>`;
+                }
+                html += `</div>`;
+            }
+            html += `</div>`;
+            
+            streamingFinalEl.innerHTML = html;
+        }
+
+        function stopStreamingDeliberation() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+            streamingSubtitleEl.textContent = 'Stopped by user';
+            document.getElementById('stop-stream-btn').style.display = 'none';
+        }
+
+        function getVoiceIdsForDirections(directions) {
+            const directionToVoices = {
+                'structure': ['tatsuya', 'mikihiko'],
+                'ethics': ['miyuki', 'tatsuya'],
+                'tactical': ['erika', 'miyuki'],
+                'pattern': ['mikihiko', 'pixie'],
+                'exploration': ['pixie', 'erika'],
+                'coherence': ['tatsuya', 'miyuki'],
+                'risk': ['miyuki', 'mikihiko'],
+                'protection': ['erika', 'tatsuya'],
+                'innovation': ['pixie', 'mikihiko'],
+                'stability': ['tatsuya', 'erika'],
+                'growth': ['pixie', 'miyuki'],
+                'integration': ['mikihiko', 'erika'],
+            };
+            
+            const voiceSet = new Set();
+            for (const dir of directions) {
+                const voices = directionToVoices[dir] || [];
+                voices.forEach(v => voiceSet.add(v));
+            }
+            
+            if (voiceSet.size === 0) {
+                return ['tatsuya', 'miyuki', 'erika', 'mikihiko', 'pixie'];
+            }
+            
+            return Array.from(voiceSet);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // History Panel
+        async function loadHistory(offset = 0, force = false) {
+            if (!force && historyListEl.dataset.loaded === 'true' && offset === historyPage * HISTORY_PAGE_SIZE) {
+                return;
+            }
+            
+            try {
+                const resp = await fetch(`${API_BASE}/api/deliberate/history?limit=${HISTORY_PAGE_SIZE}&offset=${offset}`);
+                const data = await resp.json();
+                
+                historyTotal = data.total;
+                historyPage = offset / HISTORY_PAGE_SIZE;
+                renderHistory(data.history);
+                updateHistoryPagination();
+                historyListEl.dataset.loaded = 'true';
+            } catch (e) {
+                console.error('Failed to load history:', e);
+                historyListEl.innerHTML = '<div class="empty-state"><p>Failed to load history</p></div>';
+            }
+        }
+
+        function renderHistory(history) {
+            if (history.length === 0) {
+                historyListEl.innerHTML = `
+                    <div class="empty-state" style="padding: 2rem;">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                        <p>No deliberation history yet</p>
+                        <p style="font-size: 0.75rem; margin-top: 0.5rem;">Run a deliberation to see history</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            historyListEl.innerHTML = '';
+            for (const entry of history) {
+                const item = document.createElement('div');
+                item.className = 'history-item';
+                item.onclick = () => showHistoryDetail(entry);
+                
+                const directionsHtml = (entry.directions || []).map(d => 
+                    `<span class="history-direction-tag">${d}</span>`
+                ).join('');
+                
+                const consensus = entry.result?.consensus || 'No consensus';
+                const shortConsensus = consensus.length > 100 ? consensus.substring(0, 100) + '...' : consensus;
+                
+                item.innerHTML = `
+                    <div class="history-item-header">
+                        <span class="history-item-id">${entry.id}</span>
+                        <span class="history-item-time">${formatTime(entry.timestamp)}</span>
+                    </div>
+                    <div class="history-item-directions">${directionsHtml}</div>
+                    <div class="history-item-summary">
+                        <span class="consensus-preview">${escapeHtml(shortConsensus)}</span>
+                    </div>
+                `;
+                historyListEl.appendChild(item);
+            }
+        }
+
+        function showHistoryDetail(entry) {
+            historyDetailEl.style.display = 'block';
+            const result = entry.result || {};
+            
+            let html = `<div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #1e3a5f;">`;
+            html += `<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">`;
+            html += `<span class="history-item-id">${entry.id}</span>`;
+            html += `<span class="history-item-time">${formatTime(entry.timestamp)}</span>`;
+            html += `</div>`;
+            html += `<div class="history-item-directions">${(entry.directions || []).map(d => `<span class="history-direction-tag">${d}</span>`).join('')}</div>`;
+            html += `</div>`;
+            
+            html += `<div class="stream-section"><div class="stream-section-title">Consensus</div><div>${escapeHtml(result.consensus || '—')}</div></div>`;
+            
+            if (result.evolution_updates && Object.keys(result.evolution_updates).length > 0) {
+                html += `<div class="stream-section"><div class="stream-section-title">Evolution Updates</div><pre class="stream-evolution">${JSON.stringify(result.evolution_updates, null, 2)}</pre></div>`;
+            }
+            
+            if (result.conflicts_resolved?.length > 0) {
+                html += `<div class="stream-section"><div class="stream-section-title">Conflicts Resolved (${result.conflicts_resolved.length})</div>`;
+                for (const conflict of result.conflicts_resolved) {
+                    html += `<div class="conflict">${escapeHtml(conflict.resolution)}</div>`;
+                }
+                html += `</div>`;
+            }
+            
+            if (result.voice_contributions) {
+                html += `<div class="stream-section"><div class="stream-section-title">Voice Contributions</div>`;
+                for (const [vid, contrib] of Object.entries(result.voice_contributions)) {
+                    const config = VOICE_CONFIG[vid] || { name: vid, color: '#64748b' };
+                    const confClass = contrib.confidence >= 0.7 ? 'high' : contrib.confidence >= 0.4 ? 'medium' : 'low';
+                    html += `<div class="voice-contribution">`;
+                    html += `<div class="voice-contribution-header">`;
+                    html += `<span class="voice-confidence ${confClass}">${config.emoji} ${config.name} (${contrib.confidence.toFixed(2)})</span>`;
+                    html += `</div>`;
+                    html += `<div class="stream-section"><div class="stream-section-title">Perspective</div><div>${escapeHtml(contrib.perspective)}</div></div>`;
+                    html += `<div class="stream-section"><div class="stream-section-title">Recommendations</div><ul class="stream-recommendations">${contrib.recommendations.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
+                    if (Object.keys(contrib.evolution_updates || {}).length > 0) {
+                        html += `<div class="stream-section"><div class="stream-section-title">Evolution</div><div class="stream-evolution">${JSON.stringify(contrib.evolution_updates)}</div></div>`;
+                    }
+                    html += `</div>`;
+                }
+                html += `</div>`;
+            }
+            
+            if (entry.context) {
+                html += `<div class="stream-section"><div class="stream-section-title">Context</div><pre class="stream-evolution">${JSON.stringify(entry.context, null, 2)}</pre></div>`;
+            }
+            
+            historyDetailEl.innerHTML = html;
+        }
+
+        function updateHistoryPagination() {
+            const totalPages = Math.ceil(historyTotal / HISTORY_PAGE_SIZE);
+            historyPageInfoEl.textContent = `Page ${historyPage + 1} of ${totalPages || 1}`;
+            historyPrevBtn.disabled = historyPage === 0;
+            historyNextBtn.disabled = historyPage >= totalPages - 1;
+        }
+
+        function loadHistoryPage(delta) {
+            const newPage = historyPage + delta;
+            if (newPage < 0) return;
+            const totalPages = Math.ceil(historyTotal / HISTORY_PAGE_SIZE);
+            if (newPage >= totalPages) return;
+            loadHistory(newPage * HISTORY_PAGE_SIZE);
+        }
+
+        // Run dream cycle
+        async function runDreamCycle() {
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Running Dream Cycle...';
+
+            try {
+                const resp = await fetch(`${API_BASE}/api/dream/run`, { method: 'POST' });
+                const data = await resp.json();
+                alert('Dream cycle completed:\n' + JSON.stringify(data, null, 2));
+                await loadIdentity(); // Refresh evolution
+            } catch (e) {
+                alert('Dream cycle failed: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Run Dream Cycle';
+            }
+        }
+
+        // Initialize
+        buildDirectionTags(directionTagsEl, selectedDirections, deliberationDirectionsInput);
+        loadAllData();
+
+        // Auto-refresh every 30 seconds
+        setInterval(loadHealth, 30000);
+        setInterval(loadIdentity, 60000);
+    </script>
+</body>
+</html>

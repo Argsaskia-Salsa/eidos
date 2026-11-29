@@ -18,4 +18,5 @@ voice_configs:
     type: exploratory
     weight: 1.0
 llm_gateway_url: http://localhost:8768/mcp
+hindsight_url: http://localhost:8783
 log_level: INFO

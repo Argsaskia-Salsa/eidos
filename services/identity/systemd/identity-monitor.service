@@ -1,0 +1,17 @@
+[Unit]
+Description=Eidos Identity Monitor HTTP Server
+After=network.target
+Wants=identity.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/identity
+Environment=PYTHONPATH=%h/projects/eidos/services/identity/src
+ExecStart=%h/projects/eidos/services/identity/.venv/bin/python -m identity.http_monitor
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
