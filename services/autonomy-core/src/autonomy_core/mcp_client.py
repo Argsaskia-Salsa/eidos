@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -124,6 +125,51 @@ class BaseMCPClient:
             recovery_timeout=recovery_timeout,
             half_open_max_calls=half_open_max_calls,
         )
+        self._request_id = 0
+        self._session_id: str | None = None
+        self._initialized = False
+
+    def _next_id(self) -> int:
+        self._request_id += 1
+        return self._request_id
+
+    async def _ensure_initialized(self) -> None:
+        """Perform MCP initialize handshake if not done."""
+        if self._initialized:
+            return
+        
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "autonomy-core", "version": "0.1.0"}
+            },
+            "id": self._next_id(),
+        }
+        resp = await self._client.post(
+            f"{self.base_url}/mcp",
+            json=payload,
+            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+        )
+        resp.raise_for_status()
+        
+        # Extract session ID from headers
+        self._session_id = resp.headers.get("mcp-session-id")
+        
+        # Send initialized notification
+        init_payload = {
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+            "params": {},
+        }
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+        await self._client.post(f"{self.base_url}/mcp", json=init_payload, headers=headers)
+        
+        self._initialized = True
 
     @retry(
         wait=wait_exponential(multiplier=1, min=1, max=10),
@@ -134,12 +180,39 @@ class BaseMCPClient:
         return await self._circuit_breaker.call(self._do_call_tool, tool_name, arguments)
 
     async def _do_call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Call MCP tool via JSON-RPC."""
+        await self._ensure_initialized()
+        
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": arguments},
+            "id": self._next_id(),
+        }
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+        
         resp = await self._client.post(
-            f"{self.base_url}/tools/{tool_name}",
-            json={"arguments": arguments},
+            f"{self.base_url}/mcp",
+            json=payload,
+            headers=headers,
         )
         resp.raise_for_status()
-        return resp.json()
+        
+        # Handle SSE response
+        for line in resp.text.split('\n'):
+            if line.startswith('data: '):
+                data = json.loads(line[6:])
+                if 'result' in data and 'content' in data['result']:
+                    content = json.loads(data['result']['content'][0]['text'])
+                    return content
+                if 'result' in data and 'structuredContent' in data['result']:
+                    return data['result']['structuredContent']
+                if 'error' in data:
+                    raise Exception(f"MCP error: {data['error']}")
+        
+        raise Exception(f"Unexpected response format: {resp.text[:200]}")
 
     async def health_check(self) -> bool:
         try:

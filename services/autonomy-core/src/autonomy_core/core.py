@@ -19,7 +19,7 @@ from autonomy_core.stress import StressDetector, StressSignal
 
 @dataclass
 class TickResult:
-    """Result of a single autonomy tick."""
+    """Result of a single autonomy tick cycle."""
 
     tick_count: int
     timestamp: datetime
@@ -75,6 +75,7 @@ class AutonomousCore:
 
     async def autonomous_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
         """Execute one autonomous tick cycle."""
+        print(f"[DEBUG] autonomous_tick started, tick_count={self._tick_count + 1}")
         self._tick_count += 1
         start_time = datetime.now(UTC)
 
@@ -90,14 +91,18 @@ class AutonomousCore:
         )
 
         try:
+            print("[DEBUG] Building system state")
             system_state = self._build_system_state()
 
+            print("[DEBUG] Detecting stress")
             stress_signal = self.stress_detector.detect(system_state)
             result.stress_signal = stress_signal
             system_state.stress_level = stress_signal.level
             system_state.stress_source = stress_signal.source
 
-            apperception_result = await self._perceive(system_state, external_input)
+            print("[DEBUG] Calling _perceive")
+            apperception_result = await self._perceive(system_state, stress_signal, external_input)
+            print(f"[DEBUG] _perceive returned: coherence={apperception_result.coherence}")
             result.apperception_mode = apperception_result.mode.value
             result.coherence = apperception_result.coherence
             mass = apperception_result.synthesized_mass
@@ -141,31 +146,42 @@ class AutonomousCore:
         return self.state.to_system_state()
 
     async def _perceive(
-        self, system_state: SystemState, external_input: dict[str, Any] | None
+        self, system_state: SystemState, stress_signal: StressSignal, external_input: dict[str, Any] | None
     ) -> Any:
         """Call apperception service via MCP."""
+        print(f"[DEBUG] _perceive ENTERED", flush=True)
         mass = {
             "raw_perception": external_input or {},
-            "stress": system_state.stress_level,
+            "stress": {
+                "level": stress_signal.level,
+                "source": stress_signal.source.value if hasattr(stress_signal.source, 'value') else str(stress_signal.source),
+                "coupling_type": stress_signal.coupling_type.value if hasattr(stress_signal.coupling_type, 'value') else str(stress_signal.coupling_type),
+            },
             "chosen_family": system_state.leading_motive,
             "soul_signature": system_state.active_couplings,
         }
-
+        print(f"[DEBUG] Calling apperceive with mass keys: {list(mass.keys())}", flush=True)
         try:
             response = await self.apperception_client.apperceive(mass)
+            print(f"[DEBUG] Apperceive response: {response}")
             from eidos_shared.types import ApperceptionMode, ApperceptionResult
-            mode_str = response.get("mode", "normal")
+            mode_str = response.mode.value if hasattr(response.mode, 'value') else str(response.mode)
             try:
                 mode = ApperceptionMode(mode_str)
             except ValueError:
                 mode = ApperceptionMode.NORMAL
-            return ApperceptionResult(
+            result = ApperceptionResult(
                 mode=mode,
-                coherence=response.get("coherence", 0.5),
-                synthesized_mass=response.get("synthesized_mass", {}),
-                stress_level=response.get("stress_level", 0.0),
+                coherence=response.coherence,
+                synthesized_mass=response.synthesized_mass,
+                stress_level=response.stress_level,
             )
-        except Exception:
+            print(f"[DEBUG] Created ApperceptionResult: coherence={result.coherence}")
+            return result
+        except Exception as e:
+            print(f"[DEBUG] Apperceive exception: {e}")
+            import traceback
+            traceback.print_exc()
             from eidos_shared.types import ApperceptionMode, ApperceptionResult
             return ApperceptionResult(
                 mode=ApperceptionMode.NORMAL,
