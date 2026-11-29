@@ -9,6 +9,8 @@ Tools:
 
 import logging
 import os
+import asyncio
+import time
 
 from fastmcp import FastMCP
 from starlette.staticfiles import StaticFiles
@@ -39,6 +41,28 @@ EVENT_TYPES = [
     "predict", "learn", "model_status", "continual_step", "health_check",
     "forward_model_update", "new_coupling_formed", "hindsight_query"
 ]
+
+# WebSocket clients for event streaming
+_ws_clients: set[WebSocket] = set()
+
+
+async def _broadcast_event(event_type: str, payload: dict, meta: dict | None = None):
+    """Broadcast event to all connected WebSocket clients."""
+    if not _ws_clients:
+        return
+
+    event = {
+        "type": "event",
+        "event_type": event_type,
+        "payload": payload,
+        "meta": meta or {"ts": time.time()}
+    }
+
+    for ws in list(_ws_clients):
+        try:
+            await ws.send_json(event)
+        except Exception:
+            _ws_clients.discard(ws)
 
 
 def initialize_services(config: PredictLearnConfig | None = None) -> None:
@@ -103,7 +127,7 @@ async def predict(candidates: list[dict], state: dict) -> list[dict]:
 
     plans = _predict_step.preventive_branching(candidates, state)
 
-    return [
+    response = [
         {
             "action": plan.action,
             "predicted_state": plan.predicted_state,
@@ -118,6 +142,11 @@ async def predict(candidates: list[dict], state: dict) -> list[dict]:
         }
         for plan in plans
     ]
+
+    # Broadcast event
+    await _broadcast_event("predict", {"candidates_count": len(candidates), "plans_count": len(plans)})
+
+    return response
 
 
 @mcp.tool()
@@ -150,7 +179,7 @@ async def learn(prediction: dict, actual: dict) -> dict:
         training_features=training_features,
     )
 
-    return {
+    response = {
         "learning_signal": {
             "valence_error": signal.valence_error,
             "arousal_error": signal.arousal_error,
@@ -166,6 +195,11 @@ async def learn(prediction: dict, actual: dict) -> dict:
         "forward_model_loss": signal.forward_model_loss,
         "forward_model_updated": signal.forward_model_updated,
     }
+
+    # Broadcast event
+    await _broadcast_event("learn", {"signal_keys": list(response["learning_signal"].keys())})
+
+    return response
 
 
 @mcp.tool()
@@ -187,12 +221,17 @@ async def model_status() -> dict:
     if _continual:
         continual_status = _continual.get_status()
 
-    return {
+    response = {
         "forward_model": stats,
         "continual_formation": continual_status,
         "model_path": str(_config.model_path) if _config else "",
         "is_trained_enough": _forward_model.is_trained_enough,
     }
+
+    # Broadcast event
+    await _broadcast_event("model_status", {"keys": list(response.keys())})
+
+    return response
 
 
 @mcp.tool()
@@ -216,7 +255,7 @@ async def continual_step(
 
     new_couplings = _continual.step(stress_level, prediction_errors)
 
-    return {
+    response = {
         "new_couplings": [
             {
                 "coupling_type": c.coupling_type,
@@ -230,6 +269,11 @@ async def continual_step(
         "status": _continual.get_status(),
     }
 
+    # Broadcast event
+    await _broadcast_event("continual_step", {"new_couplings_count": len(new_couplings)})
+
+    return response
+
 
 @mcp.tool()
 async def health_check() -> dict:
@@ -238,7 +282,7 @@ async def health_check() -> dict:
     if _hindsight_client:
         hindsight_healthy = await _hindsight_client.health_check()
 
-    return {
+    response = {
         "status": "healthy",
         "services": {
             "forward_model": _forward_model is not None,
@@ -250,16 +294,24 @@ async def health_check() -> dict:
         },
     }
 
+    # Broadcast event
+    await _broadcast_event("health_check", response)
+
+    return response
+
 
 # WebSocket endpoint for event streaming
 async def events_stream(ws: WebSocket):
     await ws.accept()
+    _ws_clients.add(ws)
     await ws.send_json({"type": "connected", "event_types": EVENT_TYPES})
     try:
         while True:
             await ws.receive_text()
     except Exception:
         pass
+    finally:
+        _ws_clients.discard(ws)
 
 
 def create_app():

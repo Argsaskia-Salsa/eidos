@@ -6,6 +6,8 @@ from fastmcp import FastMCP
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket
 import os
+import asyncio
+import time
 
 from .config import ApperceptionConfig
 from .layer import ApperceptionLayer
@@ -25,6 +27,29 @@ EVENT_TYPES = [
     "synthesis_step", "self_awareness_check", "mode_change"
 ]
 
+# WebSocket clients for event streaming
+_ws_clients: set[WebSocket] = set()
+
+
+async def _broadcast_event(event_type: str, payload: dict, meta: dict | None = None):
+    """Broadcast event to all connected WebSocket clients."""
+    if not _ws_clients:
+        return
+    
+    event = {
+        "type": "event",
+        "event_type": event_type,
+        "payload": payload,
+        "meta": meta or {"ts": time.time()}
+    }
+    
+    for ws in list(_ws_clients):
+        try:
+            await ws.send_json(event)
+        except Exception:
+            _ws_clients.discard(ws)
+
+
 def _parse_stress(stress_dict: dict[str, Any] | None) -> StressSignal | None:
     if stress_dict is None:
         return None
@@ -35,6 +60,7 @@ def _parse_stress(stress_dict: dict[str, Any] | None) -> StressSignal | None:
         timestamp=__import__("datetime").datetime.now(),
     )
 
+
 def _parse_mass(mass_dict: dict[str, Any]) -> ApperceptiveMass:
     """Parse mass dict to ApperceptiveMass dataclass."""
     return ApperceptiveMass(
@@ -43,6 +69,7 @@ def _parse_mass(mass_dict: dict[str, Any]) -> ApperceptiveMass:
         stress=_parse_stress(mass_dict.get("stress")),
         session_context=mass_dict.get("session_context", {}),
     )
+
 
 @mcp.tool()
 async def apperceive(mass: dict[str, Any]) -> dict[str, Any]:
@@ -60,38 +87,57 @@ async def apperceive(mass: dict[str, Any]) -> dict[str, Any]:
         context=context,
     )
 
-    return {
+    response = {
         "mode": result.mode.value,
         "coherence": result.coherence,
         "synthesized_mass": result.synthesized_mass,
         "stress_level": result.stress_level,
     }
 
+    # Broadcast event
+    await _broadcast_event("apperceive", {"mass_keys": list(mass.keys()), "result": response})
+
+    return response
+
+
 @mcp.tool()
 async def health_check() -> dict[str, str]:
     """Health check endpoint."""
-    return {"status": "healthy", "service": "apperception"}
+    response = {"status": "healthy", "service": "apperception"}
+    await _broadcast_event("health_check", response)
+    return response
+
 
 @mcp.tool()
 async def get_status() -> dict[str, Any]:
     """Get current apperception layer status."""
-    return _layer.get_status()
+    response = _layer.get_status()
+    await _broadcast_event("get_status", response)
+    return response
+
 
 @mcp.tool()
 async def reset_layer() -> dict[str, str]:
     """Reset the apperception layer state."""
     _layer.reset()
-    return {"status": "reset", "service": "apperception"}
+    response = {"status": "reset", "service": "apperception"}
+    await _broadcast_event("reset_layer", response)
+    return response
+
 
 # WebSocket endpoint for event streaming
 async def events_stream(ws: WebSocket):
     await ws.accept()
+    _ws_clients.add(ws)
     await ws.send_json({"type": "connected", "event_types": EVENT_TYPES})
     try:
         while True:
             await ws.receive_text()
     except Exception:
         pass
+    finally:
+        _ws_clients.discard(ws)
+
 
 def create_app():
     """Create the HTTP app with custom routes."""
@@ -107,11 +153,13 @@ def create_app():
 
     return app
 
+
 def main() -> None:
     """Run the MCP server."""
     logger.info("Starting Apperception MCP server on port 8780")
     import uvicorn
     uvicorn.run(create_app(), host="0.0.0.0", port=8780, log_level="info")
+
 
 if __name__ == "__main__":
     main()

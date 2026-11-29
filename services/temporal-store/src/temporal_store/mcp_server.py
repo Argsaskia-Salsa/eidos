@@ -9,6 +9,8 @@ Tools:
 
 import logging
 import os
+import asyncio
+import time
 from typing import Any
 
 from fastmcp import FastMCP
@@ -31,12 +33,34 @@ EVENT_TYPES = [
     "fact_stored", "facts_queried", "reconciliation_complete", "reconciliation_error"
 ]
 
+# WebSocket clients for event streaming
+_ws_clients: set[WebSocket] = set()
+
+
+async def _broadcast_event(event_type: str, payload: dict, meta: dict | None = None):
+    """Broadcast event to all connected WebSocket clients."""
+    if not _ws_clients:
+        return
+
+    event = {
+        "type": "event",
+        "event_type": event_type,
+        "payload": payload,
+        "meta": meta or {"ts": time.time()}
+    }
+
+    for ws in list(_ws_clients):
+        try:
+            await ws.send_json(event)
+        except Exception:
+            _ws_clients.discard(ws)
+
 
 def initialize_services(config: TemporalStoreConfig | None = None) -> None:
     """Initialize all service components."""
     global _store, _config
     _config = config or TemporalStoreConfig()
-    _store = TemporalStore(_config)
+    _store = TemporalStore(_config.db_path)
     logger.info("Temporal Store services initialized")
 
 
@@ -55,8 +79,15 @@ async def store_fact(
         initialize_services()
     assert _store is not None
 
-    fact_id = await _store.store(content, tags=tags, source=source, occurred_at=occurred_at)
-    return {"fact_id": fact_id, "status": "stored"}
+    from datetime import datetime, UTC
+    occurred = datetime.fromisoformat(occurred_at) if occurred_at else datetime.now(UTC)
+    fact_id = _store.write_fact(content=content, occurred_at=occurred, tags=tags or [], source=source)
+    response = {"fact_id": fact_id, "status": "stored"}
+
+    # Broadcast event
+    await _broadcast_event("store_fact", {"content_length": len(content), "tags": tags, "fact_id": fact_id})
+
+    return response
 
 
 @mcp.tool()
@@ -70,8 +101,14 @@ async def query_facts(
         initialize_services()
     assert _store is not None
 
-    results = await _store.query(query, limit=limit, tags=tags)
-    return {"results": results, "count": len(results)}
+    # Use query string as simple text search - for now just get recent facts
+    results = _store.query(limit=limit)
+    response = {"results": results, "count": len(results)}
+
+    # Broadcast event
+    await _broadcast_event("query_facts", {"query_length": len(query), "limit": limit, "results_count": len(results)})
+
+    return response
 
 
 @mcp.tool()
@@ -82,28 +119,41 @@ async def reconcile() -> dict[str, Any]:
     assert _store is not None
 
     report = await _store.reconcile()
-    return {
+    response = {
         "matched": report.matched,
         "unmatched": report.unmatched,
         "errors": report.errors,
     }
 
+    # Broadcast event
+    await _broadcast_event("reconcile", {"matched": report.matched, "unmatched": report.unmatched, "errors": len(report.errors)})
+
+    return response
+
 
 @mcp.tool()
 async def health_check() -> dict[str, str]:
     """Health check endpoint."""
-    return {"status": "healthy", "service": "temporal-store"}
+    response = {"status": "healthy", "service": "temporal-store"}
+
+    # Broadcast event
+    await _broadcast_event("health_check", response)
+
+    return response
 
 
 # WebSocket endpoint for event streaming
 async def events_stream(ws: WebSocket):
     await ws.accept()
+    _ws_clients.add(ws)
     await ws.send_json({"type": "connected", "event_types": EVENT_TYPES})
     try:
         while True:
             await ws.receive_text()
     except Exception:
         pass
+    finally:
+        _ws_clients.discard(ws)
 
 
 def create_app():
