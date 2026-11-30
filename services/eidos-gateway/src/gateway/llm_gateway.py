@@ -124,6 +124,10 @@ class LLMProvider:
 
 
 class OpenRouterProvider(LLMProvider):
+    def __init__(self, name: str, api_url: str, api_key: str = "", timeout: float = 30.0, model: str = "anthropic/claude-3.5-sonnet"):
+        super().__init__(name, api_url, api_key, timeout)
+        self.model = model
+
     async def call(self, prompt: str, temperature: float = 0.3, max_tokens: int = 2048) -> str:
         if not self.session:
             await self.connect()
@@ -135,7 +139,7 @@ class OpenRouterProvider(LLMProvider):
         }
 
         payload = {
-            "model": "anthropic/claude-3.5-sonnet",
+            "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -176,48 +180,68 @@ class LocalLLMProvider(LLMProvider):
 
 
 class LLMGateway:
-    ACTION_ROUTING: ClassVar[dict[str, str]] = {
-        "reasoning": "openrouter",
-        "coding": "openrouter",
-        "analysis": "openrouter",
-        "planning": "openrouter",
-        "creative": "openrouter",
-        "simple": "local",
-    }
-
     def __init__(self, config: GatewayConfig):
         self.config = config
+        self._action_routing = config.get_action_routing()
         self.providers: dict[str, LLMProvider] = {}
         self.circuit_breakers: dict[str, CircuitBreaker] = {}
+        self._initialized = False
 
     async def initialize(self) -> None:
-        self.providers["openrouter"] = OpenRouterProvider(
-            name="openrouter",
-            api_url="https://openrouter.ai/api/v1",
-            api_key=self.config.openrouter_api_key,
-            timeout=self.config.request_timeout,
-        )
+        # Initialize OpenRouter provider
+        if self.config.openrouter_api_key:
+            self.providers["openrouter"] = OpenRouterProvider(
+                name="openrouter",
+                api_url=self.config.openrouter_base_url,
+                api_key=self.config.openrouter_api_key,
+                timeout=self.config.request_timeout,
+                model=self.config.openrouter_model,
+            )
+            self.circuit_breakers["openrouter"] = CircuitBreaker(
+                failure_threshold=self.config.circuit_breaker_failure_threshold,
+                recovery_timeout=self.config.circuit_breaker_recovery_timeout,
+            )
+
+        # Initialize LiteLLM provider (OpenAI-compatible)
+        if self.config.litellm_api_key:
+            self.providers["litellm"] = OpenRouterProvider(
+                name="litellm",
+                api_url=self.config.litellm_base_url,
+                api_key=self.config.litellm_api_key,
+                timeout=self.config.request_timeout,
+                model=self.config.litellm_model,
+            )
+            self.circuit_breakers["litellm"] = CircuitBreaker(
+                failure_threshold=self.config.circuit_breaker_failure_threshold,
+                recovery_timeout=self.config.circuit_breaker_recovery_timeout,
+            )
+
+        # Initialize Local LLM provider (Ollama)
         self.providers["local"] = LocalLLMProvider(
             name="local",
             api_url=self.config.local_llm_url,
             timeout=self.config.request_timeout,
         )
+        self.circuit_breakers["local"] = CircuitBreaker(
+            failure_threshold=self.config.circuit_breaker_failure_threshold,
+            recovery_timeout=self.config.circuit_breaker_recovery_timeout,
+        )
 
-        for provider_name in self.providers:
-            self.circuit_breakers[provider_name] = CircuitBreaker(
-                failure_threshold=self.config.circuit_breaker_failure_threshold,
-                recovery_timeout=self.config.circuit_breaker_recovery_timeout,
-            )
+        # Connect all providers
+        for provider in self.providers.values():
+            await provider.connect()
 
-        await self.providers["openrouter"].connect()
-        await self.providers["local"].connect()
+        self._initialized = True
 
     async def close(self) -> None:
         for provider in self.providers.values():
             await provider.close()
+        self._initialized = False
 
     def _select_provider(self, action_type: str) -> str:
-        return self.ACTION_ROUTING.get(action_type, "openrouter")
+        # Use config default_provider as fallback
+        fallback = getattr(self.config, "default_provider", "openrouter")
+        return self._action_routing.get(action_type, fallback)
 
     def _build_system_prompt(self, state: dict[str, Any]) -> str:
         parts = [
@@ -239,9 +263,9 @@ class LLMGateway:
         await self.circuit_breakers[provider_name].try_transition_to_half_open()
 
         if self.circuit_breakers[provider_name].is_open():
-            logger.warning("Circuit breaker open for %s, falling back to local", provider_name)
-            provider_name = "local"
-            if self.circuit_breakers["local"].is_open():
+            logger.warning("Circuit breaker open for %s, falling back to litellm", provider_name)
+            provider_name = "litellm"
+            if self.circuit_breakers["litellm"].is_open():
                 return ActionResult(
                     success=False,
                     error="All providers unavailable (circuit breakers open)",
@@ -264,19 +288,19 @@ class LLMGateway:
             return ActionResult(success=True, content=content, provider_used=provider_name)
         except LLMError as e:
             await breaker.record_failure()
-            if provider_name != "local":
-                logger.warning("Provider %s failed, trying local fallback: %s", provider_name, e)
+            if provider_name != "litellm":
+                logger.warning("Provider %s failed, trying litellm fallback: %s", provider_name, e)
+                fallback_provider = self.providers["litellm"]
+                fallback_breaker = self.circuit_breakers["litellm"]
                 try:
-                    local_provider = self.providers["local"]
-                    local_breaker = self.circuit_breakers["local"]
-                    content = await local_provider.call(
+                    content = await fallback_provider.call(
                         full_prompt,
                         temperature=self.config.default_temperature,
                         max_tokens=self.config.default_max_tokens,
                     )
-                    await local_breaker.record_success()
-                    return ActionResult(success=True, content=content, provider_used="local")
+                    await fallback_breaker.record_success()
+                    return ActionResult(success=True, content=content, provider_used="litellm")
                 except LLMError as e2:
-                    await local_breaker.record_failure()
-                    return ActionResult(success=False, error=str(e2), provider_used="local")
+                    await fallback_breaker.record_failure()
+                    return ActionResult(success=False, error=str(e2), provider_used="litellm")
             return ActionResult(success=False, error=str(e), provider_used=provider_name)

@@ -94,20 +94,24 @@ class TestLLMGatewayRouting:
         return LLMGateway(config)
 
     def test_action_routing_mapping(self, gateway):
-        assert gateway.ACTION_ROUTING["reasoning"] == "openrouter"
-        assert gateway.ACTION_ROUTING["coding"] == "openrouter"
-        assert gateway.ACTION_ROUTING["analysis"] == "openrouter"
-        assert gateway.ACTION_ROUTING["planning"] == "openrouter"
-        assert gateway.ACTION_ROUTING["creative"] == "openrouter"
-        assert gateway.ACTION_ROUTING["simple"] == "local"
+        # ACTION_ROUTING is now instance attribute _action_routing from config
+        assert gateway._action_routing["reasoning"] == "openrouter"
+        assert gateway._action_routing["coding"] == "openrouter"
+        assert gateway._action_routing["analysis"] == "openrouter"
+        assert gateway._action_routing["planning"] == "openrouter"
+        assert gateway._action_routing["creative"] == "openrouter"
+        assert gateway._action_routing["simple"] == "litellm"
+        assert gateway._action_routing["litellm"] == "litellm"
 
     def test_select_provider_for_known_actions(self, gateway):
         assert gateway._select_provider("reasoning") == "openrouter"
         assert gateway._select_provider("coding") == "openrouter"
-        assert gateway._select_provider("simple") == "local"
+        assert gateway._select_provider("simple") == "litellm"
+        assert gateway._select_provider("litellm") == "litellm"
 
     def test_select_provider_defaults_to_openrouter(self, gateway):
-        assert gateway._select_provider("unknown_action") == "openrouter"
+        # Default provider is now litellm (from config)
+        assert gateway._select_provider("unknown_action") == "litellm"
 
 
 class TestOpenRouterProvider:
@@ -178,6 +182,7 @@ class TestLLMGatewayExecuteAction:
         from gateway.config import GatewayConfig
         return GatewayConfig(
             openrouter_api_key="test-key",
+            litellm_api_key="test-litellm-key",
             local_llm_url="http://localhost:11434",
         )
 
@@ -190,10 +195,12 @@ class TestLLMGatewayExecuteAction:
     async def test_execute_action_success_openrouter(self, gateway):
         gateway.providers = {
             "openrouter": AsyncMock(),
+            "litellm": AsyncMock(),
             "local": AsyncMock(),
         }
         gateway.circuit_breakers = {
             "openrouter": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
+            "litellm": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
             "local": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
         }
         gateway.providers["openrouter"].call = AsyncMock(return_value="success response")
@@ -214,17 +221,19 @@ class TestLLMGatewayExecuteAction:
         assert result.provider_used == "openrouter"
 
     @pytest.mark.asyncio
-    async def test_execute_action_fallback_to_local(self, gateway):
+    async def test_execute_action_fallback_to_litellm(self, gateway):
         gateway.providers = {
             "openrouter": AsyncMock(),
+            "litellm": AsyncMock(),
             "local": AsyncMock(),
         }
         gateway.circuit_breakers = {
             "openrouter": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
+            "litellm": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
             "local": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
         }
         gateway.providers["openrouter"].call = AsyncMock(side_effect=LLMError("API error"))
-        gateway.providers["local"].call = AsyncMock(return_value="local fallback response")
+        gateway.providers["litellm"].call = AsyncMock(return_value="litellm fallback response")
 
         action = {"action_type": "reasoning", "prompt": "test prompt"}
         state = {
@@ -238,24 +247,26 @@ class TestLLMGatewayExecuteAction:
         result = await gateway.execute_action(action, state)
 
         assert result.success is True
-        assert result.content == "local fallback response"
-        assert result.provider_used == "local"
+        assert result.content == "litellm fallback response"
+        assert result.provider_used == "litellm"
 
     @pytest.mark.asyncio
     async def test_execute_action_circuit_breaker_open_fallback(self, gateway):
         gateway.providers = {
             "openrouter": AsyncMock(),
+            "litellm": AsyncMock(),
             "local": AsyncMock(),
         }
         gateway.circuit_breakers = {
             "openrouter": CircuitBreaker(failure_threshold=1, recovery_timeout=60),
+            "litellm": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
             "local": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
         }
 
         for _ in range(1):
             await gateway.circuit_breakers["openrouter"].record_failure()
 
-        gateway.providers["local"].call = AsyncMock(return_value="local response")
+        gateway.providers["litellm"].call = AsyncMock(return_value="litellm response")
 
         action = {"action_type": "reasoning", "prompt": "test prompt"}
         state = {
@@ -269,20 +280,22 @@ class TestLLMGatewayExecuteAction:
         result = await gateway.execute_action(action, state)
 
         assert result.success is True
-        assert result.provider_used == "local"
+        assert result.provider_used == "litellm"
 
     @pytest.mark.asyncio
     async def test_execute_action_all_providers_fail(self, gateway):
         gateway.providers = {
             "openrouter": AsyncMock(),
+            "litellm": AsyncMock(),
             "local": AsyncMock(),
         }
         gateway.circuit_breakers = {
             "openrouter": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
+            "litellm": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
             "local": CircuitBreaker(failure_threshold=5, recovery_timeout=60),
         }
         gateway.providers["openrouter"].call = AsyncMock(side_effect=LLMError("API error"))
-        gateway.providers["local"].call = AsyncMock(side_effect=LLMError("Local error"))
+        gateway.providers["litellm"].call = AsyncMock(side_effect=LLMError("Litellm error"))
 
         action = {"action_type": "reasoning", "prompt": "test prompt"}
         state = {
@@ -296,4 +309,4 @@ class TestLLMGatewayExecuteAction:
         result = await gateway.execute_action(action, state)
 
         assert result.success is False
-        assert "Local error" in result.error
+        assert "Litellm error" in result.error
