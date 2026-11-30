@@ -97,20 +97,20 @@
         .letter-content { font-size: 0.75rem; color: #eaeaea; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid #1e3a5f; white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow-y: auto; }
         .empty-state { text-align: center; padding: 3rem; color: #64748b; }
         .empty-state svg { width: 64px; height: 64px; margin-bottom: 1rem; opacity: 0.5; }
-        
+
         /* Filters */
         .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
         .filter-group { display: flex; align-items: center; gap: 0.5rem; }
         .filter-group label { font-size: 0.6875rem; text-transform: uppercase; color: #94a3b8; }
         .filter-group select { background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 0.375rem 0.75rem; color: #eaeaea; font-size: 0.8125rem; }
-        
+
         /* Compact panel */
         .compact-form { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
         .compact-form .form-row { display: flex; gap: 1rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
         .compact-form .form-field { flex: 1; min-width: 120px; }
         .compact-form label { display: block; font-size: 0.6875rem; text-transform: uppercase; color: #94a3b8; margin-bottom: 0.25rem; }
         .compact-form input { width: 100%; background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 0.375rem 0.5rem; color: #eaeaea; font-size: 0.8125rem; }
-        
+
         /* History panel */
         .history-list { max-height: 400px; overflow-y: auto; }
         .history-item {
@@ -121,16 +121,47 @@
         .history-item-time { font-size: 0.75rem; color: #94a3b8; }
         .history-item-params { font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem; }
         .history-item-result { font-size: 0.75rem; color: #eaeaea; }
-        
+
+        /* Tab styles */
         .tab-buttons { display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid #1e3a5f; padding-bottom: 0.5rem; }
         .tab-btn { background: none; border: none; color: #94a3b8; padding: 0.5rem 1rem; font-size: 0.8125rem; cursor: pointer; border-radius: 4px; }
         .tab-btn.active { color: #eaeaea; background: #1a1a2e; border: 1px solid #1e3a5f; }
         .tab-btn:hover:not(.active) { color: #eaeaea; }
         .tab-panel { display: none; }
         .tab-panel.active { display: block; }
-        
-        @media (max-width: 768px) { .sidebar { display: none; } .letter-grid { grid-template-columns: 1fr; } }
+
+        /* Main tabs */
+        .main-tabs { display: flex; gap: 0.25rem; padding: 0.5rem 1rem; background: #16213e; border-bottom: 1px solid #0f3460; flex-wrap: wrap; }
+        .main-tab-btn { background: none; border: 1px solid transparent; color: #94a3b8; padding: 0.5rem 1rem; font-size: 0.8125rem; cursor: pointer; border-radius: 6px; transition: all 0.15s; }
+        .main-tab-btn:hover { background: #1a1a2e; color: #eaeaea; border-color: #1e3a5f; }
+        .main-tab-btn.active { background: #1a1a2e; color: #eaeaea; border-color: #2563eb; }
+
+        .main-tab-panel { display: none; }
+        .main-tab-panel.active { display: block; animation: fadeIn 0.15s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+        @media (max-width: 768px) { .sidebar { display: none; } .letter-grid { grid-template-columns: 1fr; } .main-tabs { padding: 0.25rem; } .main-tab-btn { padding: 0.375rem 0.75rem; font-size: 0.75rem; } }
         .reconnect-info { font-size: 0.75rem; color: #64748b; margin-left: 0.5rem; }
+
+        /* Scheduled deliveries */
+        .scheduled-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+        .scheduled-card {
+            background: #16213e; border: 1px solid #1e3a5f; border-radius: 8px; padding: 1rem;
+        }
+        .scheduled-card.due { border-color: #f59e0b; }
+        .scheduled-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+        .scheduled-type { font-weight: 600; font-size: 0.875rem; }
+        .scheduled-time { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem; color: #94a3b8; }
+        .scheduled-meta { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; font-size: 0.75rem; }
+        .scheduled-meta-item { background: #1a1a2e; padding: 0.5rem; border-radius: 4px; }
+        .scheduled-meta-label { color: #64748b; font-size: 0.625rem; text-transform: uppercase; }
+        .scheduled-meta-value { font-family: 'SF Mono', 'Fira Code', monospace; font-weight: 600; }
+
+        /* Processes panel */
+        .process-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+        .process-metric { background: #16213e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; }
+        .process-metric-label { color: #94a3b8; font-size: 0.75rem; text-transform: uppercase; margin-bottom: 0.25rem; }
+        .process-metric-value { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 1.5rem; font-weight: 700; }
     </style>
 </head>
 <body>
@@ -146,6 +177,16 @@
             <button class="primary" onclick="runPreSession()">Pre-Session Check</button>
         </div>
     </header>
+
+    <!-- Main Navigation Tabs -->
+    <nav class="main-tabs" role="tablist" aria-label="Main sections">
+        <button class="main-tab-btn active" data-main-tab="overview" onclick="switchMainTab('overview')" role="tab" aria-selected="true">Overview</button>
+        <button class="main-tab-btn" data-main-tab="letters" onclick="switchMainTab('letters')" role="tab" aria-selected="false">Letters</button>
+        <button class="main-tab-btn" data-main-tab="scheduled" onclick="switchMainTab('scheduled')" role="tab" aria-selected="false">Scheduled</button>
+        <button class="main-tab-btn" data-main-tab="history" onclick="switchMainTab('history')" role="tab" aria-selected="false">History</button>
+        <button class="main-tab-btn" data-main-tab="processes" onclick="switchMainTab('processes')" role="tab" aria-selected="false">Processes</button>
+        <button class="main-tab-btn" data-main-tab="notes" onclick="switchMainTab('notes')" role="tab" aria-selected="false">Notes</button>
+    </nav>
 
     <main>
         <aside class="sidebar">
@@ -165,133 +206,176 @@
             <div class="panel">
                 <h3>Quick Actions</h3>
                 <button onclick="compactNotes()" style="width: 100%; margin-bottom: 0.5rem;" class="secondary">Compact Notes</button>
-                <button onclick="loadAllData()">Refresh Summary</button>
+                <button onclick="loadAllData()">Refresh All</button>
             </div>
         </aside>
 
         <section class="content">
-            <div class="section">
-                <h2>Summary</h2>
-                <div class="panel" style="margin-bottom: 1rem;">
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
-                        <div class="metric">
-                            <span class="metric-label">Total Letters</span>
-                            <span class="metric-value" id="summary-total">—</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Pending</span>
-                            <span class="metric-value positive" id="summary-pending">—</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Delivered</span>
-                            <span class="metric-value neutral" id="summary-delivered">—</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Completed</span>
-                            <span class="metric-value positive" id="summary-completed">—</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Reflected</span>
-                            <span class="metric-value neutral" id="summary-reflected">—</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Archived</span>
-                            <span class="metric-value" id="summary-archived">—</span>
+            <!-- Overview Tab -->
+            <div class="main-tab-panel active" id="overview-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Summary</h2>
+                    <div class="panel" style="margin-bottom: 1rem;">
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
+                            <div class="metric">
+                                <span class="metric-label">Total Letters</span>
+                                <span class="metric-value" id="summary-total">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Pending</span>
+                                <span class="metric-value positive" id="summary-pending">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Delivered</span>
+                                <span class="metric-value neutral" id="summary-delivered">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Completed</span>
+                                <span class="metric-value positive" id="summary-completed">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Reflected</span>
+                                <span class="metric-value neutral" id="summary-reflected">—</span>
+                            </div>
+                            <div class="metric">
+                                <span class="metric-label">Archived</span>
+                                <span class="metric-value" id="summary-archived">—</span>
+                            </div>
                         </div>
                     </div>
-                </div>
-                
-                <h3 style="margin: 1rem 0 0.5rem; font-size: 0.875rem;">By Type</h3>
-                <div id="summary-by-type" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
-                    <div class="empty-state" style="padding: 1rem;"><p>Loading...</p></div>
-                </div>
-            </div>
 
-            <div class="section">
-                <h2>Letters</h2>
-                <div class="filters">
-                    <div class="filter-group">
-                        <label>State</label>
-                        <select id="filter-state" onchange="loadLetters()">
-                            <option value="">All</option>
-                            <option value="PENDING">PENDING</option>
-                            <option value="DELIVERED">DELIVERED</option>
-                            <option value="COMPLETED">COMPLETED</option>
-                            <option value="REFLECTED">REFLECTED</option>
-                            <option value="ARCHIVED">ARCHIVED</option>
-                        </select>
-                    </div>
-                    <div class="filter-group">
-                        <label>Type</label>
-                        <select id="filter-type" onchange="loadLetters()">
-                            <option value="">All</option>
-                        </select>
-                    </div>
-                    <div class="filter-group">
-                        <label>Limit</label>
-                        <select id="filter-limit" onchange="loadLetters()">
-                            <option value="50">50</option>
-                            <option value="100" selected>100</option>
-                            <option value="200">200</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="letter-grid" id="letter-grid">
-                    <div class="empty-state">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                        </svg>
-                        <p>Loading letters...</p>
+                    <h3 style="margin: 1rem 0 0.5rem; font-size: 0.875rem;">By Type</h3>
+                    <div id="summary-by-type" style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                        <div class="empty-state" style="padding: 1rem;"><p>Loading...</p></div>
                     </div>
                 </div>
             </div>
 
-            <div class="section">
-                <h2>Scheduled Deliveries</h2>
-                <div id="scheduled-content">
-                    <div class="empty-state">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                        <p>Loading scheduled deliveries...</p>
+            <!-- Letters Tab -->
+            <div class="main-tab-panel" id="letters-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Letters</h2>
+                    <div class="filters">
+                        <div class="filter-group">
+                            <label>State</label>
+                            <select id="filter-state" onchange="loadLetters()">
+                                <option value="">All</option>
+                                <option value="PENDING">PENDING</option>
+                                <option value="DELIVERED">DELIVERED</option>
+                                <option value="COMPLETED">COMPLETED</option>
+                                <option value="REFLECTED">REFLECTED</option>
+                                <option value="ARCHIVED">ARCHIVED</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label>Type</label>
+                            <select id="filter-type" onchange="loadLetters()">
+                                <option value="">All</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label>Limit</label>
+                            <select id="filter-limit" onchange="loadLetters()">
+                                <option value="50">50</option>
+                                <option value="100" selected>100</option>
+                                <option value="200">200</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="letter-grid" id="letter-grid">
+                        <div class="empty-state">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                            </svg>
+                            <p>Loading letters...</p>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div class="section">
-                <h2>Compact Notes</h2>
-                <div class="compact-form" id="compact-form">
-                    <div class="form-row">
-                        <div class="form-field">
-                            <label>Max Delivered Keep</label>
-                            <input type="number" id="compact-max-delivered" value="50" min="0" max="1000">
-                        </div>
-                        <div class="form-field">
-                            <label>Max Total Size (KB)</label>
-                            <input type="number" id="compact-max-size" value="8" min="1" max="100">
-                        </div>
-                        <div class="form-field">
-                            <label>Max Age (days)</label>
-                            <input type="number" id="compact-max-age" value="30" min="1" max="365">
+            <!-- Scheduled Tab -->
+            <div class="main-tab-panel" id="scheduled-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Scheduled Deliveries</h2>
+                    <div id="scheduled-content">
+                        <div class="empty-state">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                            <p>Loading scheduled deliveries...</p>
                         </div>
                     </div>
-                    <div style="display: flex; gap: 0.5rem;">
-                        <button class="primary" onclick="compactNotes()">Run Compaction</button>
-                        <button class="secondary" onclick="loadSummary()">Refresh</button>
-                    </div>
-                    <div id="compact-result" style="margin-top: 1rem; display: none;"></div>
                 </div>
             </div>
 
-            <div class="section">
-                <h2>Delivery History</h2>
-                <div class="history-list" id="history-list">
-                    <div class="empty-state" style="padding: 2rem;">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                        <p>No delivery history yet</p>
-                        <p style="font-size: 0.75rem; margin-top: 0.5rem;">Run deliveries to see history</p>
+            <!-- History Tab -->
+            <div class="main-tab-panel" id="history-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Delivery History</h2>
+                    <div class="history-list" id="history-list">
+                        <div class="empty-state" style="padding: 2rem;">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            </svg>
+                            <p>No delivery history yet</p>
+                            <p style="font-size: 0.75rem; margin-top: 0.5rem;">Run deliveries to see history</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Processes Tab -->
+            <div class="main-tab-panel" id="processes-panel" role="tabpanel">
+                <div class="section">
+                    <h2>System Metrics</h2>
+                    <div class="process-metrics" id="process-metrics">
+                        <div class="empty-state" style="padding: 1rem;"><p>Loading...</p></div>
+                    </div>
+                </div>
+                <div class="section">
+                    <h2>Service Configuration</h2>
+                    <div class="panel">
+                        <div class="metric"><span class="metric-label">Service</span><span class="metric-value" id="proc-service">—</span></div>
+                        <div class="metric"><span class="metric-label">PID</span><span class="metric-value" id="proc-pid">—</span></div>
+                        <div class="metric"><span class="metric-label">Uptime</span><span class="metric-value" id="proc-uptime">—</span></div>
+                        <div class="metric"><span class="metric-label">Memory</span><span class="metric-value" id="proc-memory">—</span></div>
+                        <div class="metric"><span class="metric-label">CPU</span><span class="metric-value" id="proc-cpu">—</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notes Tab -->
+            <div class="main-tab-panel" id="notes-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Compact Notes</h2>
+                    <div class="compact-form" id="compact-form">
+                        <div class="form-row">
+                            <div class="form-field">
+                                <label>Max Delivered Keep</label>
+                                <input type="number" id="compact-max-delivered" value="50" min="0" max="1000">
+                            </div>
+                            <div class="form-field">
+                                <label>Max Total Size (KB)</label>
+                                <input type="number" id="compact-max-size" value="8" min="1" max="100">
+                            </div>
+                            <div class="form-field">
+                                <label>Max Age (days)</label>
+                                <input type="number" id="compact-max-age" value="30" min="1" max="365">
+                            </div>
+                        </div>
+                        <div style="display: flex; gap: 0.5rem;">
+                            <button class="primary" onclick="compactNotes()">Run Compaction</button>
+                            <button class="secondary" onclick="loadSummary()">Refresh</button>
+                        </div>
+                        <div id="compact-result" style="margin-top: 1rem; display: none;"></div>
+                    </div>
+                </div>
+                <div class="section">
+                    <h2>Pre-Session Check</h2>
+                    <div class="panel">
+                        <p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.875rem;">Runs the pre-session check that loads evolution vector and identity context into session for future letters.</p>
+                        <button class="primary" onclick="runPreSession()">Run Pre-Session Check</button>
+                        <div id="pre-session-result" style="margin-top: 1rem; display: none;"></div>
                     </div>
                 </div>
             </div>
@@ -299,80 +383,112 @@
     </main>
 
     <script>
+        // Configuration
         const API_BASE = window.location.origin;
-        const STATE_COLORS = {
-            PENDING: '#f59e0b',
-            DELIVERED: '#3b82f6',
-            COMPLETED: '#22c55e',
-            REFLECTED: '#8b5cf6',
-            ARCHIVED: '#64748b',
-        };
-        const LETTER_TYPE_EMOJI = {
-            self_diagnostic: '🩺',
-            strategic_intervention: '⚡',
-            strategic_perturbation: '🔧',
-            valence_recovery: '💚',
-            verification_report: '📊',
-            meaning_sharing: '🔗',
-            scheduled: '📅',
-            error_pressure_report: '⚠️',
-            prer11_exploration: '🔭',
-            intrinsic_desire: '🎯',
-        };
 
-        const statusEl = document.getElementById('status');
-        const statusTextEl = document.getElementById('status-text');
-        const reconnectInfoEl = document.getElementById('reconnect-info');
-        const letterGridEl = document.getElementById('letter-grid');
-        const scheduledContentEl = document.getElementById('scheduled-content');
-        const historyListEl = document.getElementById('history-list');
-        const compactResultEl = document.getElementById('compact-result');
-        const filterStateEl = document.getElementById('filter-state');
-        const filterTypeEl = document.getElementById('filter-type');
-        const filterLimitEl = document.getElementById('filter-limit');
+        // State
+        let currentMainTab = 'overview';
 
-        function setStatus(state, message) {
-            statusEl.className = 'status ' + state;
-            statusTextEl.textContent = message;
-        }
-        function setReconnectInfo(text) { reconnectInfoEl.textContent = text; }
-        function formatTime(ts) {
-            const d = new Date(ts * 1000);
-            return d.toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'});
-        }
-        function formatISO(iso) {
-            if (!iso) return '—';
-            try { return new Date(iso).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}); }
-            catch { return iso; }
-        }
+        // Utility functions
         function escapeHtml(text) {
             const div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
         }
 
+        function formatTime(timestamp) {
+            const date = new Date(timestamp * 1000);
+            return date.toLocaleString('en-US', {
+                month: 'short', day: 'numeric',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+        }
+
+        function getAvatarForType(type) {
+            const avatars = {
+                'FUTURE_SELF': '🔮', 'TELEOLOGICAL': '🧭', 'HYPOTHESIS': '💡',
+                'MANUAL': '✍️', 'REALITY_TEST': '🔬', 'SOCIAL_MODEL': '👥',
+                'LETTER_REFLECTION': '🪞', 'CRITICAL': '⚠️', 'RECOVERY': '🔄'
+            };
+            return avatars[type] || '📝';
+        }
+
+        function getColorForType(type) {
+            const colors = {
+                'FUTURE_SELF': '#8b5cf6', 'TELEOLOGICAL': '#3b82f6', 'HYPOTHESIS': '#f59e0b',
+                'MANUAL': '#22c55e', 'REALITY_TEST': '#ef4444', 'SOCIAL_MODEL': '#ec4899',
+                'LETTER_REFLECTION': '#06b6d4', 'CRITICAL': '#ef4444', 'RECOVERY': '#22c55e'
+            };
+            return colors[type] || '#64748b';
+        }
+
+        // Main tab switching
+        function switchMainTab(tabName) {
+            // Update buttons
+            document.querySelectorAll('.main-tab-btn').forEach(btn => {
+                const isActive = btn.dataset.mainTab === tabName;
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-selected', isActive);
+            });
+
+            // Update panels
+            document.querySelectorAll('.main-tab-panel').forEach(panel => {
+                panel.classList.toggle('active', panel.id === tabName + '-panel');
+            });
+
+            currentMainTab = tabName;
+
+            // Load data for specific tabs
+            if (tabName === 'letters') loadLetters();
+            else if (tabName === 'scheduled') loadScheduled();
+            else if (tabName === 'history') loadHistory();
+            else if (tabName === 'processes') loadProcesses();
+        }
+
+        // API calls
+        async function fetchAPI(endpoint, options = {}) {
+            try {
+                const resp = await fetch(`${API_BASE}${endpoint}`, {
+                    headers: { 'Content-Type': 'application/json' },
+                    ...options,
+                });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                return await resp.json();
+            } catch (e) {
+                console.error(`API error (${endpoint}):`, e);
+                throw e;
+            }
+        }
+
+        // Load functions
         async function loadHealth() {
             try {
-                const resp = await fetch(`${API_BASE}/health`);
-                const data = await resp.json();
+                const data = await fetchAPI('/health');
                 document.getElementById('health-service').textContent = data.service;
                 document.getElementById('health-status').textContent = data.status;
                 document.getElementById('health-port').textContent = data.port;
+
                 document.getElementById('notes-exists').textContent = data.notes_exists ? 'Yes' : 'No';
-                document.getElementById('notes-size').textContent = data.notes_size_bytes + ' bytes';
+                document.getElementById('notes-size').textContent = data.notes_exists ? `${(data.notes_size_bytes / 1024).toFixed(1)} KB` : '—';
                 document.getElementById('notes-path').textContent = data.notes_path;
-                setStatus('connected', 'Connected');
-                setReconnectInfo('');
+
+                const statusEl = document.getElementById('status');
+                const statusText = document.getElementById('status-text');
+                statusEl.className = 'status connected';
+                statusText.textContent = 'Connected';
+                document.getElementById('reconnect-info').textContent = '';
             } catch (e) {
-                setStatus('disconnected', 'Disconnected');
-                console.error('Health check failed:', e);
+                const statusEl = document.getElementById('status');
+                const statusText = document.getElementById('status-text');
+                statusEl.className = 'status disconnected';
+                statusText.textContent = 'Disconnected';
+                document.getElementById('reconnect-info').textContent = 'Retrying...';
             }
         }
 
         async function loadSummary() {
             try {
-                const resp = await fetch(`${API_BASE}/api/summary`);
-                const data = await resp.json();
+                const data = await fetchAPI('/api/summary');
                 document.getElementById('summary-total').textContent = data.total;
                 document.getElementById('summary-pending').textContent = data.by_state?.PENDING || 0;
                 document.getElementById('summary-delivered').textContent = data.by_state?.DELIVERED || 0;
@@ -381,173 +497,255 @@
                 document.getElementById('summary-archived').textContent = data.by_state?.ARCHIVED || 0;
 
                 // By type
+                const byTypeEl = document.getElementById('summary-by-type');
                 const byType = data.by_type || {};
-                const typesHtml = Object.entries(byType).map(([type, count]) => {
-                    const emoji = LETTER_TYPE_EMOJI[type] || '📄';
-                    return `<span style="background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 0.25rem 0.75rem; font-size: 0.75rem;">${emoji} ${type}: ${count}</span>`;
-                }).join('');
-                document.getElementById('summary-by-type').innerHTML = typesHtml || '<span style="color:#64748b;">No letters yet</span>';
+                if (Object.keys(byType).length === 0) {
+                    byTypeEl.innerHTML = '<div class="empty-state" style="padding: 1rem;"><p>No letters by type</p></div>';
+                } else {
+                    byTypeEl.innerHTML = Object.entries(byType)
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([type, count]) => `
+                            <div style="background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 0.5rem 1rem;">
+                                <span style="color: ${getColorForType(type)};">${getAvatarForType(type)} ${type}</span>
+                                <span class="metric-value" style="margin-left: 0.5rem;">${count}</span>
+                            </div>
+                        `).join('');
+                }
 
                 // Populate type filter
-                const currentType = filterTypeEl.value;
-                filterTypeEl.innerHTML = '<option value="">All</option>' + 
-                    Object.keys(byType).map(t => `<option value="${t}" ${t===currentType?'selected':''}>${t}</option>`).join('');
-
+                const typeFilter = document.getElementById('filter-type');
+                const currentType = typeFilter.value;
+                typeFilter.innerHTML = '<option value="">All</option>' +
+                    Object.keys(byType).sort().map(t => `<option value="${t}" ${t === currentType ? 'selected' : ''}>${t}</option>`).join('');
             } catch (e) {
                 console.error('Failed to load summary:', e);
             }
         }
 
         async function loadLetters() {
-            const state = filterStateEl.value;
-            const type = filterTypeEl.value;
-            const limit = filterLimitEl.value;
-            let url = `${API_BASE}/api/letters?limit=${limit}`;
-            if (state) url += `&state=${state}`;
-            if (type) url += `&type=${type}`;
+            const state = document.getElementById('filter-state').value;
+            const type = document.getElementById('filter-type').value;
+            const limit = document.getElementById('filter-limit').value;
 
             try {
-                const resp = await fetch(url);
-                const data = await resp.json();
-                renderLetters(data.letters || [], data.total);
+                let endpoint = `/api/letters?limit=${limit}&offset=0`;
+                if (state) endpoint += `&state=${state}`;
+                if (type) endpoint += `&type=${type}`;
+
+                const data = await fetchAPI(endpoint);
+                renderLetters(data.letters);
             } catch (e) {
-                console.error('Failed to load letters:', e);
-                letterGridEl.innerHTML = '<div class="empty-state"><p>Failed to load letters</p></div>';
+                document.getElementById('letter-grid').innerHTML = `
+                    <div class="empty-state"><p>Failed to load letters: ${escapeHtml(e.message)}</p></div>
+                `;
             }
         }
 
-        function renderLetters(letters, total) {
+        function renderLetters(letters) {
+            const grid = document.getElementById('letter-grid');
             if (letters.length === 0) {
-                letterGridEl.innerHTML = `
+                grid.innerHTML = `
                     <div class="empty-state">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                         </svg>
                         <p>No letters found</p>
-                        <p style="font-size: 0.75rem; margin-top: 0.5rem;">Total in DB: ${total}</p>
                     </div>
                 `;
                 return;
             }
 
-            letterGridEl.innerHTML = '';
-            for (const letter of letters) {
-                const state = letter.state || 'UNKNOWN';
-                const type = letter.letter_type || 'unknown';
-                const emoji = LETTER_TYPE_EMOJI[type] || '📄';
-                const color = STATE_COLORS[state] || '#64748b';
-
-                const card = document.createElement('div');
-                card.className = 'letter-card';
-                card.style.borderLeft = `4px solid ${color}`;
-                card.innerHTML = `
+            grid.innerHTML = letters.map(l => `
+                <div class="letter-card">
                     <div class="letter-header">
-                        <div class="letter-avatar" style="background: ${color}20; color: ${color};">${emoji}</div>
+                        <div class="letter-avatar" style="background: ${getColorForType(l.letter_type)}20; color: ${getColorForType(l.letter_type)};">${getAvatarForType(l.letter_type)}</div>
                         <div class="letter-info">
-                            <div class="letter-type">${escapeHtml(type)}</div>
-                            <span class="letter-state ${state}">${state}</span>
+                            <div class="letter-type">${escapeHtml(l.letter_type || 'UNKNOWN')}</div>
+                            <span class="letter-state ${l.state}">${l.state}</span>
                         </div>
                     </div>
                     <div class="letter-meta">
                         <div class="letter-meta-item">
                             <div class="letter-meta-label">ID</div>
-                            <div class="letter-meta-value">${escapeHtml((letter.letter_id || '').slice(0, 12))}…</div>
+                            <div class="letter-meta-value">${escapeHtml(l.id?.slice(0, 12) || '—')}</div>
                         </div>
                         <div class="letter-meta-item">
                             <div class="letter-meta-label">Created</div>
-                            <div class="letter-meta-value">${formatISO(letter.created)}</div>
+                            <div class="letter-meta-value">${l.created_at ? formatTime(l.created_at) : '—'}</div>
                         </div>
-                        ${letter.delivered ? `
                         <div class="letter-meta-item">
                             <div class="letter-meta-label">Delivered</div>
-                            <div class="letter-meta-value">${formatISO(letter.delivered)}</div>
+                            <div class="letter-meta-value">${l.delivered_at ? formatTime(l.delivered_at) : '—'}</div>
                         </div>
-                        ` : ''}
-                        ${letter.completed ? `
                         <div class="letter-meta-item">
-                            <div class="letter-meta-label">Completed</div>
-                            <div class="letter-meta-value">${formatISO(letter.completed)}</div>
+                            <div class="letter-meta-label">Trigger</div>
+                            <div class="letter-meta-value">${escapeHtml(l.trigger_type || '—')}</div>
                         </div>
-                        ` : ''}
-                        ${letter.goal_id ? `
-                        <div class="letter-meta-item">
-                            <div class="letter-meta-label">Goal ID</div>
-                            <div class="letter-meta-value">${escapeHtml(letter.goal_id)}</div>
-                        </div>
-                        ` : ''}
                     </div>
-                    ${letter.trigger ? `
-                    <div class="letter-trigger"><strong>Trigger:</strong> ${escapeHtml(letter.trigger)}</div>
-                    ` : ''}
-                    ${letter.content ? `
-                    <div class="letter-content">${escapeHtml(letter.content)}</div>
-                    ` : ''}
-                `;
-                letterGridEl.appendChild(card);
-            }
+                    ${l.trigger_context ? `<div class="letter-trigger">${escapeHtml(JSON.stringify(l.trigger_context, null, 2))}</div>` : ''}
+                    <div class="letter-content">${escapeHtml(l.content || '')}</div>
+                </div>
+            `).join('');
         }
 
         async function loadScheduled() {
             try {
-                const resp = await fetch(`${API_BASE}/api/scheduled`);
-                const data = await resp.json();
-                renderScheduled(data);
+                const data = await fetchAPI('/api/scheduled');
+                renderScheduled(data.scheduled, data.due_now, data.current_time);
             } catch (e) {
-                console.error('Failed to load scheduled:', e);
-                scheduledContentEl.innerHTML = '<div class="empty-state"><p>Failed to load scheduled</p></div>';
+                document.getElementById('scheduled-content').innerHTML = `
+                    <div class="empty-state"><p>Failed to load scheduled: ${escapeHtml(e.message)}</p></div>
+                `;
             }
         }
 
-        function renderScheduled(data) {
-            const { scheduled, due_now, current_time } = data;
-            
-            let html = `<div style="margin-bottom: 1rem; padding: 0.75rem; background: #1a1a2e; border-radius: 6px; font-size: 0.8125rem;">`;
-            html += `<strong>Current Time (UTC):</strong> ${formatISO(current_time)}`;
-            html += `</div>`;
+        function renderScheduled(scheduled, dueNow, currentTime) {
+            const dueIds = new Set(dueNow.map(d => d.goal_spec_id));
+            const content = document.getElementById('scheduled-content');
 
-            if (due_now.length > 0) {
-                html += `<h4 style="color: #ef4444; margin: 1rem 0 0.5rem;">Due Now (${due_now.length})</h4>`;
-                html += renderDeliveryList(due_now);
+            if (scheduled.length === 0) {
+                content.innerHTML = `
+                    <div class="empty-state">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <p>No scheduled deliveries</p>
+                    </div>
+                `;
+                return;
             }
 
-            if (scheduled.length > 0) {
-                html += `<h4 style="color: #94a3b8; margin: 1rem 0 0.5rem;">Scheduled (${scheduled.length})</h4>`;
-                html += renderDeliveryList(scheduled);
-            }
-
-            if (scheduled.length === 0 && due_now.length === 0) {
-                html += `<div class="empty-state" style="padding: 1rem;"><p>No scheduled deliveries</p></div>`;
-            }
-
-            scheduledContentEl.innerHTML = html;
+            content.innerHTML = `
+                <div style="margin-bottom: 1rem; padding: 0.5rem; background: #1a1a2e; border-radius: 4px; font-size: 0.8125rem;">
+                    <strong>Current time:</strong> ${formatTime(new Date(currentTime).getTime() / 1000)} |
+                    <strong>Scheduled:</strong> ${scheduled.length} |
+                    <strong style="color: ${dueNow.length > 0 ? '#f59e0b' : '#22c55e'}">Due now: ${dueNow.length}</strong>
+                </div>
+                <div class="scheduled-grid">
+                    ${scheduled.map(d => `
+                        <div class="scheduled-card ${dueIds.has(d.goal_spec_id) ? 'due' : ''}">
+                            <div class="scheduled-header">
+                                <span class="scheduled-type">${getAvatarForType(d.letter_type)} ${escapeHtml(d.letter_type)}</span>
+                                <span class="scheduled-time">${formatTime(new Date(d.delivery_time).getTime() / 1000)}</span>
+                            </div>
+                            <div class="scheduled-meta">
+                                <div class="scheduled-meta-item">
+                                    <div class="scheduled-meta-label">Goal Spec</div>
+                                    <div class="scheduled-meta-value">${escapeHtml(d.goal_spec_id)}</div>
+                                </div>
+                                <div class="scheduled-meta-item">
+                                    <div class="scheduled-meta-label">Slot</div>
+                                    <div class="scheduled-meta-value">${escapeHtml(d.slot)}</div>
+                                </div>
+                                <div class="scheduled-meta-item">
+                                    <div class="scheduled-meta-label">Priority</div>
+                                    <div class="scheduled-meta-value">${escapeHtml(d.priority)}</div>
+                                </div>
+                                <div class="scheduled-meta-item">
+                                    <div class="scheduled-meta-label">Cooldown</div>
+                                    <div class="scheduled-meta-value">${d.cooldown_remaining_hours?.toFixed(1) || '0'}h</div>
+                                </div>
+                            </div>
+                            ${dueIds.has(d.goal_spec_id) ? '<div style="margin-top: 0.5rem; color: #f59e0b; font-size: 0.75rem;">⚠ DUE FOR DELIVERY</div>' : ''}
+                        </div>
+                    `).join('')}
+                </div>
+            `;
         }
 
-        function renderDeliveryList(deliveries) {
-            let html = '<div style="display: flex; flex-direction: column; gap: 0.5rem;">';
-            for (const d of deliveries) {
-                const priorityColor = {
-                    CRITICAL: '#ef4444',
-                    HIGH: '#f59e0b',
-                    MEDIUM: '#3b82f6',
-                    LOW: '#64748b',
-                }[d.priority] || '#64748b';
-                
-                html += `
-                    <div style="background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 0.75rem; border-left: 3px solid ${priorityColor};">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                            <span style="font-weight: 600;">${escapeHtml(d.letter_type)}</span>
-                            <span style="font-size: 0.6875rem; padding: 0.125rem 0.5rem; border-radius: 9999px; background: ${priorityColor}20; color: ${priorityColor}; border: 1px solid ${priorityColor};">${d.priority}</span>
-                        </div>
-                        <div style="font-size: 0.75rem; color: #94a3b8;">
-                            <strong>Goal:</strong> ${escapeHtml(d.goal_spec_id)} | 
-                            <strong>Slot:</strong> ${escapeHtml(d.slot)} | 
-                            <strong>Time:</strong> ${formatISO(d.delivery_time)} | 
-                            <strong>Cooldown:</strong> ${d.cooldown_remaining_hours?.toFixed(1) || 0}h
-                        </div>
-                    </div>`;
+        async function loadHistory() {
+            try {
+                const data = await fetchAPI('/api/delivery/history?limit=50');
+                renderHistory(data.history);
+            } catch (e) {
+                document.getElementById('history-list').innerHTML = `
+                    <div class="empty-state"><p>Failed to load history: ${escapeHtml(e.message)}</p></div>
+                `;
             }
-            html += '</div>';
-            return html;
+        }
+
+        function renderHistory(history) {
+            const list = document.getElementById('history-list');
+            if (history.length === 0) {
+                list.innerHTML = `
+                    <div class="empty-state" style="padding: 2rem;">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                        <p>No delivery history yet</p>
+                        <p style="font-size: 0.75rem; margin-top: 0.5rem;">Run deliveries to see history</p>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = history.map(entry => {
+                const paramsStr = Object.entries(entry.params || {}).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(', ');
+                const resultStr = entry.result ? Object.entries(entry.result).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(', ') : '—';
+                return `
+                    <div class="history-item">
+                        <div class="history-item-header">
+                            <span class="history-item-action">${entry.action.toUpperCase()}</span>
+                            <span class="history-item-time">${formatTime(entry.timestamp)}</span>
+                        </div>
+                        <div class="history-item-params">Params: ${escapeHtml(paramsStr || '—')}</div>
+                        <div class="history-item-result">Result: ${escapeHtml(resultStr)}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadProcesses() {
+            try {
+                const data = await fetchAPI('/api/processes');
+                renderProcesses(data);
+            } catch (e) {
+                document.getElementById('process-metrics').innerHTML = `
+                    <div class="empty-state"><p>Failed to load processes: ${escapeHtml(e.message)}</p></div>
+                `;
+                return;
+            }
+        }
+
+        function renderProcesses(data) {
+            // Update sidebar service info
+            document.getElementById('proc-service').textContent = data.service || 'future-letters';
+            document.getElementById('proc-pid').textContent = data.system?.pid || '—';
+            document.getElementById('proc-uptime').textContent = data.system?.uptime_seconds ? `${(data.system.uptime_seconds / 3600).toFixed(1)}h` : '—';
+            document.getElementById('proc-memory').textContent = data.system?.memory_mb ? `${data.system.memory_mb.toFixed(1)} MB` : '—';
+            document.getElementById('proc-cpu').textContent = data.system?.cpu_percent ? `${data.system.cpu_percent.toFixed(1)}%` : '—';
+
+            // Process metrics panel
+            const metricsEl = document.getElementById('process-metrics');
+            const summary = data.summary || {};
+            const letters = data.letters || {};
+
+            metricsEl.innerHTML = `
+                <div class="process-metric">
+                    <div class="process-metric-label">Total Letters</div>
+                    <div class="process-metric-value">${summary.total || 0}</div>
+                </div>
+                <div class="process-metric">
+                    <div class="process-metric-label">Pending</div>
+                    <div class="process-metric-value positive">${letters.by_state?.PENDING || 0}</div>
+                </div>
+                <div class="process-metric">
+                    <div class="process-metric-label">Delivered</div>
+                    <div class="process-metric-value neutral">${letters.by_state?.DELIVERED || 0}</div>
+                </div>
+                <div class="process-metric">
+                    <div class="process-metric-label">Completed</div>
+                    <div class="process-metric-value positive">${letters.by_state?.COMPLETED || 0}</div>
+                </div>
+                <div class="process-metric">
+                    <div class="process-metric-label">Scheduled</div>
+                    <div class="process-metric-value">${data.scheduled?.scheduled?.length || 0}</div>
+                </div>
+                <div class="process-metric">
+                    <div class="process-metric-label">Due Now</div>
+                    <div class="process-metric-value">${data.scheduled?.due_now?.length || 0}</div>
+                </div>
+            `;
         }
 
         async function compactNotes() {
@@ -568,17 +766,19 @@
                     body: JSON.stringify(params),
                 });
                 const data = await resp.json();
-                compactResultEl.style.display = 'block';
-                compactResultEl.innerHTML = `
+                const resultEl = document.getElementById('compact-result');
+                resultEl.style.display = 'block';
+                resultEl.innerHTML = `
                     <div style="padding: 1rem; background: #16213e; border: 1px solid #22c55e; border-radius: 6px; color: #22c55e;">
                         <strong>Compaction Complete</strong><br>
-                        Total: ${data.summary.total} | Pending: ${data.summary.by_state?.PENDING || 0} | Removed: ${params.max_delivered_keep - (data.summary.by_state?.DELIVERED || 0)}
+                        Total: ${data.summary.total} | Pending: ${data.summary.by_state?.PENDING || 0} | Delivered: ${data.summary.by_state?.DELIVERED || 0}
                     </div>`;
                 await loadSummary();
                 await loadLetters();
             } catch (e) {
-                compactResultEl.style.display = 'block';
-                compactResultEl.innerHTML = `<div style="padding: 1rem; background: #16213e; border: 1px solid #ef4444; border-radius: 6px; color: #ef4444;">Error: ${e.message}</div>`;
+                const resultEl = document.getElementById('compact-result');
+                resultEl.style.display = 'block';
+                resultEl.innerHTML = `<div style="padding: 1rem; background: #16213e; border: 1px solid #ef4444; border-radius: 6px; color: #ef4444;">Error: ${escapeHtml(e.message)}</div>`;
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Run Compaction';
@@ -593,62 +793,30 @@
             try {
                 const resp = await fetch(`${API_BASE}/api/pre-session`, { method: 'POST' });
                 const data = await resp.json();
-                alert('Pre-session check complete:\n' + JSON.stringify(data, null, 2));
+                const resultEl = document.getElementById('pre-session-result');
+                resultEl.style.display = 'block';
+                resultEl.innerHTML = `
+                    <div style="padding: 1rem; background: #16213e; border: 1px solid #22c55e; border-radius: 6px; color: #22c55e;">
+                        <strong>Pre-Session Check Complete</strong><br>
+                        <pre style="margin-top: 0.5rem; font-size: 0.75rem; white-space: pre-wrap;">${escapeHtml(JSON.stringify(data, null, 2))}</pre>
+                    </div>`;
                 await loadSummary();
             } catch (e) {
-                alert('Pre-session check failed: ' + e.message);
+                const resultEl = document.getElementById('pre-session-result');
+                resultEl.style.display = 'block';
+                resultEl.innerHTML = `<div style="padding: 1rem; background: #16213e; border: 1px solid #ef4444; border-radius: 6px; color: #ef4444;">Error: ${escapeHtml(e.message)}</div>`;
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Pre-Session Check';
             }
         }
 
-        async function loadHistory() {
-            try {
-                const resp = await fetch(`${API_BASE}/api/delivery/history?limit=50`);
-                const data = await resp.json();
-                renderHistory(data.history);
-            } catch (e) {
-                console.error('Failed to load history:', e);
-                historyListEl.innerHTML = '<div class="empty-state"><p>Failed to load history</p></div>';
-            }
-        }
-
-        function renderHistory(history) {
-            if (history.length === 0) {
-                historyListEl.innerHTML = `
-                    <div class="empty-state" style="padding: 2rem;">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                        <p>No delivery history yet</p>
-                        <p style="font-size: 0.75rem; margin-top: 0.5rem;">Run deliveries to see history</p>
-                    </div>
-                `;
-                return;
-            }
-
-            historyListEl.innerHTML = '';
-            for (const entry of history) {
-                const item = document.createElement('div');
-                item.className = 'history-item';
-                const paramsStr = Object.entries(entry.params || {}).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(', ');
-                const resultStr = entry.result ? Object.entries(entry.result).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(', ') : '—';
-                
-                item.innerHTML = `
-                    <div class="history-item-header">
-                        <span class="history-item-action">${entry.action.toUpperCase()}</span>
-                        <span class="history-item-time">${formatTime(entry.timestamp)}</span>
-                    </div>
-                    <div class="history-item-params">Params: ${escapeHtml(paramsStr || '—')}</div>
-                    <div class="history-item-result">Result: ${escapeHtml(resultStr)}</div>
-                `;
-                historyListEl.appendChild(item);
-            }
-        }
-
         async function loadAllData() {
-            await Promise.all([loadHealth(), loadSummary(), loadLetters(), loadScheduled(), loadHistory()]);
+            await Promise.all([loadHealth(), loadSummary()]);
+            if (currentMainTab === 'letters') await loadLetters();
+            else if (currentMainTab === 'scheduled') await loadScheduled();
+            else if (currentMainTab === 'history') await loadHistory();
+            else if (currentMainTab === 'processes') await loadProcesses();
         }
 
         // Initialize

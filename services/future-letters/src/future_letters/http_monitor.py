@@ -45,6 +45,7 @@ class FutureLettersMonitorServer:
         self.app.router.add_post("/api/compact", self.handle_compact)
         self.app.router.add_post("/api/pre-session", self.handle_pre_session)
         self.app.router.add_get("/api/delivery/history", self.handle_delivery_history)
+        self.app.router.add_get("/api/processes", self.handle_processes)
 
         # Serve debug UI
         debug_path = Path(__file__).parent.parent.parent / "tests" / "debug"
@@ -94,7 +95,7 @@ class FutureLettersMonitorServer:
             offset = int(request.query.get("offset", 0))
 
             letters = parse_letters(config=self.config)
-            
+
             # Apply filters
             if state_filter:
                 letters = [l for l in letters if l.get("state") == state_filter]
@@ -128,7 +129,7 @@ class FutureLettersMonitorServer:
         try:
             from future_letters.scheduler import create_teleological_scheduler
             from datetime import UTC, datetime
-            
+
             scheduler = create_teleological_scheduler(self.config)
             current_time = datetime.now(UTC)
             scheduled = scheduler.get_scheduled_deliveries()
@@ -166,9 +167,9 @@ class FutureLettersMonitorServer:
                 max_total_size_kb=max_total_size_kb,
                 max_age_days=max_age_days,
             )
-            
+
             summary = get_letters_summary(new_content, self.config)
-            
+
             # Store in history
             self._store_delivery_history("compact", {
                 "max_delivered_keep": max_delivered_keep,
@@ -205,7 +206,66 @@ class FutureLettersMonitorServer:
                 "history": paginated,
                 "total": len(history),
                 "limit": limit,
-                "offset": offset,
+                "offset": offset
+            })
+        except Exception as e:
+            return web.json_response({"error": str(e)}, status=500)
+
+    async def handle_processes(self, request: web.Request) -> web.Response:
+        """Get system process metrics."""
+        try:
+            import psutil
+            import os
+
+            # Get process info
+            process = psutil.Process(os.getpid())
+            memory_info = process.memory_info()
+            cpu_percent = process.cpu_percent(interval=0.1)
+
+            # Get letters summary for metrics
+            from future_letters.notes import get_letters_summary, parse_letters
+            from future_letters.scheduler import create_teleological_scheduler
+            from datetime import UTC, datetime
+
+            summary = get_letters_summary(config=self.config)
+            letters = parse_letters(config=self.config)
+
+            # Get scheduled deliveries
+            scheduler = create_teleological_scheduler(self.config)
+            current_time = datetime.now(UTC)
+            scheduled = scheduler.get_scheduled_deliveries()
+            due = scheduler.get_due_deliveries(scheduled, current_time)
+
+            def serialize_delivery(d):
+                return {
+                    "goal_spec_id": d.goal_spec_id,
+                    "letter_type": d.letter_type,
+                    "delivery_time": d.delivery_time.isoformat(),
+                    "slot": d.slot,
+                    "trigger_hash": d.trigger_hash,
+                    "priority": d.priority.name,
+                    "cooldown_remaining_hours": d.cooldown_remaining_hours,
+                }
+
+            return web.json_response({
+                "service": "future-letters",
+                "system": {
+                    "pid": os.getpid(),
+                    "uptime_seconds": time.time() - process.create_time(),
+                    "memory_mb": memory_info.rss / 1024 / 1024,
+                    "memory_percent": process.memory_percent(),
+                    "cpu_percent": cpu_percent,
+                    "num_threads": process.num_threads(),
+                },
+                "summary": summary,
+                "letters": {
+                    "by_state": summary.get("by_state", {}),
+                    "by_type": summary.get("by_type", {}),
+                },
+                "scheduled": {
+                    "scheduled": [serialize_delivery(d) for d in scheduled],
+                    "due_now": [serialize_delivery(d) for d in due],
+                },
             })
         except Exception as e:
             return web.json_response({"error": str(e)}, status=500)
