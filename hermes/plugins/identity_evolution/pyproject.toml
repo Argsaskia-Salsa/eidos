@@ -1,0 +1,39 @@
+[project]
+name = "identity-evolution"
+version = "0.1.0"
+description = "Injects identity service evolution vector into system prompt and session context"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "mypy",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["identity_evolution*"]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+select = ["E", "W", "F", "I", "C4", "PIE", "RUF", "UP"]
+ignore = ["BLE001", "S101", "T201"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+strict_optional = true
+no_implicit_optional = true

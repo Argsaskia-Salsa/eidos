@@ -1,0 +1,25 @@
+name: identity-evolution
+version: "0.1.0"
+description: |
+  Injects the identity service's evolution vector into the system prompt
+  and session context. Fetches the evolution vector from the identity service
+  (running on port 8776) and injects it into the system prompt and session context.
+aliases: [identity-evo, evo-vector]
+provides_tools: []
+provides_hooks:
+  - build_system_prompt
+  - on_session_start
+provides_middleware: []
+config:
+  IDENTITY_SERVICE_URL:
+    type: string
+    default: "http://localhost:8776"
+    description: "Identity service base URL"
+  CACHE_TTL_SECONDS:
+    type: integer
+    default: 300
+    description: "Cache TTL for evolution vector in seconds"
+  TIMEOUT_SECONDS:
+    type: number
+    default: 2.0
+    description: "HTTP request timeout in seconds"

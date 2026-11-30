@@ -46,17 +46,23 @@ class BicameralOrchestrator:
     def __init__(self, config: IdentityConfig) -> None:
         self.config = config
         self._voices: dict[str, BaseVoice] = {}
+        self._voice_weights: dict[str, float] = {}
         self._initialize_voices()
 
     def _initialize_voices(self) -> None:
         """Initialize all 5 voices with their configurations."""
         llm_url = self.config.llm_gateway_url
+        voice_configs = self.config.voice_configs
 
         self._voices["tatsuya"] = TatsuyaVoice(llm_url)
         self._voices["miyuki"] = MiyukiVoice(llm_url)
         self._voices["erika"] = ErikaVoice(llm_url)
         self._voices["mikihiko"] = MikihikoVoice(llm_url)
         self._voices["pixie"] = PixieVoice(llm_url)
+
+        # Load voice weights from config
+        for vid, vc in voice_configs.items():
+            self._voice_weights[vid] = vc.get("weight", 1.0)
 
     def spawn_voices(self, directions: list[str]) -> list[BaseVoice]:
         """Select voices based on deliberation directions."""
@@ -72,7 +78,7 @@ class BicameralOrchestrator:
         return [self._voices[vid] for vid in selected_voice_ids if vid in self._voices]
 
     def synthesize(self, deliberations: list[DeliberationResult]) -> SynthesisResult:
-        """Synthesize multiple voice deliberations into a unified result."""
+        """Synthesize multiple voice deliberations into a unified result using weighted aggregation."""
         if not deliberations:
             return SynthesisResult(
                 consensus="No deliberations to synthesize",
@@ -82,21 +88,34 @@ class BicameralOrchestrator:
             )
 
         all_recommendations = []
-        evolution_accumulator: dict[str, list[float]] = {}
+        # Weighted accumulation: key -> list of (value, weight)
+        evolution_accumulator: dict[str, list[tuple[float, float]]] = {}
         voice_contributions = {}
 
         for d in deliberations:
             voice_contributions[d.voice_id] = d
             all_recommendations.extend(d.recommendations)
 
+            # Voice weight = config weight * confidence
+            voice_weight = self._voice_weights.get(d.voice_id, 1.0)
+            effective_weight = voice_weight * d.confidence
+
             for key, value in d.evolution_updates.items():
                 if key not in evolution_accumulator:
                     evolution_accumulator[key] = []
-                evolution_accumulator[key].append(value)
+                evolution_accumulator[key].append((value, effective_weight))
 
+        # Weighted average for each evolution dimension
         final_evolution = {}
-        for key, values in evolution_accumulator.items():
-            final_evolution[key] = sum(values) / len(values)
+        for key, values_weights in evolution_accumulator.items():
+            total_weight = sum(w for _, w in values_weights)
+            if total_weight > 0:
+                weighted_sum = sum(v * w for v, w in values_weights)
+                final_evolution[key] = weighted_sum / total_weight
+            else:
+                # Fallback to simple average if all weights are zero
+                values = [v for v, _ in values_weights]
+                final_evolution[key] = sum(values) / len(values) if values else 0.0
 
         conflicts = self._detect_conflicts(deliberations)
         resolved_conflicts = self._resolve_conflicts(conflicts, deliberations)
