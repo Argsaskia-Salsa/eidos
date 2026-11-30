@@ -45,8 +45,8 @@ EVOLUTION_UPDATES:
   risk_calibration: 0.8
   long_term_coherence: 0.7"""
 
-        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-            with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
+            with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
                 mock_get.return_value = MagicMock(
                     status_code=200,
                     json=lambda: {
@@ -56,9 +56,7 @@ EVOLUTION_UPDATES:
                         ]
                     },
                 )
-                mock_post.return_value = MagicMock(
-                    status_code=200, json=lambda: {"completion": mock_llm_response}
-                )
+                mock_call.return_value = {"completion": mock_llm_response}
 
                 result = await dream_cycle.run_dream_cycle()
 
@@ -147,12 +145,10 @@ EVOLUTION_UPDATES:
   architectural_clarity: 0.6
   risk_calibration: 0.6"""
 
-        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-            with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
+            with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
                 mock_get.return_value = MagicMock(status_code=200, json=lambda: {"facts": []})
-                mock_post.return_value = MagicMock(
-                    status_code=200, json=lambda: {"completion": mock_response}
-                )
+                mock_call.return_value = {"completion": mock_response}
 
                 await dream_cycle.run_dream_cycle()
 
@@ -167,12 +163,10 @@ EVOLUTION_UPDATES:
   architectural_clarity: 0.75
   long_term_coherence: 0.7"""
 
-        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-            with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
+            with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
                 mock_get.return_value = MagicMock(status_code=200, json=lambda: {"facts": []})
-                mock_post.return_value = MagicMock(
-                    status_code=200, json=lambda: {"completion": mock_response_2}
-                )
+                mock_call.return_value = {"completion": mock_response_2}
 
                 await dream_cycle.run_dream_cycle()
 

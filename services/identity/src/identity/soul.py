@@ -56,15 +56,14 @@ class SoulManager:
         }
 
     def save(self, evolution_updates: dict[str, float]) -> None:
-        """Update evolution_vector with new values and atomically write SOUL.md."""
+        """Update evolution_vector by adding increments and atomically write SOUL.md."""
         if not self._loaded:
             self.load()
 
-        for key, value in evolution_updates.items():
-            if key in self._evolution_vector:
-                self._evolution_vector[key] = max(0.0, min(1.0, value))
-            else:
-                self._evolution_vector[key] = max(0.0, min(1.0, value))
+        for key, increment in evolution_updates.items():
+            current = self._evolution_vector.get(key, 0.0)
+            # Add increment to current value, clamp to [0, 1]
+            self._evolution_vector[key] = max(0.0, min(1.0, current + increment))
 
         data = {
             "evolution_vector": self._evolution_vector,

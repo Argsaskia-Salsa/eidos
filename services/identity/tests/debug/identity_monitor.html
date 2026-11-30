@@ -160,12 +160,17 @@
         .history-item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
         .history-item-id { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem; color: #64748b; }
         .history-item-time { font-size: 0.75rem; color: #94a3b8; }
+        .history-item-type { font-size: 1rem; margin-right: 0.5rem; cursor: help; flex-shrink: 0; }
         .history-item-directions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
         .history-direction-tag { background: #0f3460; color: #94a3b8; padding: 0.125rem 0.5rem; border-radius: 9999px; font-size: 0.625rem; }
         .history-item-summary { font-size: 0.75rem; color: #94a3b8; }
         .history-item-summary .consensus-preview { color: #eaeaea; font-weight: 500; }
         .history-pagination { display: flex; justify-content: center; gap: 0.5rem; margin-top: 1rem; }
         .history-detail { background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-top: 1rem; max-height: 400px; overflow-y: auto; }
+        .history-detail-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem; }
+        .history-detail-header > div:first-child { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+        .history-detail-copy-btn { font-size: 0.6875rem; padding: 0.25rem 0.5rem; white-space: nowrap; flex-shrink: 0; }
+        .history-detail pre { overflow-x: auto; max-width: 100%; white-space: pre-wrap; word-break: break-word; }
         
         .tab-buttons { display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid #1e3a5f; padding-bottom: 0.5rem; }
         .tab-btn { background: none; border: none; color: #94a3b8; padding: 0.5rem 1rem; font-size: 0.8125rem; cursor: pointer; border-radius: 4px; }
@@ -174,7 +179,20 @@
         .tab-panel { display: none; }
         .tab-panel.active { display: block; }
         
-        @media (max-width: 768px) { .sidebar { display: none; } .voice-grid { grid-template-columns: 1fr; } }
+        /* Main tabs */
+        .main-tabs { display: flex; gap: 0.25rem; padding: 0.5rem 1rem; background: #16213e; border-bottom: 1px solid #0f3460; flex-wrap: wrap; }
+        .main-tab-btn { background: none; border: 1px solid transparent; color: #94a3b8; padding: 0.5rem 1rem; font-size: 0.8125rem; cursor: pointer; border-radius: 6px; transition: all 0.15s; }
+        .main-tab-btn:hover { background: #1a1a2e; color: #eaeaea; border-color: #1e3a5f; }
+        .main-tab-btn.active { background: #1a1a2e; color: #eaeaea; border-color: #2563eb; }
+        
+        .main-tab-panel { display: none; }
+        .main-tab-panel.active { display: block; animation: fadeIn 0.15s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+        
+        @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes slideOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(20px); } }
+
+        @media (max-width: 768px) { .sidebar { display: none; } .voice-grid { grid-template-columns: 1fr; } .main-tabs { padding: 0.25rem; } .main-tab-btn { padding: 0.375rem 0.75rem; font-size: 0.75rem; } }
         .reconnect-info { font-size: 0.75rem; color: #64748b; margin-left: 0.5rem; }
     </style>
 </head>
@@ -191,6 +209,16 @@
             <button id="deliberate-btn" class="primary" onclick="showDeliberationModal()">Deliberate</button>
         </div>
     </header>
+
+    <!-- Main Navigation Tabs -->
+    <nav class="main-tabs" role="tablist" aria-label="Main sections">
+        <button class="main-tab-btn active" data-main-tab="overview" onclick="switchMainTab('overview')" role="tab" aria-selected="true">Overview</button>
+        <button class="main-tab-btn" data-main-tab="voices" onclick="switchMainTab('voices')" role="tab" aria-selected="false">Voices</button>
+        <button class="main-tab-btn" data-main-tab="deliberation" onclick="switchMainTab('deliberation')" role="tab" aria-selected="false">Deliberation</button>
+        <button class="main-tab-btn" data-main-tab="history" onclick="switchMainTab('history')" role="tab" aria-selected="false">History</button>
+        <button class="main-tab-btn" data-main-tab="processes" onclick="switchMainTab('processes')" role="tab" aria-selected="false">Processes</button>
+        <button class="main-tab-btn" data-main-tab="soul" onclick="switchMainTab('soul')" role="tab" aria-selected="false">SOUL</button>
+    </nav>
 
     <main>
         <aside class="sidebar">
@@ -215,105 +243,116 @@
         </aside>
 
         <section class="content">
-            <div class="section">
-                <h2>Evolution Vector</h2>
-                <div class="evolution-grid" id="evolution-grid">
-                    <div class="empty-state">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                        <p>Loading evolution vector...</p>
+            <!-- Overview Tab -->
+            <div class="main-tab-panel active" id="overview-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Evolution Vector</h2>
+                    <div class="evolution-grid" id="evolution-grid">
+                        <div class="empty-state">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            </svg>
+                            <p>Loading evolution vector...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h2>Identity Anchors</h2>
+                    <div class="anchor-list" id="anchor-list">
+                        <div class="empty-state">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            </svg>
+                            <p>Loading identity anchors...</p>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div class="section">
-                <h2>Identity Anchors</h2>
-                <div class="anchor-list" id="anchor-list">
-                    <div class="empty-state">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                        </svg>
-                        <p>Loading identity anchors...</p>
+            <!-- Voices Tab -->
+            <div class="main-tab-panel" id="voices-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Voices</h2>
+                    <div class="voice-grid" id="voice-grid">
+                        <div class="empty-state">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                            </svg>
+                            <p>Loading voices...</p>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <div class="section">
-                <h2>Voices</h2>
-                <div class="voice-grid" id="voice-grid">
-                    <div class="empty-state">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                        </svg>
-                        <p>Loading voices...</p>
+            <!-- Deliberation Tab -->
+            <div class="main-tab-panel" id="deliberation-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Bicameral Deliberation</h2>
+                    
+                    <!-- Sub-tabs for deliberation -->
+                    <div class="tab-buttons">
+                        <button class="tab-btn active" data-tab="deliberate-tab" onclick="switchTab('deliberate-tab')">Deliberate</button>
+                        <button class="tab-btn" data-tab="stream-tab" onclick="switchTab('stream-tab')">Streaming</button>
                     </div>
-                </div>
-            </div>
 
-            <div class="section">
-                <h2>Bicameral Deliberation</h2>
-                
-                <!-- Tabs at TOP of section -->
-                <div class="tab-buttons">
-                    <button class="tab-btn active" data-tab="deliberate-tab" onclick="switchTab('deliberate-tab')">Deliberate</button>
-                    <button class="tab-btn" data-tab="stream-tab" onclick="switchTab('stream-tab')">Streaming</button>
-                    <button class="tab-btn" data-tab="history-tab" onclick="switchTab('history-tab')">History</button>
-                </div>
-
-                <!-- Regular Deliberation Tab -->
-                <div class="tab-panel active" id="deliberate-tab">
-                    <div class="deliberation-form" id="deliberation-form">
-                        <div class="form-group">
-                            <label>Context (JSON)</label>
-                            <textarea id="deliberation-context" placeholder='{"topic": "architecture decision", "constraints": ["performance", "maintainability"]}'>{"topic": "", "constraints": []}</textarea>
-                        </div>
-                        <div class="form-group">
-                            <label>Directions</label>
-                            <div class="direction-tags" id="direction-tags"></div>
-                            <input type="hidden" id="deliberation-directions" value="">
-                        </div>
-                        <div style="display: flex; gap: 0.5rem;">
-                            <button class="primary" onclick="runDeliberation()">Run Deliberation</button>
-                            <button onclick="hideDeliberationModal()">Cancel</button>
-                        </div>
-                    </div>
-                    <button id="show-deliberate-btn" onclick="showDeliberationModal()" style="display: none;">Open Deliberation Panel</button>
-                    <div id="deliberation-result" class="deliberation-result" style="display: none;"></div>
-                </div>
-
-                <!-- Streaming Deliberation Tab -->
-                <div class="tab-panel" id="stream-tab">
-                    <div class="streaming-panel" id="streaming-panel" style="display: none;">
-                        <div class="streaming-status">
-                            <div class="streaming-spinner" id="streaming-spinner"></div>
-                            <div>
-                                <div id="streaming-title" style="font-weight: 600;">Streaming Deliberation</div>
-                                <div id="streaming-subtitle" style="font-size: 0.75rem; color: #94a3b8;">Waiting for voices...</div>
+                    <!-- Regular Deliberation Tab -->
+                    <div class="tab-panel active" id="deliberate-tab">
+                        <div class="deliberation-form" id="deliberation-form">
+                            <div class="form-group">
+                                <label>Context (JSON)</label>
+                                <textarea id="deliberation-context" placeholder='{"topic": "architecture decision", "constraints": ["performance", "maintainability"]}'>{"topic": "", "constraints": []}</textarea>
+                            </div>
+                            <div class="form-group">
+                                <label>Directions</label>
+                                <div class="direction-tags" id="direction-tags"></div>
+                                <input type="hidden" id="deliberation-directions" value="">
+                            </div>
+                            <div style="display: flex; gap: 0.5rem;">
+                                <button class="primary" onclick="runDeliberation()">Run Deliberation</button>
+                                <button onclick="hideDeliberationModal()">Cancel</button>
                             </div>
                         </div>
-                        <div id="streaming-voices"></div>
-                        <div id="streaming-final" class="stream-final" style="display: none;"></div>
+                        <button id="show-deliberate-btn" onclick="showDeliberationModal()" style="display: none;">Open Deliberation Panel</button>
+                        <div id="deliberation-result" class="deliberation-result" style="display: none;"></div>
                     </div>
-                    <div class="deliberation-form" id="stream-form">
-                        <div class="form-group">
-                            <label>Context (JSON)</label>
-                            <textarea id="stream-context" placeholder='{"topic": "architecture decision", "constraints": ["performance", "maintainability"]}'>{"topic": "", "constraints": []}</textarea>
+
+                    <!-- Streaming Deliberation Tab -->
+                    <div class="tab-panel" id="stream-tab">
+                        <div class="streaming-panel" id="streaming-panel" style="display: none;">
+                            <div class="streaming-status">
+                                <div class="streaming-spinner" id="streaming-spinner"></div>
+                                <div>
+                                    <div id="streaming-title" style="font-weight: 600;">Streaming Deliberation</div>
+                                    <div id="streaming-subtitle" style="font-size: 0.75rem; color: #94a3b8;">Waiting for voices...</div>
+                                </div>
+                            </div>
+                            <div id="streaming-voices"></div>
+                            <div id="streaming-final" class="stream-final" style="display: none;"></div>
                         </div>
-                        <div class="form-group">
-                            <label>Directions</label>
-                            <div class="direction-tags" id="stream-direction-tags"></div>
-                            <input type="hidden" id="stream-directions" value="">
-                        </div>
-                        <div style="display: flex; gap: 0.5rem;">
-                            <button class="primary" onclick="runStreamingDeliberation()">Start Streaming Deliberation</button>
-                            <button class="secondary" onclick="stopStreamingDeliberation()" style="display: none;" id="stop-stream-btn">Stop</button>
+                        <div class="deliberation-form" id="stream-form">
+                            <div class="form-group">
+                                <label>Context (JSON)</label>
+                                <textarea id="stream-context" placeholder='{"topic": "architecture decision", "constraints": ["performance", "maintainability"]}'>{"topic": "", "constraints": []}</textarea>
+                            </div>
+                            <div class="form-group">
+                                <label>Directions</label>
+                                <div class="direction-tags" id="stream-direction-tags"></div>
+                                <input type="hidden" id="stream-directions" value="">
+                            </div>
+                            <div style="display: flex; gap: 0.5rem;">
+                                <button class="primary" onclick="runStreamingDeliberation()">Start Streaming Deliberation</button>
+                                <button class="secondary" onclick="stopStreamingDeliberation()" style="display: none;" id="stop-stream-btn">Stop</button>
+                            </div>
                         </div>
                     </div>
                 </div>
+            </div>
 
-                <!-- History Tab -->
-                <div class="tab-panel" id="history-tab">
+            <!-- History Tab -->
+            <div class="main-tab-panel" id="history-panel" role="tabpanel">
+                <div class="section">
+                    <h2>Deliberation History</h2>
                     <div class="history-panel">
                         <div class="history-header">
                             <h3 style="font-size: 0.875rem;">Deliberation History</h3>
@@ -334,6 +373,95 @@
                             <button class="secondary" onclick="loadHistoryPage(1)" id="history-next" disabled>Next</button>
                         </div>
                         <div id="history-detail" class="history-detail" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Processes Tab -->
+            <div class="main-tab-panel" id="processes-panel" role="tabpanel">
+                <div class="section" style="margin-top: 0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <h3 style="font-size: 0.875rem;">Current Processes & System State</h3>
+                        <div style="display: flex; gap: 0.5rem; align-items: center;">
+                            <span id="processes-auto-status" style="font-size: 0.6875rem; color: #94a3b8;">Auto-refresh: ON</span>
+                            <button class="secondary" onclick="toggleProcessesAutoRefresh()" id="processes-auto-btn" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">Pause</button>
+                            <button class="secondary" onclick="loadProcesses()" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">Refresh Now</button>
+                        </div>
+                    </div>
+                    
+                    <!-- Active Deliberation Status -->
+                    <div class="panel" id="active-deliberation-panel" style="display: none;">
+                        <h4 style="color: #22c55e; margin-bottom: 0.75rem; display: flex; align-items: center; gap: 0.5rem;">
+                            <span class="status-indicator" style="background: #22c55e; box-shadow: 0 0 8px #22c55e; animation: pulse 1.5s infinite;"></span>
+                            Active Deliberation
+                        </h4>
+                        <div class="metric"><span class="metric-label">Session ID</span><span class="metric-value" id="proc-delib-id">—</span></div>
+                        <div class="metric"><span class="metric-label">Topic</span><span class="metric-value" id="proc-delib-topic" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">—</span></div>
+                        <div class="metric"><span class="metric-label">Directions</span><span class="metric-value" id="proc-delib-dirs">—</span></div>
+                        <div class="metric"><span class="metric-label">Started</span><span class="metric-value" id="proc-delib-started">—</span></div>
+                        <div class="metric"><span class="metric-label">Progress</span><span class="metric-value" id="proc-delib-progress">—</span></div>
+                        <div id="proc-delib-voices" style="margin-top: 0.75rem; display: grid; gap: 0.5rem;"></div>
+                    </div>
+
+                    <!-- Voice States Grid -->
+                    <div class="panel">
+                        <h4 style="margin-bottom: 0.75rem;">Voice States</h4>
+                        <div class="voice-grid" id="processes-voice-grid">
+                            <div class="empty-state" style="padding: 1rem;"><p>Loading voice states...</p></div>
+                        </div>
+                    </div>
+
+                    <!-- Evolution Vector (detailed) -->
+                    <div class="panel">
+                        <h4 style="margin-bottom: 0.75rem;">Evolution Vector (Live)</h4>
+                        <div class="evolution-grid" id="processes-evolution-grid">
+                            <div class="empty-state" style="padding: 1rem;"><p>Loading...</p></div>
+                        </div>
+                    </div>
+
+                    <!-- Dream Cycle Status -->
+                    <div class="panel">
+                        <h4 style="margin-bottom: 0.75rem;">Dream Cycle</h4>
+                        <div class="metric"><span class="metric-label">Status</span><span class="metric-value" id="proc-dream-status">—</span></div>
+                        <div class="metric"><span class="metric-label">Last Run</span><span class="metric-value" id="proc-dream-last">—</span></div>
+                        <div class="metric"><span class="metric-label">Next Scheduled</span><span class="metric-value" id="proc-dream-next">—</span></div>
+                        <div class="metric"><span class="metric-label">Consolidation Window</span><span class="metric-value" id="proc-dream-window">—</span></div>
+                        <div class="metric"><span class="metric-label">Dream Hour</span><span class="metric-value" id="proc-dream-hour">—</span></div>
+                    </div>
+
+                    <!-- System Metrics -->
+                    <div class="panel">
+                        <h4 style="margin-bottom: 0.75rem;">System Metrics</h4>
+                        <div class="metric"><span class="metric-label">Uptime</span><span class="metric-value" id="proc-uptime">—</span></div>
+                        <div class="metric"><span class="metric-label">Memory</span><span class="metric-value" id="proc-memory">—</span></div>
+                        <div class="metric"><span class="metric-label">Active Connections</span><span class="metric-value" id="proc-connections">—</span></div>
+                        <div class="metric"><span class="metric-label">Total Deliberations</span><span class="metric-value" id="proc-total-delibs">—</span></div>
+                        <div class="metric"><span class="metric-label">Last Deliberation</span><span class="metric-value" id="proc-last-delib">—</span></div>
+                    </div>
+
+                    <!-- PRERS Dimensions -->
+                    <div class="panel">
+                        <h4 style="margin-bottom: 0.75rem;">PRERS Dimensions (Cross-Voice)</h4>
+                        <div class="evolution-grid" id="processes-prers-grid">
+                            <div class="empty-state" style="padding: 1rem;"><p>Loading PRERS data...</p></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SOUL Tab -->
+            <div class="main-tab-panel" id="soul-panel" role="tabpanel">
+                <div class="section" style="margin-top: 0;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                        <h3 style="font-size: 0.875rem;">SOUL.md</h3>
+                        <div style="display: flex; gap: 0.5rem; align-items: center;">
+                            <span id="soul-modified" style="font-size: 0.6875rem; color: #94a3b8;">Last modified: —</span>
+                            <button class="secondary" onclick="loadSOUL()" style="font-size: 0.75rem; padding: 0.25rem 0.5rem;">Refresh</button>
+                        </div>
+                    </div>
+                    
+                    <div class="panel">
+                        <pre id="soul-content" style="font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 70vh; overflow-y: auto;">Loading SOUL.md...</pre>
                     </div>
                 </div>
             </div>
@@ -380,6 +508,15 @@
         // History elements
         const historyListEl = document.getElementById('history-list');
         const historyDetailEl = document.getElementById('history-detail');
+
+        // Event delegation for copy button in history detail
+        historyDetailEl.addEventListener('click', (e) => {
+            const btn = e.target.closest('.history-detail-copy-btn');
+            if (btn && historyDetailEl.dataset.fullData) {
+                copyToClipboard(historyDetailEl.dataset.fullData);
+            }
+        });
+
         const historyPrevBtn = document.getElementById('history-prev');
         const historyNextBtn = document.getElementById('history-next');
         const historyPageInfoEl = document.getElementById('history-page-info');
@@ -587,7 +724,31 @@
             inputEl.value = JSON.stringify(Array.from(directionsSet));
         }
 
-        // Tab switching
+        // Main tab switching (top-level tabs)
+        function switchMainTab(mainTabId) {
+            document.querySelectorAll('.main-tab-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mainTab === mainTabId);
+                btn.setAttribute('aria-selected', btn.dataset.mainTab === mainTabId);
+            });
+            document.querySelectorAll('.main-tab-panel').forEach(panel => {
+                panel.classList.toggle('active', panel.id === mainTabId + '-panel');
+            });
+
+            // Load data when switching to specific tabs
+            if (mainTabId === 'history') {
+                loadHistory(0);
+            } else if (mainTabId === 'processes') {
+                loadProcesses();
+            } else if (mainTabId === 'voices') {
+                loadVoices();
+            } else if (mainTabId === 'overview') {
+                loadIdentity();
+            } else if (mainTabId === 'soul') {
+                loadSOUL();
+            }
+        }
+
+        // Sub-tab switching (within Deliberation)
         function switchTab(tabId) {
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.classList.toggle('active', btn.dataset.tab === tabId);
@@ -596,9 +757,6 @@
                 panel.classList.toggle('active', panel.id === tabId);
             });
             
-            if (tabId === 'history-tab' && historyTotal === 0) {
-                loadHistory(0);
-            }
             if (tabId === 'stream-tab') {
                 buildDirectionTags(streamDirectionTagsEl, streamSelectedDirections, streamDirectionsInput);
             }
@@ -941,6 +1099,135 @@
             return div.innerHTML;
         }
 
+        function formatJsonForModal(obj) {
+            return JSON.stringify(obj, null, 2);
+        }
+
+        function showModal(title, content, isError = false) {
+            // Remove existing modal if any
+            const existing = document.getElementById('custom-modal');
+            if (existing) existing.remove();
+
+            const modal = document.createElement('div');
+            modal.id = 'custom-modal';
+            modal.style.cssText = `
+                position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 10000;
+                background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center;
+                animation: fadeIn 0.15s ease;
+            `;
+
+            const box = document.createElement('div');
+            box.style.cssText = `
+                background: #16213e; border: 1px solid ${isError ? '#ef4444' : '#2563eb'};
+                border-radius: 8px; padding: 1.5rem; max-width: 600px; width: 90%; max-height: 80vh;
+                box-shadow: 0 8px 32px rgba(0,0,0,0.4); overflow: hidden;
+            `;
+
+            const header = document.createElement('div');
+            header.style.cssText = `
+                display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;
+                padding-bottom: 0.75rem; border-bottom: 1px solid #1e3a5f;
+            `;
+            header.innerHTML = `
+                <h3 style="margin: 0; color: ${isError ? '#ef4444' : '#2563eb'};">${escapeHtml(title)}</h3>
+                <button onclick="this.closest('#custom-modal').remove()" style="
+                    background: none; border: none; color: #94a3b8; font-size: 1.5rem; cursor: pointer; padding: 0; line-height: 1;
+                ">&times;</button>
+            `;
+
+            const contentEl = document.createElement('pre');
+            contentEl.style.cssText = `
+                margin: 0; font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem;
+                line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+                max-height: 50vh; overflow-y: auto; color: #eaeaea;
+            `;
+            contentEl.textContent = content;
+
+            const footer = document.createElement('div');
+            footer.style.cssText = `
+                display: flex; justify-content: flex-end; margin-top: 1rem; padding-top: 0.75rem;
+                border-top: 1px solid #1e3a5f;
+            `;
+            footer.innerHTML = `
+                <button onclick="this.closest('#custom-modal').remove()" class="secondary" style="font-size: 0.8125rem; padding: 0.5rem 1rem;">Close</button>
+            `;
+
+            box.appendChild(header);
+            box.appendChild(contentEl);
+            box.appendChild(footer);
+            modal.appendChild(box);
+            document.body.appendChild(modal);
+
+            // Close on backdrop click
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) modal.remove();
+            });
+
+            // Close on Escape
+            const escHandler = (e) => {
+                if (e.key === 'Escape') {
+                    modal.remove();
+                    document.removeEventListener('keydown', escHandler);
+                }
+            };
+            document.addEventListener('keydown', escHandler);
+        }
+
+        function copyToClipboard(text) {
+            // Check if Clipboard API is available (requires secure context: HTTPS or localhost)
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast('Copied to clipboard!');
+                }).catch(err => {
+                    console.error('Copy failed:', err);
+                    fallbackCopy(text);
+                });
+            } else {
+                // Fallback for non-secure contexts (HTTP, non-localhost)
+                fallbackCopy(text);
+            }
+        }
+
+        function fallbackCopy(text) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                ta.style.left = '-9999px';
+                document.body.appendChild(ta);
+                ta.select();
+                ta.setSelectionRange(0, ta.value.length); // For mobile
+                const successful = document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (successful) {
+                    showToast('Copied to clipboard!');
+                } else {
+                    showToast('Copy failed', true);
+                }
+            } catch (err) {
+                console.error('Fallback copy failed:', err);
+                showToast('Copy failed', true);
+            }
+        }
+
+        function showToast(message, isError = false) {
+            const toast = document.createElement('div');
+            toast.textContent = message;
+            toast.style.cssText = `
+                position: fixed; bottom: 20px; right: 20px; z-index: 10000;
+                background: ${isError ? '#ef4444' : '#22c55e'}; color: #1a1a2e; padding: 0.75rem 1rem;
+                border-radius: 6px; font-size: 0.8125rem; font-weight: 600;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+                animation: slideIn 0.2s ease;
+            `;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.animation = 'slideOut 0.2s ease forwards';
+                setTimeout(() => toast.remove(), 200);
+            }, 2000);
+        }
+
         // History Panel
         async function loadHistory(offset = 0, force = false) {
             if (!force && historyListEl.dataset.loaded === 'true' && offset === historyPage * HISTORY_PAGE_SIZE) {
@@ -982,8 +1269,13 @@
                 item.className = 'history-item';
                 item.onclick = () => showHistoryDetail(entry);
                 
+                // Determine deliberation type and icon
+                const isDreamCycle = entry.context?.dream_cycle === true;
+                const typeIcon = isDreamCycle ? '🌙' : '💬';
+                const typeLabel = isDreamCycle ? 'Dream' : 'Deliberation';
+                
                 const directionsHtml = (entry.directions || []).map(d => 
-                    `<span class="history-direction-tag">${d}</span>`
+                    `<span class="history-direction-tag">${getDirectionIcon(d)} ${d}</span>`
                 ).join('');
                 
                 const consensus = entry.result?.consensus || 'No consensus';
@@ -991,6 +1283,7 @@
                 
                 item.innerHTML = `
                     <div class="history-item-header">
+                        <span class="history-item-type" title="${typeLabel}">${typeIcon}</span>
                         <span class="history-item-id">${entry.id}</span>
                         <span class="history-item-time">${formatTime(entry.timestamp)}</span>
                     </div>
@@ -1003,57 +1296,93 @@
             }
         }
 
-        function showHistoryDetail(entry) {
-            historyDetailEl.style.display = 'block';
-            const result = entry.result || {};
-            
-            let html = `<div style="margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #1e3a5f;">`;
-            html += `<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">`;
-            html += `<span class="history-item-id">${entry.id}</span>`;
-            html += `<span class="history-item-time">${formatTime(entry.timestamp)}</span>`;
-            html += `</div>`;
-            html += `<div class="history-item-directions">${(entry.directions || []).map(d => `<span class="history-direction-tag">${d}</span>`).join('')}</div>`;
-            html += `</div>`;
-            
-            html += `<div class="stream-section"><div class="stream-section-title">Consensus</div><div>${escapeHtml(result.consensus || '—')}</div></div>`;
-            
-            if (result.evolution_updates && Object.keys(result.evolution_updates).length > 0) {
-                html += `<div class="stream-section"><div class="stream-section-title">Evolution Updates</div><pre class="stream-evolution">${JSON.stringify(result.evolution_updates, null, 2)}</pre></div>`;
-            }
-            
-            if (result.conflicts_resolved?.length > 0) {
-                html += `<div class="stream-section"><div class="stream-section-title">Conflicts Resolved (${result.conflicts_resolved.length})</div>`;
-                for (const conflict of result.conflicts_resolved) {
-                    html += `<div class="conflict">${escapeHtml(conflict.resolution)}</div>`;
-                }
-                html += `</div>`;
-            }
-            
-            if (result.voice_contributions) {
-                html += `<div class="stream-section"><div class="stream-section-title">Voice Contributions</div>`;
-                for (const [vid, contrib] of Object.entries(result.voice_contributions)) {
-                    const config = VOICE_CONFIG[vid] || { name: vid, color: '#64748b' };
-                    const confClass = contrib.confidence >= 0.7 ? 'high' : contrib.confidence >= 0.4 ? 'medium' : 'low';
-                    html += `<div class="voice-contribution">`;
-                    html += `<div class="voice-contribution-header">`;
-                    html += `<span class="voice-confidence ${confClass}">${config.emoji} ${config.name} (${contrib.confidence.toFixed(2)})</span>`;
-                    html += `</div>`;
-                    html += `<div class="stream-section"><div class="stream-section-title">Perspective</div><div>${escapeHtml(contrib.perspective)}</div></div>`;
-                    html += `<div class="stream-section"><div class="stream-section-title">Recommendations</div><ul class="stream-recommendations">${contrib.recommendations.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
-                    if (Object.keys(contrib.evolution_updates || {}).length > 0) {
-                        html += `<div class="stream-section"><div class="stream-section-title">Evolution</div><div class="stream-evolution">${JSON.stringify(contrib.evolution_updates)}</div></div>`;
-                    }
-                    html += `</div>`;
-                }
-                html += `</div>`;
-            }
-            
-            if (entry.context) {
-                html += `<div class="stream-section"><div class="stream-section-title">Context</div><pre class="stream-evolution">${JSON.stringify(entry.context, null, 2)}</pre></div>`;
-            }
-            
-            historyDetailEl.innerHTML = html;
+        function getDirectionIcon(direction) {
+            const icons = {
+                'structure': '🏗️',
+                'ethics': '⚖️',
+                'tactical': '⚔️',
+                'pattern': '🔮',
+                'exploration': '🔍',
+                'coherence': '🔗',
+                'risk': '⚠️',
+                'protection': '🛡️',
+                'innovation': '💡',
+                'stability': '⚓',
+                'growth': '📈',
+                'integration': '🔄',
+            };
+            return icons[direction] || '📌';
         }
+
+        function showHistoryDetail(entry) {
+                    historyDetailEl.style.display = 'block';
+                    const result = entry.result || {};
+
+                    // Store full data in element's dataset for copy button
+                    const fullData = JSON.stringify({
+                        id: entry.id,
+                        timestamp: entry.timestamp,
+                        timestamp_iso: new Date(entry.timestamp * 1000).toISOString(),
+                        directions: entry.directions || [],
+                        context: entry.context || {},
+                        result: {
+                            consensus: result.consensus || '—',
+                            evolution_updates: result.evolution_updates || {},
+                            conflicts_resolved: result.conflicts_resolved || [],
+                            voice_contributions: result.voice_contributions || {}
+                        }
+                    }, null, 2);
+
+                    historyDetailEl.dataset.fullData = fullData;
+
+                    let html = `<div class="history-detail-header">`;
+                    html += `<div>`;
+                    html += `<span class="history-item-id">${entry.id}</span>`;
+                    html += `<span class="history-item-time">${formatTime(entry.timestamp)}</span>`;
+                    html += `</div>`;
+                    html += `<button class="secondary history-detail-copy-btn" title="Copy full deliberation JSON">Copy JSON</button>`;
+                    html += `</div>`;
+                    html += `<div class="history-item-directions">${(entry.directions || []).map(d => `<span class="history-direction-tag">${d}</span>`).join('')}</div>`;
+
+                    html += `<div class="stream-section"><div class="stream-section-title">Consensus</div><div>${escapeHtml(result.consensus || '—')}</div></div>`;
+
+                    if (result.evolution_updates && Object.keys(result.evolution_updates).length > 0) {
+                        html += `<div class="stream-section"><div class="stream-section-title">Evolution Updates</div><pre class="stream-evolution">${JSON.stringify(result.evolution_updates, null, 2)}</pre></div>`;
+                    }
+
+                    if (result.conflicts_resolved?.length > 0) {
+                        html += `<div class="stream-section"><div class="stream-section-title">Conflicts Resolved (${result.conflicts_resolved.length})</div>`;
+                        for (const conflict of result.conflicts_resolved) {
+                            html += `<div class="conflict">${escapeHtml(conflict.resolution)}</div>`;
+                        }
+                        html += `</div>`;
+                    }
+
+                    if (result.voice_contributions) {
+                        html += `<div class="stream-section"><div class="stream-section-title">Voice Contributions</div>`;
+                        for (const [vid, contrib] of Object.entries(result.voice_contributions)) {
+                            const config = VOICE_CONFIG[vid] || { name: vid, color: '#64748b' };
+                            const confClass = contrib.confidence >= 0.7 ? 'high' : contrib.confidence >= 0.4 ? 'medium' : 'low';
+                            html += `<div class="voice-contribution">`;
+                            html += `<div class="voice-contribution-header">`;
+                            html += `<span class="voice-confidence ${confClass}">${config.emoji} ${config.name} (${contrib.confidence.toFixed(2)})</span>`;
+                            html += `</div>`;
+                            html += `<div class="stream-section"><div class="stream-section-title">Perspective</div><div>${escapeHtml(contrib.perspective)}</div></div>`;
+                            html += `<div class="stream-section"><div class="stream-section-title">Recommendations</div><ul class="stream-recommendations">${contrib.recommendations.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
+                            if (Object.keys(contrib.evolution_updates || {}).length > 0) {
+                                html += `<div class="stream-section"><div class="stream-section-title">Evolution</div><div class="stream-evolution">${JSON.stringify(contrib.evolution_updates)}</div></div>`;
+                            }
+                            html += `</div>`;
+                        }
+                        html += `</div>`;
+                    }
+
+                    if (entry.context) {
+                        html += `<div class="stream-section"><div class="stream-section-title">Context</div><pre class="stream-evolution">${JSON.stringify(entry.context, null, 2)}</pre></div>`;
+                    }
+
+                    historyDetailEl.innerHTML = html;
+                }
 
         function updateHistoryPagination() {
             const totalPages = Math.ceil(historyTotal / HISTORY_PAGE_SIZE);
@@ -1079,13 +1408,275 @@
             try {
                 const resp = await fetch(`${API_BASE}/api/dream/run`, { method: 'POST' });
                 const data = await resp.json();
-                alert('Dream cycle completed:\n' + JSON.stringify(data, null, 2));
+                showModal('Dream Cycle Completed', formatJsonForModal(data));
                 await loadIdentity(); // Refresh evolution
             } catch (e) {
-                alert('Dream cycle failed: ' + e.message);
+                showModal('Dream Cycle Failed', e.message, true);
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Run Dream Cycle';
+            }
+        }
+
+        // ===== PROCESSES TAB =====
+        let processesAutoRefresh = true;
+        let processesRefreshInterval = null;
+
+        async function loadProcesses() {
+            try {
+                // Use the new consolidated /api/processes endpoint
+                const resp = await fetch(`${API_BASE}/api/processes`);
+                const data = await resp.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                renderProcesses(data);
+            } catch (e) {
+                console.error('Failed to load processes:', e);
+                document.getElementById('processes-voice-grid').innerHTML = '<div class="empty-state"><p>Failed to load processes</p></div>';
+            }
+        }
+
+        function renderProcesses(data) {
+            // Evolution Vector
+            renderEvolutionGrid(data.evolution_vector || {}, 'processes-evolution-grid');
+
+            // Voice States with detailed info
+            renderProcessVoiceGrid(data.voices || {});
+
+            // Dream Cycle - use next_scheduled_iso for better formatting
+            const dream = data.dream || {};
+            document.getElementById('proc-dream-status').textContent = dream.status || 'Unknown';
+            document.getElementById('proc-dream-last').textContent = dream.last_run ? formatTime(dream.last_run) : 'Never';
+            
+            // Format next scheduled - use ISO string if available, otherwise timestamp
+            if (dream.next_scheduled_iso) {
+                document.getElementById('proc-dream-next').textContent = formatTime(new Date(dream.next_scheduled_iso).getTime() / 1000);
+            } else if (dream.next_scheduled) {
+                document.getElementById('proc-dream-next').textContent = formatTime(dream.next_scheduled);
+            } else {
+                document.getElementById('proc-dream-next').textContent = '—';
+            }
+            
+            document.getElementById('proc-dream-window').textContent = dream.consolidation_window_days ? `${dream.consolidation_window_days} days` : '—';
+            document.getElementById('proc-dream-hour').textContent = dream.dream_hour ? `${dream.dream_hour}:00` : '—';
+
+            // System Metrics
+            const sys = data.system || {};
+            document.getElementById('proc-uptime').textContent = sys.uptime_seconds ? formatUptime(sys.uptime_seconds) : '—';
+            document.getElementById('proc-memory').textContent = sys.memory_mb ? `${sys.memory_mb} MB` : (sys.memory_percent ? `${sys.memory_percent}%` : '—');
+            document.getElementById('proc-connections').textContent = sys.connections || '—';
+            
+            // Deliberations
+            const delibs = data.deliberations || {};
+            document.getElementById('proc-total-delibs').textContent = delibs.total || 0;
+            const lastDelib = delibs.last;
+            document.getElementById('proc-last-delib').textContent = lastDelib ? formatTime(lastDelib.timestamp) : 'Never';
+
+            // PRERS Dimensions - aggregate from voices
+            renderPRERSGrid(data.voices || {});
+
+            // Active Deliberation check (if streaming is active)
+            checkActiveDeliberation();
+        }
+
+        async function loadSOUL() {
+            try {
+                const resp = await fetch(`${API_BASE}/api/soul`);
+                const data = await resp.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                document.getElementById('soul-content').textContent = data.content || '';
+                document.getElementById('soul-modified').textContent = data.modified 
+                    ? `Last modified: ${new Date(data.modified * 1000).toLocaleString()}` 
+                    : 'Last modified: —';
+            } catch (e) {
+                console.error('Failed to load SOUL.md:', e);
+                document.getElementById('soul-content').textContent = 'Failed to load SOUL.md: ' + e.message;
+                document.getElementById('soul-modified').textContent = 'Last modified: —';
+            }
+        }
+
+        function formatUptime(seconds) {
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor((seconds % 86400) / 3600);
+            const mins = Math.floor((seconds % 3600) / 60);
+            const secs = Math.floor(seconds % 60);
+            if (days > 0) return `${days}d ${hours}h ${mins}m`;
+            if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+            if (mins > 0) return `${mins}m ${secs}s`;
+            return `${secs}s`;
+        }
+
+        function renderEvolutionGrid(evolution, containerId) {
+            const container = document.getElementById(containerId);
+            if (Object.keys(evolution).length === 0) {
+                container.innerHTML = '<div class="empty-state" style="padding: 1rem;"><p>No evolution data</p></div>';
+                return;
+            }
+            container.innerHTML = '';
+            for (const [key, value] of Object.entries(evolution)) {
+                const formatted = formatEvolutionValue(key, value);
+                const div = document.createElement('div');
+                div.className = 'evolution-item';
+                div.innerHTML = `
+                    <div class="evolution-key">${key}</div>
+                    <div class="evolution-value ${formatted.class}">${formatted.text}</div>
+                `;
+                container.appendChild(div);
+            }
+        }
+
+        function renderProcessVoiceGrid(voices) {
+            const container = document.getElementById('processes-voice-grid');
+            if (Object.keys(voices).length === 0) {
+                container.innerHTML = '<div class="empty-state" style="padding: 1rem;"><p>No voices loaded</p></div>';
+                return;
+            }
+            container.innerHTML = '';
+            for (const [vid, info] of Object.entries(voices)) {
+                const config = VOICE_CONFIG[vid] || { emoji: '🎭', color: '#64748b', name: vid, type: info.type };
+                const drift = info.drift !== undefined ? info.drift : 0;
+                const driftClass = drift > 0.5 ? 'negative' : drift > 0.1 ? 'neutral' : 'positive';
+                
+                const div = document.createElement('div');
+                div.className = 'voice-card';
+                div.style.borderLeft = `4px solid ${config.color}`;
+                
+                // PRERS adjustments display
+                let prersHtml = '';
+                if (info.prers_adjustments && Object.keys(info.prers_adjustments).length > 0) {
+                    prersHtml = '<div class="voice-meta" style="margin-top: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));">';
+                    for (const [prer, val] of Object.entries(info.prers_adjustments)) {
+                        const num = parseFloat(val);
+                        const cls = num > 0.05 ? 'positive' : num < -0.05 ? 'negative' : 'neutral';
+                        const sign = num > 0 ? '+' : '';
+                        prersHtml += `
+                            <div class="voice-meta-item">
+                                <div class="voice-meta-label">PRER-${prer}</div>
+                                <div class="voice-meta-value ${cls}" style="font-size: 0.75rem;">${sign}${num.toFixed(3)}</div>
+                            </div>
+                        `;
+                    }
+                    prersHtml += '</div>';
+                }
+
+                div.innerHTML = `
+                    <div class="voice-header">
+                        <div class="voice-avatar" style="background: ${config.color}20; color: ${config.color};">${config.emoji}</div>
+                        <div>
+                            <div class="voice-name">${config.name}</div>
+                            <div class="voice-type">${info.type || config.type}</div>
+                        </div>
+                    </div>
+                    <div class="voice-meta">
+                        <div class="voice-meta-item">
+                            <div class="voice-meta-label">Weight</div>
+                            <div class="voice-meta-value">${info.weight?.toFixed(2) || '1.00'}</div>
+                        </div>
+                        <div class="voice-meta-item">
+                            <div class="voice-meta-label">Drift</div>
+                            <div class="voice-meta-value ${driftClass}">${drift.toFixed(4)}</div>
+                        </div>
+                        <div class="voice-meta-item">
+                            <div class="voice-meta-label">Strengthened</div>
+                            <div class="voice-meta-value">${info.strengthened_dimension || '—'}</div>
+                        </div>
+                        <div class="voice-meta-item">
+                            <div class="voice-meta-label">Weakened</div>
+                            <div class="voice-meta-value">${info.weakened_dimension || '—'}</div>
+                        </div>
+                    </div>
+                    ${prersHtml}
+                `;
+                container.appendChild(div);
+            }
+        }
+
+        function renderPRERSGrid(voices) {
+            const container = document.getElementById('processes-prers-grid');
+            // Aggregate PRERS across all voices
+            const prersSum = {};
+            const prersCount = {};
+            
+            for (const [vid, info] of Object.entries(voices)) {
+                // First priority: persistent PRERS adjustments from voice signature
+                let source = info.prers_adjustments;
+                // Fallback: last deliberation's evolution updates (not true PRERS but useful proxy)
+                if ((!source || Object.keys(source).length === 0) && info.last_deliberation_evolution) {
+                    source = info.last_deliberation_evolution;
+                }
+                
+                if (source) {
+                    for (const [prer, val] of Object.entries(source)) {
+                        const num = parseFloat(val);
+                        if (!isNaN(num)) {
+                            prersSum[prer] = (prersSum[prer] || 0) + num;
+                            prersCount[prer] = (prersCount[prer] || 0) + 1;
+                        }
+                    }
+                }
+            }
+
+            if (Object.keys(prersSum).length === 0) {
+                container.innerHTML = '<div class="empty-state" style="padding: 1rem;"><p>No PRERS data</p></div>';
+                return;
+            }
+
+            container.innerHTML = '';
+            for (const [prer, sum] of Object.entries(prersSum)) {
+                const avg = sum / prersCount[prer];
+                const formatted = formatEvolutionValue(prer, avg);
+                const div = document.createElement('div');
+                div.className = 'evolution-item';
+                div.innerHTML = `
+                    <div class="evolution-key">${prer} (avg)</div>
+                    <div class="evolution-value ${formatted.class}">${formatted.text}</div>
+                `;
+                container.appendChild(div);
+            }
+        }
+
+        function checkActiveDeliberation() {
+            // Check if there's an active streaming deliberation
+            // This is a placeholder - in reality, the backend would need to expose active deliberation state
+            const panel = document.getElementById('active-deliberation-panel');
+            // For now, hide it unless we have a way to detect active deliberation
+            panel.style.display = 'none';
+        }
+
+        function toggleProcessesAutoRefresh() {
+            processesAutoRefresh = !processesAutoRefresh;
+            const btn = document.getElementById('processes-auto-btn');
+            const status = document.getElementById('processes-auto-status');
+            
+            if (processesAutoRefresh) {
+                btn.textContent = 'Pause';
+                status.textContent = 'Auto-refresh: ON';
+                status.style.color = '#22c55e';
+                startProcessesAutoRefresh();
+            } else {
+                btn.textContent = 'Resume';
+                status.textContent = 'Auto-refresh: OFF';
+                status.style.color = '#ef4444';
+                stopProcessesAutoRefresh();
+            }
+        }
+
+        function startProcessesAutoRefresh() {
+            stopProcessesAutoRefresh();
+            processesRefreshInterval = setInterval(loadProcesses, 10000); // Every 10 seconds
+        }
+
+        function stopProcessesAutoRefresh() {
+            if (processesRefreshInterval) {
+                clearInterval(processesRefreshInterval);
+                processesRefreshInterval = null;
             }
         }
 
@@ -1096,6 +1687,9 @@
         // Auto-refresh every 30 seconds
         setInterval(loadHealth, 30000);
         setInterval(loadIdentity, 60000);
+
+        // Processes tab auto-refresh (10 seconds)
+        startProcessesAutoRefresh();
     </script>
 </body>
 </html>

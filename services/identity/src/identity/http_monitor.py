@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import os
 import time
@@ -14,6 +15,13 @@ from typing import Any
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
 
+try:
+    import psutil
+    HAS_PSUTIL = True
+except ImportError:
+    psutil = None
+    HAS_PSUTIL = False
+
 from identity.config import IdentityConfig
 from identity.soul import SoulManager
 from identity.mcp_server import create_mcp_server
@@ -21,6 +29,100 @@ from identity.mcp_server import create_mcp_server
 
 # History storage (in-memory, max 100 entries)
 DELIBERATION_HISTORY: deque = deque(maxlen=100)
+
+# History file path
+HISTORY_FILE = Path.home() / ".config" / "eidos" / "identity" / "deliberation_history.jsonl"
+MAX_HISTORY_ENTRIES = 100
+
+# Dream cycle history
+DREAM_HISTORY_FILE = Path.home() / ".config" / "eidos" / "identity" / "dream_cycle_history.jsonl"
+MAX_DREAM_ENTRIES = 50
+
+
+def _load_history() -> None:
+    """Load history from JSONL file into memory deque."""
+    if not HISTORY_FILE.exists():
+        return
+    try:
+        entries = []
+        with HISTORY_FILE.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    entries.append(entry)
+                except json.JSONDecodeError:
+                    continue
+        # Keep only last MAX_HISTORY_ENTRIES
+        entries = entries[-MAX_HISTORY_ENTRIES:]
+        DELIBERATION_HISTORY.clear()
+        DELIBERATION_HISTORY.extend(entries)
+    except Exception:
+        pass  # Silently fail, start with empty history
+
+
+def _save_history() -> None:
+    """Save current history deque to JSONL file (atomic write)."""
+    try:
+        HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # Write to temp file then atomic replace
+        tmp_path = HISTORY_FILE.with_suffix(".tmp")
+        with tmp_path.open("w", encoding="utf-8") as f:
+            for entry in DELIBERATION_HISTORY:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        tmp_path.replace(HISTORY_FILE)
+    except Exception:
+        pass  # Silently fail
+
+
+# Load history at module import
+_load_history()
+
+
+def _load_dream_history() -> list:
+    """Load dream cycle history from JSONL file."""
+    if not DREAM_HISTORY_FILE.exists():
+        return []
+    try:
+        entries = []
+        with DREAM_HISTORY_FILE.open("r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    entries.append(entry)
+                except json.JSONDecodeError:
+                    continue
+        # Keep only last MAX_DREAM_ENTRIES
+        return entries[-MAX_DREAM_ENTRIES:]
+    except Exception:
+        return []
+
+
+def _save_dream_history(entry: dict) -> None:
+    """Append dream cycle entry to JSONL file (atomic write)."""
+    try:
+        DREAM_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # Read existing, append new, keep last MAX_DREAM_ENTRIES
+        entries = _load_dream_history()
+        entries.append(entry)
+        entries = entries[-MAX_DREAM_ENTRIES:]
+        
+        tmp_path = DREAM_HISTORY_FILE.with_suffix(".tmp")
+        with tmp_path.open("w", encoding="utf-8") as f:
+            for e in entries:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        tmp_path.replace(DREAM_HISTORY_FILE)
+    except Exception:
+        pass  # Silently fail
+
+
+# Load history at module import
+_load_history()
 
 
 class IdentityMonitorServer:
@@ -32,6 +134,7 @@ class IdentityMonitorServer:
         self.app = web.Application()
         self.soul_manager = SoulManager(self.config)
         self.mcp = create_mcp_server()
+        self._start_time = time.time()
         self._setup_routes()
 
     def _setup_routes(self) -> None:
@@ -39,6 +142,8 @@ class IdentityMonitorServer:
         self.app.router.add_get("/health", self.handle_health)
         self.app.router.add_get("/api/identity", self.handle_get_identity)
         self.app.router.add_get("/api/voices", self.handle_get_voices)
+        self.app.router.add_get("/api/processes", self.handle_get_processes)
+        self.app.router.add_get("/api/soul", self.handle_get_soul)
         self.app.router.add_post("/api/deliberate", self.handle_deliberate)
         self.app.router.add_post("/api/deliberate/stream", self.handle_deliberate_stream)
         self.app.router.add_get("/api/deliberate/history", self.handle_deliberate_history)
@@ -107,37 +212,188 @@ class IdentityMonitorServer:
         except Exception as e:
             return web.json_response({"error": str(e)}, status=500)
 
-    async def handle_deliberate(self, request: web.Request) -> web.Response:
+    async def handle_get_processes(self, request: web.Request) -> web.Response:
+        """Get current system processes and state information."""
         try:
-            data = await request.json()
-            directions = data.get("directions", [])
-            context = data.get("context", {})
+            # Load soul data for evolution vector and voices
+            self.soul_manager.load()
+            evolution_vector = self.soul_manager.get_evolution_vector()
             
-            from identity.bicameral import BicameralOrchestrator
-            bicameral = BicameralOrchestrator(self.config)
-            synthesis = await bicameral.run_deliberation(context, directions)
+            # Get voice details with PRERS adjustments and drift
+            from identity.voices import (
+                TatsuyaVoice, MiyukiVoice, ErikaVoice, MikihikoVoice, PixieVoice
+            )
+            from identity.config import IdentityConfig
+            config = IdentityConfig()
+            voice_configs = config.voice_configs
+            llm_url = self.config.llm_gateway_url
             
-            result = {
-                "consensus": synthesis.consensus,
-                "evolution_updates": synthesis.evolution_updates,
-                "conflicts_resolved": synthesis.conflicts_resolved,
-                "voice_contributions": {
-                    vid: {
-                        "perspective": d.perspective,
-                        "recommendations": d.recommendations,
-                        "confidence": d.confidence,
-                        "evolution_updates": d.evolution_updates,
-                    }
-                    for vid, d in synthesis.voice_contributions.items()
-                },
-            }
+            voices_info = {}
+            for vid, cls in [
+                ("tatsuya", TatsuyaVoice), ("miyuki", MiyukiVoice),
+                ("erika", ErikaVoice), ("mikihiko", MikihikoVoice), ("pixie", PixieVoice)
+            ]:
+                voice = cls(llm_url)
+                vc = voice_configs.get(vid, {})
+                # Get signature data including PRERS adjustments
+                signature = voice.signature if hasattr(voice, 'signature') else {}
+                prers_adjustments = signature.get('prers_adjustments', {})
+                drift = signature.get('drift', 0.0)
+                strengthened = signature.get('strengthened_dimension')
+                weakened = signature.get('weakened_dimension')
+                
+                voices_info[vid] = {
+                    "type": voice.role.value if hasattr(voice.role, 'value') else str(voice.role),
+                    "style": voice.style,
+                    "model_type": voice.model_type,
+                    "weight": vc.get("weight", 1.0),
+                    "perspective": vc.get("style", voice.style),
+                    "prers_adjustments": prers_adjustments,
+                    "drift": drift,
+                    "strengthened_dimension": strengthened,
+                    "weakened_dimension": weakened,
+                }
             
-            # Store in history
-            self._store_deliberation_history(directions, context, result)
+            # Dream cycle status with next scheduled calculation
+            dream_status = self._get_dream_status()
             
-            return web.json_response(result)
+            # System metrics
+            system_metrics = self._get_system_metrics()
+            
+            # Deliberation history stats
+            history = list(DELIBERATION_HISTORY)
+            history.reverse()
+            total_deliberations = len(history)
+            last_deliberation = history[0] if history else None
+
+            # Add latest deliberation's per-voice evolution_updates for PRERS display
+            if last_deliberation and 'voice_contributions' in last_deliberation.get('result', {}):
+                for vid2, contrib in last_deliberation['result']['voice_contributions'].items():
+                    if vid2 in voices_info and 'evolution_updates' in contrib:
+                        voices_info[vid2]['last_deliberation_evolution'] = contrib['evolution_updates']
+            
+            return web.json_response({
+                "evolution_vector": evolution_vector,
+                "voices": voices_info,
+                "dream": dream_status,
+                "system": system_metrics,
+                "deliberations": {
+                    "total": total_deliberations,
+                    "last": last_deliberation
+                }
+            })
         except Exception as e:
             return web.json_response({"error": str(e)}, status=500)
+
+    def _get_dream_status(self) -> dict:
+        """Get dream cycle status with next scheduled calculation."""
+        import datetime
+        dream_hour = self.config.dream_hour
+        now = datetime.datetime.now()
+        
+        # Calculate next scheduled dream cycle
+        # Dream runs at dream_hour:00 daily
+        next_run = now.replace(hour=dream_hour, minute=0, second=0, microsecond=0)
+        if next_run <= now:
+            next_run += datetime.timedelta(days=1)
+        
+        # Load last dream cycle from history
+        dream_history = _load_dream_history()
+        last_run = dream_history[-1] if dream_history else None
+        
+        return {
+            "status": "scheduled",
+            "dream_hour": dream_hour,
+            "consolidation_window_days": self.config.consolidation_window_days,
+            "soul_path": str(self.config.soul_path),
+            "next_scheduled": next_run.timestamp(),
+            "next_scheduled_iso": next_run.isoformat(),
+            "last_run": last_run.get("timestamp") if last_run else None,
+            "last_run_iso": last_run.get("timestamp_iso") if last_run else None,
+            "last_run_summary": {
+                "logs_processed": last_run.get("logs_processed"),
+                "patterns_found": last_run.get("patterns_found"),
+                "hypotheses_generated": last_run.get("hypotheses_generated"),
+                "soul_patches": last_run.get("soul_patches"),
+            } if last_run else None,
+        }
+
+    def _get_system_metrics(self) -> dict:
+        """Get system metrics (uptime, memory, etc.)."""
+        import os
+        metrics = {
+            "pid": os.getpid(),
+            "uptime_seconds": time.time() - self._start_time if hasattr(self, '_start_time') else 0,
+        }
+        
+        if HAS_PSUTIL:
+            try:
+                process = psutil.Process(os.getpid())
+                mem = process.memory_info()
+                metrics["memory_mb"] = round(mem.rss / 1024 / 1024, 1)
+                metrics["memory_percent"] = round(process.memory_percent(), 1)
+                metrics["cpu_percent"] = round(process.cpu_percent(interval=0.1), 1)
+                metrics["num_threads"] = process.num_threads()
+                metrics["connections"] = len(process.connections())
+            except Exception:
+                pass
+        else:
+            # Fallback without psutil
+            try:
+                with open(f"/proc/{os.getpid()}/stat", "r") as f:
+                    stats = f.read().split()
+                # stats[13] = utime, stats[14] = stime (in clock ticks)
+                # uptime from /proc/uptime
+                with open("/proc/uptime", "r") as f:
+                    uptime_total = float(f.read().split()[0])
+                # Not precise but gives rough idea
+                metrics["uptime_seconds"] = uptime_total
+            except Exception:
+                pass
+        
+        return metrics
+
+    async def handle_deliberate(self, request: web.Request) -> web.Response:
+            try:
+                data = await request.json()
+                directions = data.get("directions", [])
+                context = data.get("context", {})
+
+                from identity.bicameral import BicameralOrchestrator
+                bicameral = BicameralOrchestrator(self.config)
+                synthesis = await bicameral.run_deliberation(context, directions)
+
+                # Compute deltas from current evolution vector (voices return absolute targets)
+                current_evolution = self.soul_manager.get_evolution_vector()
+                evolution_deltas = {}
+                for key, target_value in synthesis.evolution_updates.items():
+                    current = current_evolution.get(key, 0.0)
+                    evolution_deltas[key] = target_value - current
+
+                result = {
+                    "consensus": synthesis.consensus,
+                    "evolution_updates": evolution_deltas,  # Return deltas to client
+                    "conflicts_resolved": synthesis.conflicts_resolved,
+                    "voice_contributions": {
+                        vid: {
+                            "perspective": d.perspective,
+                            "recommendations": d.recommendations,
+                            "confidence": d.confidence,
+                            "evolution_updates": d.evolution_updates,
+                        }
+                        for vid, d in synthesis.voice_contributions.items()
+                    },
+                }
+
+                # Apply evolution deltas to SOUL.md
+                self.soul_manager.save(evolution_deltas)
+
+                # Store in history
+                self._store_deliberation_history(directions, context, result)
+
+                return web.json_response(result)
+            except Exception as e:
+                return web.json_response({"error": str(e)}, status=500)
 
     async def handle_deliberate_stream(self, request: web.Request) -> StreamResponse:
         """Streaming deliberation - yields voice results as they complete."""
@@ -215,10 +471,17 @@ class IdentityMonitorServer:
                 from identity.bicameral import DeliberationResult
                 valid_deliberations = list(completed.values())
                 synthesis = bicameral.synthesize(valid_deliberations)
-                
+
+                # Compute deltas from current evolution vector (voices return absolute targets)
+                current_evolution = self.soul_manager.get_evolution_vector()
+                evolution_deltas = {}
+                for key, target_value in synthesis.evolution_updates.items():
+                    current = current_evolution.get(key, 0.0)
+                    evolution_deltas[key] = target_value - current
+
                 final_result = {
                     "consensus": synthesis.consensus,
-                    "evolution_updates": synthesis.evolution_updates,
+                    "evolution_updates": evolution_deltas,  # Return deltas to client
                     "conflicts_resolved": synthesis.conflicts_resolved,
                     "voice_contributions": {
                         vid: {
@@ -230,10 +493,13 @@ class IdentityMonitorServer:
                         for vid, d in synthesis.voice_contributions.items()
                     },
                 }
-                
+
+                # Apply evolution deltas to SOUL.md
+                self.soul_manager.save(evolution_deltas)
+
                 # Store in history
                 self._store_deliberation_history(directions, context, final_result)
-                
+
                 await send_event("complete", {
                     **final_result,
                     "timestamp": time.time()
@@ -275,7 +541,7 @@ class IdentityMonitorServer:
             return web.json_response({"error": str(e)}, status=500)
 
     def _store_deliberation_history(self, directions: list, context: dict, result: dict) -> None:
-        """Store deliberation in history."""
+        """Store deliberation in history and persist to JSONL."""
         entry = {
             "id": str(uuid.uuid4())[:8],
             "timestamp": time.time(),
@@ -284,36 +550,88 @@ class IdentityMonitorServer:
             "result": result
         }
         DELIBERATION_HISTORY.append(entry)
+        _save_history()
 
     async def handle_dream_status(self, request: web.Request) -> web.Response:
         try:
-            from identity.dream import DreamCycle
-            dream = DreamCycle(self.config)
-            # Get last dream cycle info if available
+            return web.json_response(self._get_dream_status())
+        except Exception as e:
+            return web.json_response({"error": str(e)}, status=500)
+
+    async def handle_get_soul(self, request: web.Request) -> web.Response:
+        """Get SOUL.md content."""
+        try:
+            soul_path = self.config.soul_path
+            if not soul_path.exists():
+                return web.json_response({"error": "SOUL.md not found"}, status=404)
+            content = soul_path.read_text(encoding="utf-8")
             return web.json_response({
-                "dream_hour": self.config.dream_hour,
-                "consolidation_window_days": self.config.consolidation_window_days,
-                "soul_path": str(self.config.soul_path),
+                "path": str(soul_path),
+                "content": content,
+                "size": len(content),
+                "modified": soul_path.stat().st_mtime
             })
         except Exception as e:
             return web.json_response({"error": str(e)}, status=500)
 
     async def handle_run_dream_cycle(self, request: web.Request) -> web.Response:
-        try:
-            from identity.dream import DreamCycle
-            dream = DreamCycle(self.config)
-            result = await dream.run_dream_cycle()
-            return web.json_response({
-                "logs_processed": result.logs_processed,
-                "patterns_found": result.patterns_found,
-                "hypotheses_generated": result.hypotheses_generated,
-                "soul_patches": result.soul_patches,
-                "identity_md": result.identity_md[:2000] if result.identity_md else "",
-                "consensus": result.synthesis.consensus,
-                "conflicts_resolved": result.synthesis.conflicts_resolved,
-            })
-        except Exception as e:
-            return web.json_response({"error": str(e)}, status=500)
+            try:
+                from identity.dream import DreamCycle
+                dream = DreamCycle(self.config)
+                result = await dream.run_dream_cycle()
+
+                # Prepare response data
+                response_data = {
+                    "logs_processed": result.logs_processed,
+                    "patterns_found": result.patterns_found,
+                    "hypotheses_generated": result.hypotheses_generated,
+                    "soul_patches": result.soul_patches,
+                    "identity_md": result.identity_md[:2000] if result.identity_md else "",
+                    "consensus": result.synthesis.consensus,
+                    "conflicts_resolved": result.synthesis.conflicts_resolved,
+                }
+
+                # Save to dream cycle history
+                import time
+                dream_entry = {
+                    "timestamp": time.time(),
+                    "timestamp_iso": datetime.datetime.now().isoformat(),
+                    "logs_processed": result.logs_processed,
+                    "patterns_found": result.patterns_found,
+                    "hypotheses_generated": result.hypotheses_generated,
+                    "soul_patches": result.soul_patches,
+                    "consensus": result.synthesis.consensus,
+                    "conflicts_resolved": result.synthesis.conflicts_resolved,
+                }
+                _save_dream_history(dream_entry)
+
+                # Store dream deliberation in deliberation history
+                # The dream cycle runs deliberation with default directions: structure, ethics, tactical
+                dream_directions = ["structure", "ethics", "tactical"]
+                dream_context = {
+                    "topic": "dream cycle consolidation",
+                    "constraints": ["consolidation", "evolution", "identity"],
+                    "dream_cycle": True,
+                }
+                deliberation_result = {
+                    "consensus": result.synthesis.consensus,
+                    "evolution_updates": result.synthesis.evolution_updates,
+                    "conflicts_resolved": result.synthesis.conflicts_resolved,
+                    "voice_contributions": {
+                        vid: {
+                            "perspective": d.perspective,
+                            "recommendations": d.recommendations,
+                            "confidence": d.confidence,
+                            "evolution_updates": d.evolution_updates,
+                        }
+                        for vid, d in result.synthesis.voice_contributions.items()
+                    },
+                }
+                self._store_deliberation_history(dream_directions, dream_context, deliberation_result)
+
+                return web.json_response(response_data)
+            except Exception as e:
+                return web.json_response({"error": str(e)}, status=500)
 
     async def start(self) -> None:
         runner = web.AppRunner(self.app)

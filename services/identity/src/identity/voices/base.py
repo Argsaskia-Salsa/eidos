@@ -18,6 +18,86 @@ class DeliberationResult:
     evolution_updates: dict[str, float]
 
 
+class MCPClient:
+    """JSON-RPC client for MCP server communication."""
+
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.session_id: str | None = None
+        self._client: Any = None
+
+    async def _get_client(self) -> Any:
+        import httpx
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=60.0)
+        return self._client
+
+    async def initialize(self) -> None:
+        """Initialize MCP session."""
+        client = await self._get_client()
+        resp = await client.post(
+            self.base_url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "identity-voice", "version": "1.0"},
+                },
+            },
+        )
+        resp.raise_for_status()
+        # Extract session ID from headers
+        self.session_id = resp.headers.get("mcp-session-id")
+        if not self.session_id:
+            # Try to extract from SSE response
+            import re
+            match = re.search(r'mcp-session-id:\s*([a-f0-9]+)', resp.text)
+            if match:
+                self.session_id = match.group(1)
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Call an MCP tool."""
+        if not self.session_id:
+            await self.initialize()
+
+        client = await self._get_client()
+        resp = await client.post(
+            self.base_url,
+            headers={"mcp-session-id": self.session_id, "Content-Type": "application/json"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            },
+        )
+        resp.raise_for_status()
+
+        # Parse SSE response
+        for line in resp.text.strip().split("\n"):
+            if line.startswith("data: "):
+                import json
+                data = json.loads(line[6:])
+                if "result" in data:
+                    result = data["result"]
+                    if "structuredContent" in result:
+                        return result["structuredContent"]
+                    if "content" in result:
+                        for c in result["content"]:
+                            if c.get("type") == "text":
+                                import json
+                                return json.loads(c["text"])
+        return {}
+
+    async def close(self) -> None:
+        if self._client:
+            await self._client.aclose()
+            self._client = None
+
+
 class BaseVoice(ABC):
     """Abstract base class for all voices in the Bicameral system."""
 
@@ -34,6 +114,7 @@ class BaseVoice(ABC):
         self.style = style
         self.model_type = model_type
         self.llm_gateway_url = llm_gateway_url
+        self._mcp_client: MCPClient | None = None
 
     @abstractmethod
     def build_prompt(self, context: dict[str, Any]) -> str:
@@ -49,19 +130,19 @@ class BaseVoice(ABC):
         response = await self._call_llm(prompt)
         return self.parse_response(response)
 
-    async def _call_llm(self, prompt: str) -> str:
-        """Call LLM Gateway with the prompt. Override in tests."""
-        import httpx
+    def _get_mcp_client(self) -> MCPClient:
+        if self._mcp_client is None:
+            self._mcp_client = MCPClient(self.llm_gateway_url)
+        return self._mcp_client
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(
-                f"{self.llm_gateway_url}/tools/complete",
-                json={"arguments": {"prompt": prompt, "model": self.model_type}},
-            )
-            resp.raise_for_status()
-            data: dict[str, Any] = resp.json()
-            completion = data.get("completion", "")
-            return str(completion)
+    async def _call_llm(self, prompt: str) -> str:
+        """Call LLM Gateway via MCP JSON-RPC protocol."""
+        client = self._get_mcp_client()
+        result = await client.call_tool(
+            "complete",
+            {"prompt": prompt, "model": self.model_type, "temperature": 0.3, "max_tokens": 2048},
+        )
+        return result.get("completion", "")
 
     def get_base_context(self, context: dict[str, Any]) -> dict[str, Any]:
         """Extract common context for prompt building."""

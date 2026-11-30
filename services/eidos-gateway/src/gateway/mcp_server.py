@@ -139,18 +139,18 @@ class GatewayMCPServer:
         return self.mcp
 
 
-async def run_mcp_server(port: int = 8768) -> None:
+async def run_mcp_server(port: int = 8768, host: str = "0.0.0.0") -> None:
     """Run the MCP server."""
     config = GatewayConfig()
     server = GatewayMCPServer(config)
     server.register_tools()
     
     mcp = server.get_mcp()
-    print(f"Eidos LLM Gateway MCP server starting on port {port}")
-    print(f"  Health: http://localhost:{port}/health (via MCP)")
+    print(f"Eidos LLM Gateway MCP server starting on {host}:{port}")
+    print(f"  Health: http://{host}:{port}/health (via MCP)")
     print(f"  Tools: execute_action, execute_simple, execute_reasoning, complete, health_check")
     
-    await mcp.run_http_async(port=port)
+    await mcp.run_http_async(host=host, port=port)
 
 
 if __name__ == "__main__":
