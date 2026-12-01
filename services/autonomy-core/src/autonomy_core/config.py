@@ -71,6 +71,9 @@ class AutonomyConfig(BaseServiceSettings):
     curiosity_enabled: bool = Field(
         default=True, description="Enable curiosity integration"
     )
+    llm_temperature: float = Field(
+        default=0.7, ge=0.0, le=2.0, description="LLM sampling temperature"
+    )
 
     mcp_timeout: float = Field(default=30.0, ge=0.1, description="MCP call timeout in seconds")
     mcp_max_retries: int = Field(default=3, ge=0, description="Max MCP call retries")

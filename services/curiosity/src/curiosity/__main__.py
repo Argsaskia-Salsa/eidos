@@ -14,7 +14,7 @@ logger = logging.getLogger("curiosity")
 
 
 async def run_services(config) -> None:
-    """Run both MCP server and HTTP monitor concurrently."""
+    """Run both MCP HTTP server and HTTP monitor concurrently."""
     logger.info("Starting Curiosity Service", extra={
         "mcp_host": config.mcp_host,
         "mcp_port": config.mcp_port,
@@ -25,12 +25,11 @@ async def run_services(config) -> None:
     mcp_server = create_mcp_server()
     monitor = CuriosityMonitorServer(config, config.monitor_port)
 
-    # Run MCP server in background
-    mcp_task = asyncio.create_task(run_mcp_server(mcp_server))
+    # Run MCP server as HTTP (FastMCP streamable-http)
+    mcp_task = asyncio.create_task(run_mcp_http_server(mcp_server, config.mcp_host, config.mcp_port))
 
     # Run HTTP monitor
     http_task = asyncio.create_task(monitor.start())
-    # Keep monitor running
     await asyncio.sleep(0.1)
 
     # Wait for shutdown signal
@@ -50,17 +49,22 @@ async def run_services(config) -> None:
     try:
         await asyncio.gather(
             mcp_task,
+            http_task,
             stop_event.wait(),
         )
     finally:
         logger.info("Curiosity Service shutting down")
 
 
-async def run_mcp_server(mcp_server) -> None:
-    """Run MCP server in stdio mode."""
-    # FastMCP's run() is blocking, so we run it in executor
+async def run_mcp_http_server(mcp_server, host: str, port: int) -> None:
+    """Run MCP server as HTTP (streamable-http transport)."""
+    # FastMCP's run() with transport="streamable-http" runs HTTP server
+    # We run it in executor since it's blocking
     loop = asyncio.get_running_loop()
-    await loop.run_in_executor(None, mcp_server.run)
+    await loop.run_in_executor(
+        None,
+        lambda: mcp_server.run(transport="streamable-http", host=host, port=port)
+    )
 
 
 def main() -> None:
@@ -72,7 +76,7 @@ def main() -> None:
 
     if args.mode == "mcp":
         mcp_server = create_mcp_server()
-        mcp_server.run()
+        mcp_server.run(transport="streamable-http", host=config.mcp_host, port=config.mcp_port)
     elif args.mode == "monitor":
         async def run_monitor():
             monitor = CuriosityMonitorServer(config, config.monitor_port)

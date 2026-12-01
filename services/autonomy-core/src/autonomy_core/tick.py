@@ -1,6 +1,7 @@
 import asyncio
 import signal
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 import os
 import time
@@ -70,7 +71,8 @@ async def run_tick(
 async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
     """Factory to create fully wired AutonomousCore."""
     if config is None:
-        config = load_config()
+        config_path = Path(__file__).parent.parent.parent / "config.yaml"
+        config = load_config(config_path if config_path.exists() else None)
 
     state, persistence = create_state_vector(config)
 
@@ -189,14 +191,28 @@ async def _monitor_ws_server(websocket):
 async def run_service(config: AutonomyConfig | None = None) -> None:
     """Run the autonomy core as a service with monitoring HTTP server."""
     if config is None:
-        config = load_config()
+        config_path = Path(__file__).parent.parent.parent / "config.yaml"
+        config = load_config(config_path if config_path.exists() else None)
 
     logger.info("autonomy_core_starting", tick_interval=config.tick_interval, monitor_port=config.monitor_port)
 
     core = await create_core(config)
 
-    # Create Starlette app for HTTP endpoints (debug UI)
-    app = Starlette()
+    # Create Starlette app for HTTP endpoints (debug UI + health)
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    async def health_endpoint(request):
+        return JSONResponse({
+            "status": "healthy",
+            "service": "autonomy-core",
+            "tick": core.tick_count,
+            "monitor_port": config.monitor_port,
+        })
+
+    app = Starlette(routes=[
+        Route("/health", health_endpoint, methods=["GET"]),
+    ])
     debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
     if os.path.exists(debug_path):
         app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
@@ -272,7 +288,8 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
 
 def main() -> None:
     """Entry point for systemd service."""
-    config = load_config()
+    config_path = Path(__file__).parent.parent.parent / "config.yaml"
+    config = load_config(config_path if config_path.exists() else None)
     logger.info("autonomy_core_main", config=config.model_dump())
     asyncio.run(run_service(config))
 
