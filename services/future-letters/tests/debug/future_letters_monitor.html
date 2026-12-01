@@ -115,12 +115,21 @@
         .history-list { max-height: 400px; overflow-y: auto; }
         .history-item {
             background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.5rem;
+            cursor: pointer; transition: border-color 0.15s, background 0.15s;
         }
+        .history-item:hover { border-color: #2d4a6f; background: #1c233a; }
         .history-item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
         .history-item-action { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.75rem; font-weight: 600; color: #3b82f6; }
         .history-item-time { font-size: 0.75rem; color: #94a3b8; }
         .history-item-params { font-size: 0.75rem; color: #94a3b8; margin-bottom: 0.25rem; }
         .history-item-result { font-size: 0.75rem; color: #eaeaea; }
+
+        /* History detail panel */
+        .history-detail { background: #1a1a2e; border: 1px solid #1e3a5f; border-radius: 6px; padding: 1rem; margin-top: 1rem; max-height: 500px; overflow-y: auto; display: none; }
+        .history-detail-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem; }
+        .history-detail-header h4 { color: #eaeaea; margin: 0; }
+        .history-detail-copy-btn { font-size: 0.6875rem; padding: 0.25rem 0.5rem; white-space: nowrap; flex-shrink: 0; }
+        .history-detail pre { overflow-x: auto; max-width: 100%; white-space: pre-wrap; word-break: break-word; font-size: 0.75rem; line-height: 1.5; }
 
         /* Tab styles */
         .tab-buttons { display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid #1e3a5f; padding-bottom: 0.5rem; }
@@ -324,6 +333,9 @@
                 </div>
             </div>
 
+            <!-- History Detail Panel -->
+            <div id="history-detail" class="history-detail"></div>
+
             <!-- Processes Tab -->
             <div class="main-tab-panel" id="processes-panel" role="tabpanel">
                 <div class="section">
@@ -394,6 +406,34 @@
             const div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
+        }
+
+        function copyToClipboard(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(() => {
+                    // Could show a toast notification here
+                }).catch(err => {
+                    fallbackCopy(text);
+                });
+            } else {
+                fallbackCopy(text);
+            }
+        }
+
+        function fallbackCopy(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.focus();
+            textarea.select();
+            try {
+                document.execCommand('copy');
+            } catch (err) {
+                console.error('Copy failed:', err);
+            }
+            document.body.removeChild(textarea);
         }
 
         function formatTime(timestamp) {
@@ -709,7 +749,7 @@
                 const typeColor = getColorForType(letterType.toUpperCase());
 
                 return `
-                    <div class="history-item">
+                    <div class="history-item" onclick='showHistoryDetail(${JSON.stringify(entry).replace(/'/g, "\\'")})'>
                         <div class="history-item-header">
                             <span class="history-item-action">${avatar} ${escapeHtml(letterType)}</span>
                             <span class="history-item-time">${timestamp}</span>
@@ -727,6 +767,64 @@
                     </div>
                 `;
             }).join('');
+        }
+
+        function showHistoryDetail(entry) {
+            const historyDetailEl = document.getElementById('history-detail');
+            historyDetailEl.style.display = 'block';
+            
+            const params = entry.params || {};
+            const result = entry.result || {};
+            const timestamp = formatTime(entry.timestamp);
+            const letterType = params.letter_type || 'unknown';
+            const status = params.status || result.state || 'unknown';
+            const triggerHash = params.trigger_hash || '';
+            const reason = params.reason || 'No reason specified';
+            const letterId = entry.id || '';
+            
+            // Get letter content from API if available
+            let letterContent = result.letter_content || 'Content not available in history. Check Letters tab for full content.';
+            
+            // Status badge color
+            const statusColors = {
+                'delivered': '#22c55e',
+                'skipped': '#f59e0b',
+                'suppressed': '#ef4444',
+                'pending': '#3b82f6',
+                'PENDING': '#3b82f6',
+            };
+            const statusColor = statusColors[status] || '#64748b';
+            
+            // Avatar for letter type
+            const avatar = getAvatarForType(letterType.toUpperCase());
+            const typeColor = getColorForType(letterType.toUpperCase());
+
+            historyDetailEl.innerHTML = `
+                <div class="history-detail-header">
+                    <h4>${avatar} ${escapeHtml(letterType)} <span style="color: ${statusColor}; font-weight: 600; font-size: 0.875rem;">${escapeHtml(status.toUpperCase())}</span></h4>
+                    <button class="secondary history-detail-copy-btn" onclick="copyToClipboard(JSON.stringify({
+                        id: '${escapeHtml(letterId)}',
+                        timestamp: '${escapeHtml(timestamp)}',
+                        letter_type: '${escapeHtml(letterType)}',
+                        status: '${escapeHtml(status)}',
+                        trigger_hash: '${escapeHtml(params.trigger_hash || '')}',
+                        reason: '${escapeHtml(params.reason || '')}',
+                        content: ${JSON.stringify(letterContent)}
+                    }, null, 2))">Copy JSON</button>
+                </div>
+                <div style="margin-bottom: 0.75rem; font-size: 0.75rem; color: #94a3b8;">
+                    <strong>ID:</strong> <code style="font-size: 0.6875rem;">${escapeHtml(letterId)}</code> |
+                    <strong>Time:</strong> ${formatTime(entry.timestamp)} |
+                    <strong>Hash:</strong> <code style="font-size: 0.6875rem;">${escapeHtml((params.trigger_hash || '').slice(0, 16))}…</code>
+                </div>
+                <div style="margin-bottom: 0.75rem; padding: 0.75rem; background: #16213e; border-radius: 4px; border: 1px solid #1e3a5f;">
+                    <strong style="color: ${typeColor};">${avatar} Trigger:</strong> ${escapeHtml(params.reason || 'Not specified')}
+                </div>
+                <div style="margin-bottom: 0.75rem;">
+                    <strong style="color: #94a3b8;">Content:</strong>
+                </div>
+                <pre style="background: #16213e; border: 1px solid #1e3a5f; border-radius: 4px; padding: 1rem; max-height: 350px; overflow-y: auto;">${escapeHtml(letterContent)}</pre>
+            `;
         }
 
         async function loadProcesses() {
