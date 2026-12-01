@@ -683,16 +683,47 @@
             }
 
             list.innerHTML = history.map(entry => {
-                const paramsStr = Object.entries(entry.params || {}).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(', ');
-                const resultStr = entry.result ? Object.entries(entry.result).map(([k,v]) => `${k}: ${JSON.stringify(v)}`).join(', ') : '—';
+                const params = entry.params || {};
+                const result = entry.result || {};
+                const timestamp = formatTime(entry.timestamp);
+                const letterType = params.letter_type || 'unknown';
+                const status = params.status || result.state || 'unknown';
+                const triggerHash = params.trigger_hash || '';
+                const reason = params.reason || 'No reason specified';
+                const deliveryCount = result.delivery_count || 0;
+                const skippedCount = result.skipped_count || 0;
+                const suppressedCount = result.suppressed_count || 0;
+
+                // Status badge color
+                const statusColors = {
+                    'delivered': '#22c55e',
+                    'skipped': '#f59e0b',
+                    'suppressed': '#ef4444',
+                    'pending': '#3b82f6',
+                    'PENDING': '#3b82f6',
+                };
+                const statusColor = statusColors[status] || '#64748b';
+
+                // Avatar for letter type
+                const avatar = getAvatarForType(letterType.toUpperCase());
+                const typeColor = getColorForType(letterType.toUpperCase());
+
                 return `
                     <div class="history-item">
                         <div class="history-item-header">
-                            <span class="history-item-action">${entry.action.toUpperCase()}</span>
-                            <span class="history-item-time">${formatTime(entry.timestamp)}</span>
+                            <span class="history-item-action">${avatar} ${escapeHtml(letterType)}</span>
+                            <span class="history-item-time">${timestamp}</span>
                         </div>
-                        <div class="history-item-params">Params: ${escapeHtml(paramsStr || '—')}</div>
-                        <div class="history-item-result">Result: ${escapeHtml(resultStr)}</div>
+                        <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 0.5rem 0; font-size: 0.75rem;">
+                            <span style="color: #94a3b8;"><strong>Status:</strong> <span style="color: ${statusColor}; font-weight: 600;">${escapeHtml(status)}</span></span>
+                            <span style="color: #94a3b8;"><strong>Delivered:</strong> ${deliveryCount}</span>
+                            <span style="color: #94a3b8;"><strong>Skipped:</strong> ${skippedCount}</span>
+                            <span style="color: #94a3b8;"><strong>Suppressed:</strong> ${suppressedCount}</span>
+                        </div>
+                        <div class="history-item-params" style="color: #94a3b8; font-size: 0.75rem;">
+                            <strong>Trigger:</strong> ${escapeHtml(reason)}
+                            ${triggerHash ? `<br><strong>Hash:</strong> <code style="font-size: 0.6875rem;">${escapeHtml(triggerHash.slice(0, 12))}…</code>` : ''}
+                        </div>
                     </div>
                 `;
             }).join('');
