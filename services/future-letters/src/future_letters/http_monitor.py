@@ -193,18 +193,59 @@ class FutureLettersMonitorServer:
             return web.json_response({"error": str(e)}, status=500)
 
     async def handle_delivery_history(self, request: web.Request) -> web.Response:
+        """Get delivery history from persisted metrics JSONL file."""
         try:
             limit = int(request.query.get("limit", 50))
             offset = int(request.query.get("offset", 0))
 
-            history = list(DELIVERY_HISTORY)
-            history.reverse()  # Most recent first
+            # Read from metrics JSONL file (persisted across restarts)
+            metrics_path = self.config.metrics_path
+            history = []
 
+            if metrics_path.exists():
+                with open(metrics_path, "r") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line:
+                            try:
+                                entry = json.loads(line)
+                                # Convert metrics entry to history format
+                                history.append({
+                                    "id": entry.get("letter_id", entry.get("trigger_hash", "unknown"))[:8],
+                                    "timestamp": entry.get("timestamp", time.time()),
+                                    "action": "delivery",
+                                    "params": {
+                                        "letter_type": entry.get("letter_type"),
+                                        "status": entry.get("status"),
+                                        "reason": entry.get("reason"),
+                                        "trigger_hash": entry.get("trigger_hash"),
+                                        "cooldown_remaining_hours": entry.get("cooldown_remaining_hours"),
+                                    },
+                                    "result": {
+                                        "delivery_count": entry.get("delivery_count"),
+                                        "skipped_count": entry.get("skipped_count"),
+                                        "suppressed_count": entry.get("suppressed_count"),
+                                        "hours_since_last_delivery": entry.get("hours_since_last_delivery"),
+                                        "state": entry.get("state"),
+                                    }
+                                })
+                            except json.JSONDecodeError:
+                                continue
+
+            # Also include in-memory history for actions not in metrics (compact, pre-session)
+            memory_history = list(DELIVERY_HISTORY)
+            memory_history.reverse()
+            history.extend(memory_history)
+
+            # Sort by timestamp descending (most recent first)
+            history.sort(key=lambda x: x.get("timestamp", 0), reverse=True)
+
+            total = len(history)
             paginated = history[offset:offset + limit]
 
             return web.json_response({
                 "history": paginated,
-                "total": len(history),
+                "total": total,
                 "limit": limit,
                 "offset": offset
             })
