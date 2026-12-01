@@ -420,7 +420,7 @@ def _format_letter_entry(letter: dict) -> str:
 def parse_letters(content: str | None = None, config: FutureLettersConfig | None = None) -> list[dict]:
     """
     Parse notes.md into list of letter dicts.
-    Each letter is separated by '---' delimiter.
+    Each letter has frontmatter followed by '---' then content, then '---' before next letter.
     """
     if config is None:
         from .config import FutureLettersConfig
@@ -432,47 +432,48 @@ def parse_letters(content: str | None = None, config: FutureLettersConfig | None
     if not content:
         return []
 
-    letters = []
+    # Split by '---' delimiter - sections alternate: header, frontmatter1, content1, frontmatter2, content2, ...
     sections = re.split(r"\n---\n", content)
 
-    for section in sections:
-        section = section.strip()
-        if not section:
+    letters = []
+    # Sections: 0=header, 1=frontmatter1, 2=content1, 3=frontmatter2, 4=content2, ...
+    # Pair frontmatter (odd indices) with content (even indices)
+    for i in range(1, len(sections), 2):
+        frontmatter_section = sections[i].strip()
+        if not frontmatter_section:
             continue
 
-        if section.startswith(
+        # Skip header-like sections
+        if frontmatter_section.startswith(
             ("# Letters to Future Self", "*File created:", "*Ready for your letters")
         ):
             continue
 
-        letter = _parse_letter_section(section)
+        # Get content section (next even index)
+        content_section = ""
+        if i + 1 < len(sections):
+            content_section = sections[i + 1].strip()
+
+        letter = _parse_letter_section(frontmatter_section, content_section)
         if letter:
             letters.append(letter)
 
     return letters
 
 
-def _parse_letter_section(section: str) -> dict | None:
-    """Parse a single letter section into dict."""
-    lines = section.split("\n")
+def _parse_letter_section(frontmatter: str, content_section: str = "") -> dict | None:
+    """Parse a single letter from frontmatter and content section."""
+    lines = frontmatter.split("\n")
     letter = {}
-    content_lines = []
-    in_frontmatter = True
 
     for line in lines:
-        if in_frontmatter:
-            if line == "---":
-                in_frontmatter = False
-                continue
-            if ": " in line:
-                key, value = line.split(": ", 1)
-                letter[key.strip()] = value.strip()
-            continue
+        if ": " in line:
+            key, value = line.split(": ", 1)
+            letter[key.strip()] = value.strip()
 
-        content_lines.append(line)
-
-    if content_lines:
-        letter["content"] = "\n".join(content_lines).strip()
+    # Parse content section
+    if content_section:
+        letter["content"] = content_section.strip()
 
     if "letter_id" not in letter:
         return None

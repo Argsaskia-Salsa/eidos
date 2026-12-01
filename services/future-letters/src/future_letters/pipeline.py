@@ -42,8 +42,11 @@ class DeliveryStep:
         raise NotImplementedError
 
     async def _execute_async(self, ctx: DeliveryContext) -> DeliveryContext:
-        """Async version - override for async steps"""
-        return self._execute(ctx)
+        """Async version - override for async steps, or auto-detect async _execute"""
+        result = self._execute(ctx)
+        if hasattr(result, '__await__'):
+            return await result
+        return result
 
 
 class CreateGoalStep(DeliveryStep):
@@ -63,7 +66,8 @@ class CreateGoalStep(DeliveryStep):
             goal_generator = self.goal_generator
 
         if goal_generator is None:
-            ctx.error = "No goal_generator available for CreateGoalStep"
+            # No goal generator available - skip goal creation, continue with delivery
+            # Goal will be created post-factum by other components if needed
             return ctx
 
         try:
