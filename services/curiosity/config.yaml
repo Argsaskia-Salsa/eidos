@@ -1,0 +1,68 @@
+# Curiosity Service Configuration
+# Copy to config.yaml and modify, or set via CURIOSITY_ env vars
+
+curiosity:
+  # MCP Server
+  mcp_port: 8790
+  mcp_host: "0.0.0.0"
+
+  # HTTP Monitor
+  monitor_port: 8791
+
+  # Tick interval for curiosity cycle (seconds)
+  tick_interval: 60
+
+  # Novelty Buffer
+  novelty_buffer:
+    max_size: 1000
+    embedding_dim: 384
+    surprise_threshold: 0.7
+    decay_rate: 0.95
+    max_age_hours: 24
+
+  # World Model Uncertainty
+  world_model:
+    uncertainty_threshold: 0.6
+    max_frontier_states: 50
+    planning_horizon: 5
+    info_gain_threshold: 0.1
+
+  # Relational Gap Detection
+  relational:
+    trust_uncertainty_threshold: 0.4
+    intention_entropy_threshold: 0.5
+    importance_weight: 1.5
+
+  # Competence Progress
+  competence:
+    learning_velocity_threshold: 0.05
+    mastery_threshold: 0.8
+    progress_weight: 1.0
+
+  # Safety Gate
+  safety:
+    stress_threshold: 0.7
+    coherence_threshold: 0.3
+    min_safety_margin: 0.1
+
+  # Curiosity Drive Output
+  drive:
+    baseline: 0.3
+    max_drive: 1.0
+    decay_half_life_hours: 4.0
+
+  # Goal Generation
+  goals:
+    max_candidates_per_tick: 10
+    max_selected_per_tick: 3
+    diversity_weight: 0.3
+    uc_b_exploration: 1.5
+
+  # MCP Client timeouts
+  mcp_timeout: 30.0
+  mcp_max_retries: 3
+
+  # Dependencies
+  autonomy_core_mcp_url: "http://localhost:8783"
+  identity_mcp_url: "http://localhost:8776"
+  predict_learn_mcp_url: "http://localhost:8781"

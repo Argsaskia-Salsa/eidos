@@ -1,0 +1,30 @@
+[Unit]
+Description=Eidos Curiosity Service
+Documentation=https://github.com/eidos/eidos
+After=network.target identity.service predict-learn.service autonomy-core.service
+Requires=identity.service predict-learn.service autonomy-core.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/curiosity
+ExecStart=%h/projects/eidos/.venv/bin/python -m curiosity
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=curiosity
+
+# Resource limits
+MemoryMax=512M
+CPUQuota=50%
+
+# Security
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.config/eidos
+
+[Install]
+WantedBy=default.target
