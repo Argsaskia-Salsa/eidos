@@ -12,7 +12,7 @@ from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
+from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector, StressSignal
 
@@ -27,6 +27,7 @@ class TickResult:
     apperception_mode: str | None = None
     coherence: float | None = None
     desire_cycle_run: bool = False
+    curiosity_cycle_run: bool = False
     goals_generated: int = 0
     preventive_plans: int = 0
     top_action: str | None = None
@@ -56,6 +57,7 @@ class AutonomousCore:
         predict_learn_client: PredictLearnClient,
         reflexd_client: ReflexdClient,
         temporal_store_client: TemporalStoreClient,
+        curiosity_client: CuriosityClient | None = None,
     ):
         self.config = config
         self.agenda = agenda_engine
@@ -69,9 +71,11 @@ class AutonomousCore:
         self.predict_learn_client = predict_learn_client
         self.reflexd_client = reflexd_client
         self.temporal_store_client = temporal_store_client
+        self.curiosity_client = curiosity_client
 
         self._tick_count = 0
         self._running = False
+        self._curiosity_tick_counter = 0
 
     async def autonomous_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
         """Execute one autonomous tick cycle."""
@@ -112,6 +116,10 @@ class AutonomousCore:
 
             desire_cycle_run = await self._maybe_run_desire_cycle(system_state)
             result.desire_cycle_run = desire_cycle_run
+
+            # Run curiosity tick if enabled and due
+            curiosity_cycle_run = await self._maybe_run_curiosity_tick(system_state, result.coherence)
+            result.curiosity_cycle_run = curiosity_cycle_run
 
             preventive_plans = await self._predict(system_state)
             result.preventive_plans = len(preventive_plans)
@@ -296,6 +304,91 @@ class AutonomousCore:
         self.state.last_dream_cycle = datetime.now(UTC)
         return True
 
+    async def _maybe_run_curiosity_tick(self, system_state: SystemState, coherence: float) -> bool:
+        """Run curiosity cycle if enabled and due."""
+        if not self.config.curiosity_enabled or not self.curiosity_client:
+            return False
+
+        curiosity_interval = getattr(self.config, 'curiosity_tick_interval', 60)
+        autonomy_tick_interval = self.config.tick_interval
+        ticks_per_curiosity = max(1, curiosity_interval // autonomy_tick_interval)
+
+        self._curiosity_tick_counter += 1
+        if self._curiosity_tick_counter < ticks_per_curiosity:
+            return False
+
+        self._curiosity_tick_counter = 0
+
+        try:
+            # Build relational data from coupling strengths
+            relational_data = {}
+            for coupling_type, strength in system_state.active_couplings.items():
+                if strength < 0.4:  # Weak coupling = high uncertainty
+                    agent_id = coupling_type
+                    relational_data[agent_id] = {
+                        "trust_uncertainty": 1.0 - strength,
+                        "intention_entropy": 0.5,
+                        "importance": 2.0 if "A_O" in coupling_type else 1.0,
+                    }
+
+            # Build competence data from PRERS scores
+            competence_data = {}
+            for dim, score in system_state.prers_scores.items():
+                if score < 0.7:  # Room for improvement
+                    competence_data[dim] = {
+                        "mastery": score,
+                        "learning_velocity": 0.05,
+                    }
+
+            # Call curiosity service
+            result = await self.curiosity_client.tick(
+                system_state={
+                    "stress_level": system_state.stress_level,
+                    "coherence": coherence,
+                },
+                relational_data=relational_data or None,
+                competence_data=competence_data or None,
+            )
+
+            # Parse result (handle both MCP response formats)
+            drive_data = result.get("result", {}).get("structuredContent", {})
+            if not drive_data and "structured_content" in result:
+                drive_data = result["structured_content"]
+            if not drive_data:
+                drive_data = result  # Direct response
+
+            if drive_data:
+                # Store in state for other components
+                self.state.curiosity_drive = drive_data.get("drive_value", 0.3)
+                self.state.curiosity_components = drive_data.get("components", {})
+                self.state.curiosity_safety_gate = drive_data.get("safety_gate_open", True)
+                self.state.curiosity_modulations = drive_data.get("modulations", {})
+                self.state.last_curiosity_tick = datetime.now(UTC)
+
+                # Apply modulations to system parameters
+                self._apply_curiosity_modulations(drive_data.get("modulations", {}))
+
+            return True
+
+        except Exception as e:
+            import logging
+            logging.getLogger("autonomy-core").warning("curiosity_tick_failed: %s", str(e))
+            return False
+
+    def _apply_curiosity_modulations(self, modulations: dict[str, float]) -> None:
+        """Apply curiosity modulations to system parameters."""
+        # LLM temperature modulation
+        if "llm_temperature" in modulations:
+            self.config.llm_temperature = modulations["llm_temperature"]
+
+        # Pixie weight modulation - store for bicameral
+        if "pixie_weight" in modulations:
+            self.state.pixie_weight_modulation = modulations["pixie_weight"]
+
+        # Goal spawn threshold - store for desire engine
+        if "goal_spawn_threshold" in modulations:
+            self.state.goal_spawn_threshold = modulations["goal_spawn_threshold"]
+
     def inject_event(self, event_type: str, data: dict[str, Any]) -> None:
         """Inject external event into the system."""
         if event_type == "perception":
@@ -324,6 +417,8 @@ class AutonomousCore:
             asyncio.create_task(self.reflexd_client.close())
         if hasattr(self, 'temporal_store_client'):
             asyncio.create_task(self.temporal_store_client.close())
+        if hasattr(self, 'curiosity_client') and self.curiosity_client:
+            asyncio.create_task(self.curiosity_client.close())
 
     @property
     def tick_count(self) -> int:

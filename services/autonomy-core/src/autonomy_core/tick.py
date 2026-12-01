@@ -16,7 +16,7 @@ from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.core import AutonomousCore, TickResult
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
+from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import StressDetector
 
@@ -100,6 +100,11 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         timeout=config.mcp_timeout,
         max_retries=config.mcp_max_retries,
     )
+    curiosity_client = CuriosityClient(
+        base_url=config.curiosity_mcp_url,
+        timeout=config.mcp_timeout,
+        max_retries=config.mcp_max_retries,
+    ) if config.curiosity_enabled else None
 
     core = AutonomousCore(
         config=config,
@@ -114,6 +119,7 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         predict_learn_client=predict_learn_client,
         reflexd_client=reflexd_client,
         temporal_store_client=temporal_store_client,
+        curiosity_client=curiosity_client,
     )
 
     return core
@@ -260,6 +266,8 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         await core.predict_learn_client.close()
         await core.reflexd_client.close()
         await core.temporal_store_client.close()
+        if core.curiosity_client:
+            await core.curiosity_client.close()
 
 
 def main() -> None:

@@ -57,6 +57,8 @@ class SystemState:
     active_couplings: dict[str, float]
     verification_completed: bool = False
     meaning_extracted: bool = False
+    curiosity_drive: float = 0.3
+    curiosity_safety_gate: bool = True
 
 
 @dataclass

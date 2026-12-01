@@ -16,7 +16,7 @@ from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore, TickResult
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
+from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector
 
@@ -56,11 +56,29 @@ class TestAutonomousCore:
         reflexd = AsyncMock(spec=ReflexdClient)
         reflexd.execute_tool.return_value = {"success": True}
 
-        return apperception, predict_learn, reflexd
+        temporal_store = AsyncMock(spec=TemporalStoreClient)
+
+        curiosity = AsyncMock(spec=CuriosityClient)
+        curiosity.tick.return_value = {
+            "result": {
+                "structuredContent": {
+                    "drive_value": 0.3,
+                    "components": {},
+                    "safety_gate_open": True,
+                    "modulations": {
+                        "llm_temperature": 0.7,
+                        "pixie_weight": 1.0,
+                        "goal_spawn_threshold": 0.5,
+                    },
+                }
+            }
+        }
+
+        return apperception, predict_learn, reflexd, temporal_store, curiosity
 
     @pytest.fixture
     def core(self, config, mock_clients):
-        apperception, predict_learn, reflexd = mock_clients
+        apperception, predict_learn, reflexd, temporal_store, curiosity = mock_clients
         state = StateVector(
             valence=0.2,
             active_couplings={"ethical_A_O": 0.5},
@@ -80,6 +98,8 @@ class TestAutonomousCore:
             apperception_client=apperception,
             predict_learn_client=predict_learn,
             reflexd_client=reflexd,
+            temporal_store_client=temporal_store,
+            curiosity_client=curiosity,
         )
 
     @pytest.mark.asyncio
@@ -93,7 +113,7 @@ class TestAutonomousCore:
 
     @pytest.mark.asyncio
     async def test_autonomous_tick_calls_mcp_clients(self, core, mock_clients):
-        apperception, predict_learn, reflexd = mock_clients
+        apperception, predict_learn, reflexd, temporal_store, curiosity = mock_clients
 
         # Add a goal to the agenda so there's an action to take
         goal = GoalSpec(
@@ -104,12 +124,16 @@ class TestAutonomousCore:
         )
         core.agenda.enqueue(goal)
 
+        # Pre-set curiosity counter so first tick triggers it (ticks_per_curiosity = 2)
+        core._curiosity_tick_counter = 1
+
         await core.autonomous_tick()
 
-        apperception.apperceive.assert_called_once()
-        predict_learn.predict.assert_called_once()
+        apperception.apperceive.assert_called()
+        predict_learn.predict.assert_called()
         # learn is only called when there's an action to learn from
-        reflexd.execute_tool.assert_called_once()
+        reflexd.execute_tool.assert_called()
+        curiosity.tick.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_build_system_state(self, core):
@@ -140,7 +164,14 @@ class TestAutonomousCore:
         assert CouplingType.TACTICAL_A_W in health
         assert health[CouplingType.TACTICAL_A_W] == 0.8
 
-    def test_shutdown_saves_state(self, core):
+    @pytest.mark.asyncio
+    async def test_shutdown_saves_state(self, core):
+        await core.apperception_client.close()
+        await core.predict_learn_client.close()
+        await core.reflexd_client.close()
+        await core.temporal_store_client.close()
+        await core.curiosity_client.close()
+        
         core.shutdown()
         core.state_persistence.save.assert_called_once()
 

@@ -62,6 +62,15 @@ class AutonomyConfig(BaseServiceSettings):
     temporal_store_mcp_url: str = Field(
         default="http://localhost:8782", description="Temporal Store MCP server URL"
     )
+    curiosity_mcp_url: str = Field(
+        default="http://localhost:8790", description="Curiosity Service MCP server URL"
+    )
+    curiosity_tick_interval: int = Field(
+        default=60, ge=1, description="Curiosity tick interval in seconds"
+    )
+    curiosity_enabled: bool = Field(
+        default=True, description="Enable curiosity integration"
+    )
 
     mcp_timeout: float = Field(default=30.0, ge=0.1, description="MCP call timeout in seconds")
     mcp_max_retries: int = Field(default=3, ge=0, description="Max MCP call retries")

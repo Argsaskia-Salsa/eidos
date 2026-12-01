@@ -28,6 +28,7 @@ class StateVector:
     last_tick: datetime | None = None
     last_desire_cycle: datetime | None = None
     last_dream_cycle: datetime | None = None
+    last_curiosity_tick: datetime | None = None
     valence: float = 0.0
     arousal: float = 0.5
     clarity: float = 0.5
@@ -44,6 +45,14 @@ class StateVector:
     scheduled_deliveries: list[ScheduledDelivery] = field(default_factory=list)
     stress_history: list[StressSignal] = field(default_factory=list)
     tick_count: int = 0
+
+    # Curiosity state
+    curiosity_drive: float = 0.3
+    curiosity_components: dict[str, float] = field(default_factory=dict)
+    curiosity_safety_gate: bool = True
+    curiosity_modulations: dict[str, float] = field(default_factory=dict)
+    pixie_weight_modulation: float = 1.0
+    goal_spawn_threshold: float = 0.5
 
     def to_system_state(self) -> SystemState:
         """Convert to SystemState for MCP calls."""

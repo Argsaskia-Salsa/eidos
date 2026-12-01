@@ -20,6 +20,9 @@ apperception_mcp_url: http://localhost:8780
 predict_learn_mcp_url: http://localhost:8781
 reflexd_mcp_url: http://localhost:8770
 temporal_store_mcp_url: http://localhost:8782
+curiosity_mcp_url: http://localhost:8790
+curiosity_tick_interval: 60
+curiosity_enabled: true
 mcp_timeout: 30.0
 mcp_max_retries: 3
 state_vector_path: /home/erika/.config/eidos/state_vector.json

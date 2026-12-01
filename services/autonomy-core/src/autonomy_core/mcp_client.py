@@ -347,3 +347,31 @@ class TemporalStoreClient(BaseMCPClient):
             unmatched=response.get("unmatched", 0),
             errors=response.get("errors", []),
         )
+
+
+class CuriosityClient(BaseMCPClient):
+    """MCP client for Curiosity service."""
+
+    async def tick(
+        self,
+        system_state: dict[str, Any],
+        world_model_data: dict[str, Any] | None = None,
+        relational_data: dict[str, Any] | None = None,
+        competence_data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Run curiosity cycle tick."""
+        payload = {
+            "system_state": system_state,
+            "world_model_data": world_model_data or {},
+            "relational_data": relational_data or {},
+            "competence_data": competence_data or {},
+        }
+        return await self._call_tool("curiosity_tick", payload)
+
+    async def get_drive(self) -> dict[str, Any]:
+        """Get current curiosity drive state."""
+        return await self._call_tool("curiosity_get_drive", {})
+
+    async def generate_goals(self, max_goals: int = 3) -> dict[str, Any]:
+        """Generate exploration goals."""
+        return await self._call_tool("curiosity_generate_goals", {"max_goals": max_goals})
