@@ -9,7 +9,7 @@ from typing import Any
 from eidos_shared.types import DeliveryDecision
 
 from .config import FutureLettersConfig
-from .notes import append_letter, generate_letter_content
+from .notes import append_letter, generate_letter_content, generate_letter_content_llm
 from .scheduler import TeleologicalDeliveryScheduler
 
 
@@ -40,6 +40,10 @@ class DeliveryStep:
 
     def _execute(self, ctx: DeliveryContext) -> DeliveryContext:
         raise NotImplementedError
+
+    async def _execute_async(self, ctx: DeliveryContext) -> DeliveryContext:
+        """Async version - override for async steps"""
+        return self._execute(ctx)
 
 
 class CreateGoalStep(DeliveryStep):
@@ -80,13 +84,13 @@ class CreateGoalStep(DeliveryStep):
 
 class GenerateContentStep(DeliveryStep):
     """
-    Step 2: Generate letter content from decision.
+    Step 2: Generate letter content from decision using LLM.
     """
 
     def __init__(self, content_generator: Any | None = None):
-        self.content_generator = content_generator or generate_letter_content
+        self.content_generator = content_generator or generate_letter_content_llm
 
-    def _execute(self, ctx: DeliveryContext) -> DeliveryContext:
+    async def _execute(self, ctx: DeliveryContext) -> DeliveryContext:
         if ctx.content is not None:
             return ctx
 
@@ -99,9 +103,31 @@ class GenerateContentStep(DeliveryStep):
             return ctx
 
         try:
-            ctx.content = content_generator(ctx.decision.letter_type)
+            # Build context for LLM generation
+            llm_context = {
+                "trigger": ctx.decision.reason,
+                "valence": getattr(ctx, "valence", 0.0),
+                "arousal": getattr(ctx, "arousal", 0.0),
+                "clarity": getattr(ctx, "clarity", 0.5),
+                "formation_rate": getattr(ctx, "formation_rate", 0.0),
+                "leading_motive": getattr(ctx, "leading_motive", "unknown"),
+                "stress_level": getattr(ctx, "stress_level", 0.0),
+                "recent_logs": getattr(ctx, "recent_logs", []),
+                "hypotheses": getattr(ctx, "hypotheses", []),
+            }
+
+            # Call async LLM generator
+            ctx.content = await content_generator(
+                ctx.decision.letter_type,
+                ctx.config,
+                llm_context,
+            )
         except Exception as e:
-            ctx.error = f"GenerateContentStep failed: {e}"
+            # Fallback to template
+            try:
+                ctx.content = generate_letter_content(ctx.decision.letter_type)
+            except Exception:
+                ctx.error = f"GenerateContentStep failed: {e}"
 
         return ctx
 
@@ -243,10 +269,10 @@ class DeliveryPipeline:
             RecordDeliveryStep(scheduler, goal_generator),
         ]
 
-    def run(self, ctx: DeliveryContext) -> DeliveryResult:
+    async def run(self, ctx: DeliveryContext) -> DeliveryResult:
         """Run pipeline on context, return DeliveryResult"""
         for step in self.steps:
-            ctx = step.process(ctx)
+            ctx = await step._execute_async(ctx)
             if ctx.error:
                 return DeliveryResult(
                     success=False,
@@ -259,12 +285,14 @@ class DeliveryPipeline:
             success=True, letter_id=ctx.letter_id or "", letter_type=ctx.decision.letter_type
         )
 
-    def run_batch(self, decisions: list[DeliveryDecision]) -> list[DeliveryResult]:
+    async def run_batch(self, decisions: list[DeliveryDecision]) -> list[DeliveryResult]:
         """Run pipeline for multiple decisions"""
-        return [
-            self.run(DeliveryContext(decision=d, config=self.config, scheduler=self.scheduler))
-            for d in decisions
-        ]
+        results = []
+        for d in decisions:
+            ctx = DeliveryContext(decision=d, config=self.config, scheduler=self.scheduler)
+            result = await self.run(ctx)
+            results.append(result)
+        return results
 
 
 def create_delivery_pipeline(

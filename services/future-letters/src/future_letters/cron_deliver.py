@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from future_letters.config import FutureLettersConfig
 from future_letters.scheduler import create_teleological_scheduler
 from future_letters.mcp_server import _get_pipeline, DeliveryContext
+from future_letters.pipeline import DeliveryPipeline
 from eidos_shared.types import DeliveryDecision, DeliveryPriority, GoalPriority, GoalSpec
 
 
@@ -24,6 +25,8 @@ async def main() -> None:
     if not due:
         print(f"No deliveries due at {now.isoformat()}")
         return
+
+    pipe = DeliveryPipeline(config=config, scheduler=scheduler)
 
     for d in due:
         decision = DeliveryDecision(
@@ -53,8 +56,7 @@ async def main() -> None:
             ),
         )
         ctx = DeliveryContext(decision=decision, config=config, scheduler=scheduler)
-        pipe = _get_pipeline()
-        result = pipe.run(ctx)
+        result = await pipe.run(ctx)
         print(f"Delivered: {result.letter_type} ({result.letter_id}) - success: {result.success}")
 
 

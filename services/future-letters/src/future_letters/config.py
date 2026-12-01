@@ -73,3 +73,7 @@ class FutureLettersConfig(BaseServiceSettings):
         default=24,
         description="Force delivery if no delivery for this many hours",
     )
+    llm_gateway_url: str = Field(
+        default="http://localhost:8768/mcp",
+        description="URL for LLM Gateway MCP server",
+    )

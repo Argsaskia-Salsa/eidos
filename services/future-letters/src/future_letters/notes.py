@@ -5,7 +5,7 @@ Future-Letters Notes Utility — Shared lock/parse/write for notes.md
 import hashlib
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import portalocker
@@ -156,8 +156,160 @@ LETTER_TEMPLATES = {
 
 
 def generate_letter_content(letter_type: str) -> str:
-    """Generate letter content based on type"""
+    """Generate letter content based on type (template fallback)"""
     return LETTER_TEMPLATES.get(letter_type, f"# {letter_type}\n\nNo template defined.\n")
+
+
+async def generate_letter_content_llm(
+    letter_type: str,
+    config: FutureLettersConfig,
+    context: dict | None = None,
+) -> str:
+    """Generate letter content using LLM via MCP Gateway.
+
+    Args:
+        letter_type: Type of letter to generate
+        config: FutureLettersConfig with llm_gateway_url
+        context: Optional context dict with current state (valence, arousal, clarity,
+                 formation_rate, leading_motive, stress_level, recent_logs, hypotheses)
+
+    Returns:
+        Generated letter content as markdown string
+    """
+    import httpx
+
+    # Build prompt with template as base + context
+    template = LETTER_TEMPLATES.get(letter_type, f"# {letter_type}\n\nNo template defined.\n")
+
+    # Default context if not provided
+    if context is None:
+        context = {}
+
+    valence = context.get("valence", 0.0)
+    arousal = context.get("arousal", 0.0)
+    clarity = context.get("clarity", 0.5)
+    formation_rate = context.get("formation_rate", 0.0)
+    leading_motive = context.get("leading_motive", "unknown")
+    stress_level = context.get("stress_level", 0.0)
+    recent_logs = context.get("recent_logs", [])
+    hypotheses = context.get("hypotheses", [])
+
+    # Build contextual prompt
+    prompt = f"""You are writing a future letter to yourself (the agent) as part of an autonomous cognitive architecture.
+
+**Letter Type**: {letter_type}
+**Trigger**: {context.get("trigger", "Not specified")}
+
+**Current System State**:
+- Valence: {valence:.2f} (range -1.0 to 1.0)
+- Arousal: {arousal:.2f} (range 0.0 to 1.0)
+- Clarity: {clarity:.2f} (range 0.0 to 1.0)
+- Formation Rate: {formation_rate:.2f}/hr
+- Leading Motive: {leading_motive}
+- Stress Level: {stress_level:.2f}
+
+**Template to follow (adapt with actual state):**
+{template}
+
+**Requirements:**
+1. Write in first person as the agent reflecting on its own state
+2. Be specific - reference actual metrics, not generic statements
+3. Include actionable assessment based on the current state
+4. Keep it concise but meaningful (200-500 words)
+5. Output ONLY the markdown content, no extra commentary
+
+**Recent Context:**
+"""
+
+    if recent_logs:
+        prompt += "\n".join(f"- {log.get('timestamp', '')}: {log.get('message', '')[:150]}" for log in recent_logs[:5])
+    else:
+        prompt += "No recent logs."
+
+    if hypotheses:
+        prompt += "\n\n**Active Hypotheses:**\n"
+        prompt += "\n".join(f"- {h.get('description', '')}" for h in hypotheses[:3])
+
+    prompt += """
+
+Write the letter now:"""
+
+    # Call LLM Gateway via MCP JSON-RPC
+    mcp_url = config.llm_gateway_url
+    session_id = None
+
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        # Initialize MCP session
+        init_resp = await client.post(
+            mcp_url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "future-letters", "version": "1.0"},
+                },
+            },
+        )
+        init_resp.raise_for_status()
+
+        # Extract session ID from headers
+        session_id = init_resp.headers.get("mcp-session-id")
+
+        if not session_id:
+            # Try to get from response body
+            import re
+            match = re.search(r'mcp-session-id:\s*([a-f0-9]+)', init_resp.text)
+            if match:
+                session_id = match.group(1)
+
+        if not session_id:
+            raise RuntimeError("Failed to get MCP session ID")
+
+        # Call complete tool
+        complete_resp = await client.post(
+            mcp_url,
+            headers={"mcp-session-id": session_id, "Content-Type": "application/json"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "complete",
+                    "arguments": {
+                        "prompt": prompt,
+                        "model": "reasoning",
+                        "temperature": 0.4,
+                        "max_tokens": 1500,
+                    },
+                },
+            },
+        )
+        complete_resp.raise_for_status()
+
+        # Parse SSE response
+        for line in complete_resp.text.strip().split("\n"):
+            if line.startswith("data: "):
+                import json as json_lib
+                data = json_lib.loads(line[6:])
+                if "result" in data:
+                    result = data["result"]
+                    if "structuredContent" in result:
+                        return result["structuredContent"].get("completion", "")
+                    if "content" in result:
+                        for c in result["content"]:
+                            if c.get("type") == "text":
+                                text = c["text"]
+                                # Text might be JSON string or plain text
+                                try:
+                                    parsed = json_lib.loads(text)
+                                    return parsed.get("completion", "")
+                                except json_lib.JSONDecodeError:
+                                    return text
+
+        raise RuntimeError("No completion in LLM response")
 
 
 def read_notes(config: FutureLettersConfig) -> str:
@@ -516,6 +668,3 @@ def compact_notes(
 
     write_notes(config, new_content)
     return new_content
-
-
-from datetime import timedelta
