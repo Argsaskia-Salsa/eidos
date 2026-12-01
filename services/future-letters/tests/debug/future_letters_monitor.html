@@ -397,7 +397,10 @@
         }
 
         function formatTime(timestamp) {
-            const date = new Date(timestamp * 1000);
+            // Handle both Unix timestamps (seconds) and ISO strings
+            const date = (typeof timestamp === 'number' || !isNaN(Date.parse(timestamp)))
+                ? new Date(typeof timestamp === 'number' ? timestamp * 1000 : timestamp)
+                : new Date(timestamp * 1000);
             return date.toLocaleString('en-US', {
                 month: 'short', day: 'numeric',
                 hour: '2-digit', minute: '2-digit', second: '2-digit'
