@@ -192,6 +192,7 @@
         .event-counter.learning_step { border-left: 3px solid #a855f7; }
         .event-counter.state_persisted { border-left: 3px solid #64748b; }
         .event-counter.dream_cycle_triggered { border-left: 3px solid #f43f5e; }
+        .event-counter.curiosity_cycle_run { border-left: 3px solid #f97316; }
         .event-counter.error { border-left: 3px solid #ef4444; }
         .event-counter.shutdown { border-left: 3px solid #374151; }
         .event-counter.connected { border-left: 3px solid #22c55e; }
@@ -269,6 +270,7 @@
         .type-badge.learning_step { background: rgba(168, 85, 247, 0.2); color: #a855f7; }
         .type-badge.state_persisted { background: rgba(100, 116, 139, 0.2); color: #64748b; }
         .type-badge.dream_cycle_triggered { background: rgba(244, 63, 94, 0.2); color: #f43f5e; }
+        .type-badge.curiosity_cycle_run { background: rgba(249, 115, 22, 0.2); color: #f97316; }
         .type-badge.error { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
         .type-badge.shutdown { background: rgba(55, 65, 81, 0.2); color: #374151; }
         .type-badge.connected { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
@@ -383,6 +385,7 @@
                     <option value="learning_step">learning_step</option>
                     <option value="state_persisted">state_persisted</option>
                     <option value="dream_cycle_triggered">dream_cycle_triggered</option>
+                    <option value="curiosity_cycle_run">curiosity_cycle_run</option>
                     <option value="error">error</option>
                     <option value="shutdown">shutdown</option>
                 </select>
@@ -478,7 +481,11 @@
         // Get WebSocket URL from query param or auto-detect from current page
         function getWsUrl() {
             const params = new URLSearchParams(window.location.search);
-            const host = params.get('host') || window.location.hostname + ':8783';
+            // Use host from query param, or derive from current page
+            // WebSocket port = HTTP port - 1 (since HTTP is monitor_port + 1)
+            const httpPort = window.location.port;
+            const wsPort = httpPort ? parseInt(httpPort) - 1 : 8788;
+            const host = params.get('host') || window.location.hostname + ':' + wsPort;
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             return `${protocol}//${host}/events/stream`;
         }

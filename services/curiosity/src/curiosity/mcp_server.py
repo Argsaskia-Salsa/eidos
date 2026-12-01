@@ -15,12 +15,13 @@ from curiosity.engine import CuriosityEngine
 logger = logging.getLogger("curiosity.mcp")
 
 
-def create_mcp_server() -> FastMCP:
+def create_mcp_server(engine: CuriosityEngine | None = None) -> FastMCP:
     """Create and configure the Curiosity MCP server."""
     config = load_config()
     mcp = FastMCP("curiosity")
 
-    engine = CuriosityEngine(config)
+    if engine is None:
+        engine = CuriosityEngine(config)
 
     @mcp.tool()
     async def curiosity_tick(

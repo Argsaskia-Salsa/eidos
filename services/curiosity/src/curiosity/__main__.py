@@ -8,6 +8,7 @@ import signal
 from curiosity.config import load_config
 from curiosity.mcp_server import create_mcp_server
 from curiosity.monitor import CuriosityMonitorServer
+from curiosity.engine import CuriosityEngine
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("curiosity")
@@ -21,9 +22,12 @@ async def run_services(config) -> None:
         "monitor_port": config.monitor_port,
     })
 
-    # Create services
-    mcp_server = create_mcp_server()
-    monitor = CuriosityMonitorServer(config, config.monitor_port)
+    # Create shared engine
+    engine = CuriosityEngine(config)
+
+    # Create services with shared engine
+    mcp_server = create_mcp_server(engine)
+    monitor = CuriosityMonitorServer(config, config.monitor_port, engine)
 
     # Run MCP server as HTTP (FastMCP streamable-http)
     mcp_task = asyncio.create_task(run_mcp_http_server(mcp_server, config.mcp_host, config.mcp_port))

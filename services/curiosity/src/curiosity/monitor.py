@@ -16,11 +16,11 @@ from curiosity.engine import CuriosityEngine
 class CuriosityMonitorServer:
     """HTTP server for Curiosity Service monitoring and debug UI."""
 
-    def __init__(self, config: CuriosityConfig | None = None, port: int = 8791):
+    def __init__(self, config: CuriosityConfig | None = None, port: int = 8791, engine: CuriosityEngine | None = None):
         self.config = config or load_config()
         self.port = port
         self.app = web.Application()
-        self.engine = CuriosityEngine(self.config)
+        self.engine = engine or CuriosityEngine(self.config)
         self._start_time = time.time()
         self._setup_routes()
 

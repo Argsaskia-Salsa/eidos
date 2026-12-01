@@ -28,7 +28,7 @@ EVENT_TYPES = [
     "tick_started", "tick_completed", "stress_detected", "apperception_called",
     "apperception_result", "desire_cycle", "goal_generated", "predictive_plans",
     "governance_check", "action_executed", "learning_step", "state_persisted",
-    "dream_cycle_triggered", "error", "shutdown"
+    "dream_cycle_triggered", "error", "shutdown", "curiosity_cycle_run"
 ]
 
 # WebSocket clients for event streaming
@@ -144,6 +144,7 @@ async def _tick_loop(core, config, stop_event):
                 "goals": result.goals_generated,
                 "action": result.top_action,
                 "duration_ms": (datetime.now(UTC) - start).total_seconds() * 1000,
+                "curiosity_cycle_run": result.curiosity_cycle_run,
             })
 
             logger.info(
