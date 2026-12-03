@@ -20,6 +20,10 @@ from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import StressDetector
+from autonomy_core.metrics import (
+    REGISTRY, TICK_COUNT, TICK_DURATION, TICK_STRESS, TICK_COHERENCE,
+    ACTIVE_GOALS, DESIRE_CYCLE_COUNT, DREAM_CYCLE_COUNT,
+)
 
 logger = setup_logging("autonomy-core", log_level="INFO")
 
@@ -135,12 +139,30 @@ async def _tick_loop(core, config, stop_event):
         start = datetime.now(UTC)
         try:
             result = await run_tick(core)
+            
+            # Record metrics
+            TICK_COUNT.labels(service='autonomy-core').inc()
+            tick_duration = (datetime.now(UTC) - start).total_seconds()
+            TICK_DURATION.labels(service='autonomy-core').observe(tick_duration)
+            stress_level = result.stress_signal.level if result.stress_signal and result.stress_signal.level is not None else 0.0
+            TICK_STRESS.labels(service='autonomy-core').set(stress_level)
+            coherence_val = result.coherence if result.coherence is not None else 0.0
+            TICK_COHERENCE.labels(service='autonomy-core').set(coherence_val)
+            ACTIVE_GOALS.labels(service='autonomy-core').set(len(core.agenda_engine.active_goals) if hasattr(core.agenda_engine, 'active_goals') else 0)
+            
+            if result.desire_cycle_run:
+                DESIRE_CYCLE_COUNT.labels(service='autonomy-core').inc()
+            
+            if result.dream_cycle_triggered:
+                DREAM_CYCLE_COUNT.labels(service='autonomy-core', status='triggered').inc()
+            elif hasattr(result, 'dream_cycle_completed') and result.dream_cycle_completed:
+                DREAM_CYCLE_COUNT.labels(service='autonomy-core', status='completed').inc()
 
             # Broadcast tick completion event
             await _broadcast_event("tick_completed", {
                 "tick": result.tick_count,
-                "stress": result.stress_signal.level,
-                "coherence": result.coherence,
+                "stress": stress_level,
+                "coherence": coherence_val,
                 "goals": result.goals_generated,
                 "action": result.top_action,
                 "duration_ms": (datetime.now(UTC) - start).total_seconds() * 1000,
@@ -150,8 +172,8 @@ async def _tick_loop(core, config, stop_event):
             logger.info(
                 "tick_completed",
                 tick=result.tick_count,
-                stress=result.stress_signal.level,
-                coherence=result.coherence,
+                stress=stress_level,
+                coherence=coherence_val,
                 goals=result.goals_generated,
                 action=result.top_action,
                 duration_ms=(datetime.now(UTC) - start).total_seconds() * 1000,
