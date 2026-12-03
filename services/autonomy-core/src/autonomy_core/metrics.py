@@ -369,21 +369,24 @@ class MetricsServer:
     
     async def metrics_handler(self, request: web.Request) -> web.Response:
         """Prometheus metrics endpoint."""
+        body = generate_latest(REGISTRY)
+        # CONTENT_TYPE_LATEST includes charset which aiohttp doesn't allow in content_type
         return web.Response(
-            body=generate_latest(REGISTRY),
-            content_type=CONTENT_TYPE_LATEST
+            body=body,
+            content_type="text/plain; version=0.0.4"
         )
     
     async def health_handler(self, request: web.Request) -> web.Response:
         """Health check endpoint."""
         return web.json_response({'status': 'healthy', 'service': 'metrics'})
     
-    async def start(self):
+    async def start(self) -> 'MetricsServer':
         """Start the metrics server."""
         self.runner = web.AppRunner(self.app)
         await self.runner.setup()
         site = web.TCPSite(self.runner, self.host, self.port)
         await site.start()
+        return self
     
     async def stop(self):
         """Stop the metrics server."""

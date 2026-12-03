@@ -160,6 +160,13 @@ def create_app():
     """Create the HTTP app with custom routes."""
     app = mcp.http_app()
 
+    # Add HTTP health check endpoint
+    async def health_check(request):
+        from starlette.responses import JSONResponse
+        return JSONResponse({"status": "healthy", "service": "temporal-store"})
+
+    app.router.add_route("/health", health_check, methods=["GET"])
+
     # Add WebSocket route
     app.router.add_websocket_route("/events/stream", events_stream)
 
