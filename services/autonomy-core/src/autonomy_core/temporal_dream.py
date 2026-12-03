@@ -5,6 +5,7 @@ Phase 6: Persist dream cycles to temporal event store for history, replay, and a
 """
 
 import asyncio
+import json
 import logging
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -40,22 +41,51 @@ class DreamEvent:
 
 
 class TemporalEventStoreClient:
-    """Client for storing dream cycle events in temporal event store."""
-    
+    """Client for storing dream cycle events in temporal event store via MCP."""
+
     def __init__(self, config: TemporalStoreConfig = None):
         self.config = config or TemporalStoreConfig()
         self._client: Optional[httpx.AsyncClient] = None
         self._buffer: list[DreamEvent] = []
         self._flush_task: Optional[asyncio.Task] = None
         self._running = False
-    
+        self._session_id: Optional[str] = None
+
     async def start(self) -> None:
         """Start the client and background flush task."""
         self._client = httpx.AsyncClient(timeout=self.config.timeout_seconds)
         self._running = True
         self._flush_task = asyncio.create_task(self._periodic_flush())
+        
+        # Initialize MCP session
+        await self._initialize_mcp_session()
+        
         logger.info("TemporalEventStoreClient started")
-    
+
+    async def _initialize_mcp_session(self) -> None:
+        """Initialize MCP session for tool calls."""
+        try:
+            resp = await self._client.post(
+                f"{self.config.base_url}/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "temporal-dream-client", "version": "1.0"}
+                    },
+                    "id": 1
+                },
+                headers={"Content-Type": "application/json"}
+            )
+            if resp.status_code == 200:
+                # Extract session ID from response headers
+                self._session_id = resp.headers.get("mcp-session-id")
+                logger.debug(f"MCP session initialized: {self._session_id}")
+        except Exception as e:
+            logger.warning(f"Failed to initialize MCP session: {e}")
+
     async def stop(self) -> None:
         """Stop the client and flush remaining events."""
         self._running = False
@@ -69,59 +99,81 @@ class TemporalEventStoreClient:
         if self._client:
             await self._client.aclose()
         logger.info("TemporalEventStoreClient stopped")
-    
+
     async def record_event(self, event: DreamEvent) -> None:
         """Add event to buffer for batch writing."""
         self._buffer.append(event)
         if len(self._buffer) >= self.config.batch_size:
             await self._flush_buffer()
-    
+
     async def _periodic_flush(self) -> None:
         """Periodically flush buffer."""
         while self._running:
             await asyncio.sleep(self.config.flush_interval_seconds)
             if self._buffer:
                 await self._flush_buffer()
-    
+
     async def _flush_buffer(self) -> None:
-        """Flush buffer to temporal store."""
+        """Flush buffer to temporal store via MCP tools."""
         if not self._buffer or not self._client:
             return
-        
+
         events = self._buffer.copy()
         self._buffer.clear()
-        
-        # Convert to temporal store format
-        records = []
+
+        # Write each event via MCP store_fact tool
         for event in events:
-            records.append({
-                "event_id": event.event_id,
-                "event_type": event.event_type,
-                "timestamp": event.timestamp.isoformat(),
-                "cycle_number": event.cycle_number,
-                "payload": event.payload,
-                "metadata": event.metadata,
-            })
-        
-        # Write to temporal store
-        for attempt in range(self.config.max_retries):
-            try:
-                resp = await self._client.post(
-                    f"{self.config.base_url}/events/batch",
-                    json={"records": records},
-                )
-                resp.raise_for_status()
-                logger.debug(f"Flushed {len(events)} dream events to temporal store")
-                return
-            except Exception as e:
-                logger.warning(f"Temporal store write attempt {attempt + 1} failed: {e}")
-                if attempt < self.config.max_retries - 1:
-                    await asyncio.sleep(self.config.retry_backoff * (attempt + 1))
-                else:
-                    logger.error(f"Failed to flush {len(events)} events after {self.config.max_retries} attempts")
-                    # Re-add to buffer for retry
-                    self._buffer = events + self._buffer
-    
+            for attempt in range(self.config.max_retries):
+                try:
+                    await self._mcp_store_fact(event)
+                    break
+                except Exception as e:
+                    logger.warning(f"MCP store_fact attempt {attempt + 1} failed: {e}")
+                    if attempt < self.config.max_retries - 1:
+                        await asyncio.sleep(self.config.retry_backoff * (attempt + 1))
+                    else:
+                        logger.error(f"Failed to store event {event.event_id} after {self.config.max_retries} attempts")
+                        # Re-add to buffer for retry
+                        self._buffer = events + self._buffer
+
+    async def _mcp_store_fact(self, event: DreamEvent) -> None:
+        """Store a single event via MCP store_fact tool."""
+        if not self._client:
+            raise RuntimeError("HTTP client not initialized")
+
+        # Prepare content and tags
+        content = f"{event.event_type}: {json.dumps(event.payload)}"
+        tags = [event.event_type, f"cycle_{event.cycle_number}"] + list(event.metadata.get("tags", []))
+        occurred_at = event.timestamp.isoformat()
+
+        # Call MCP store_fact tool
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {
+                "name": "store_fact",
+                "arguments": {
+                    "content": content,
+                    "tags": tags,
+                    "source": "dream_cycle",
+                    "occurred_at": occurred_at
+                }
+            },
+            "id": 2
+        }
+
+        headers = {"Content-Type": "application/json"}
+        if self._session_id:
+            headers["mcp-session-id"] = self._session_id
+
+        resp = await self._client.post(
+            f"{self.config.base_url}/mcp",
+            json=payload,
+            headers=headers
+        )
+        resp.raise_for_status()
+        logger.debug(f"Stored event {event.event_id} via MCP")
+
     async def query_cycle_history(
         self,
         cycle_number: Optional[int] = None,
@@ -130,43 +182,117 @@ class TemporalEventStoreClient:
         event_types: Optional[list[str]] = None,
         limit: int = 100,
     ) -> list[DreamEvent]:
-        """Query dream cycle history."""
+        """Query dream cycle history via MCP query_facts tool."""
         if not self._client:
             return []
-        
-        params = {"limit": limit}
+
+        # Build query string
+        query_parts = []
         if cycle_number is not None:
-            params["cycle_number"] = cycle_number
-        if start_time:
-            params["start_time"] = start_time.isoformat()
-        if end_time:
-            params["end_time"] = end_time.isoformat()
+            query_parts.append(f"cycle_{cycle_number}")
         if event_types:
-            params["event_types"] = ",".join(event_types)
-        
+            query_parts.extend(event_types)
+        query = " ".join(query_parts) if query_parts else "dream_cycle"
+
+        # Call MCP query_facts tool
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {
+                "name": "query_facts",
+                "arguments": {
+                    "query": query,
+                    "limit": limit,
+                    "tags": event_types
+                }
+            },
+            "id": 3
+        }
+
+        headers = {"Content-Type": "application/json"}
+        if self._session_id:
+            headers["mcp-session-id"] = self._session_id
+
         try:
-            resp = await self._client.get(
-                f"{self.config.base_url}/events/query",
-                params=params,
+            resp = await self._client.post(
+                f"{self.config.base_url}/mcp",
+                json=payload,
+                headers=headers
             )
             resp.raise_for_status()
-            data = resp.json()
+            
+            # Parse SSE response
+            content = resp.text
+            
+            # Extract JSON from SSE format: "event: message\r\ndata: {...}\r\n\r\n"
+            data = None
+            for line in content.split('\n'):
+                if line.startswith('data: '):
+                    try:
+                        data = json.loads(line[6:])
+                        break
+                    except json.JSONDecodeError:
+                        continue
+            
+            if data is None:
+                # Try parsing as plain JSON
+                try:
+                    data = json.loads(content)
+                except json.JSONDecodeError:
+                    logger.error(f"Failed to parse response: {content[:200]}")
+                    return []
+            
+            # Parse results from MCP response
+            result = data.get("result", {})
+            
+            # Handle different response structures
+            if isinstance(result, dict):
+                # Structured content from FastMCP
+                structured = result.get("structuredContent", {})
+                facts = structured.get("results", [])
+            elif isinstance(result, list):
+                facts = result
+            else:
+                facts = []
             
             events = []
-            for record in data.get("records", []):
+            for fact in facts:
+                # Parse fact back to DreamEvent
+                content = fact.get("content", "")
+                tags = fact.get("tags", [])
+                occurred_at = fact.get("occurred_at")
+                
+                # Extract event type and cycle from tags
+                event_type = "unknown"
+                cycle_number = 0
+                for tag in tags:
+                    if tag.startswith("cycle_"):
+                        try:
+                            cycle_number = int(tag[6:])
+                        except ValueError:
+                            pass
+                    elif tag not in ("dream_cycle",):
+                        event_type = tag
+                
+                try:
+                    timestamp = datetime.fromisoformat(occurred_at) if occurred_at else datetime.now(UTC)
+                except (ValueError, TypeError):
+                    timestamp = datetime.now(UTC)
+                
                 events.append(DreamEvent(
-                    event_id=record["event_id"],
-                    event_type=record["event_type"],
-                    timestamp=datetime.fromisoformat(record["timestamp"]),
-                    cycle_number=record["cycle_number"],
-                    payload=record["payload"],
-                    metadata=record.get("metadata", {}),
+                    event_id=fact.get("fact_id", str(uuid.uuid4())),
+                    event_type=event_type,
+                    timestamp=timestamp,
+                    cycle_number=cycle_number,
+                    payload={"content": content},
+                    metadata={"tags": tags},
                 ))
+            
             return events
         except Exception as e:
             logger.error(f"Query failed: {e}")
             return []
-    
+
     async def get_cycle_summary(self, cycle_number: int) -> Optional[dict]:
         """Get complete summary of a dream cycle."""
         events = await self.query_cycle_history(cycle_number=cycle_number, limit=1000)
@@ -227,9 +353,19 @@ class TemporalEventStoreClient:
         return trends[-cycles:]
 
 
+async def create_temporal_integration(dream_cycle, config: TemporalStoreConfig = None) -> tuple:
+    """Create and start temporal integration."""
+    temporal_client = TemporalEventStoreClient(config)
+    await temporal_client.start()
+    
+    integration = DreamCycleTemporalIntegration(dream_cycle, temporal_client)
+    
+    return integration, temporal_client
+
+
 class DreamCycleTemporalIntegration:
     """Integrates DreamCycle with temporal event store."""
-    
+
     def __init__(
         self,
         dream_cycle,  # DreamCycle instance
@@ -238,12 +374,12 @@ class DreamCycleTemporalIntegration:
         self.dream_cycle = dream_cycle
         self.temporal_client = temporal_client
         self._cycle_counter = 0
-    
+
     async def run_dream_cycle_with_temporal(self) -> Any:
         """Run dream cycle with full temporal event logging."""
         self._cycle_counter += 1
         cycle_number = self._cycle_counter
-        
+
         # Record start
         await self.temporal_client.record_event(DreamEvent(
             event_id=str(uuid.uuid4()),
@@ -252,10 +388,10 @@ class DreamCycleTemporalIntegration:
             cycle_number=cycle_number,
             payload={"config": str(self.dream_cycle.config)},
         ))
-        
+
         # Run NREM phase with logging
         nrem_result = await self.dream_cycle._run_nrem_phase()
-        
+
         if nrem_result.phi_result:
             await self.temporal_client.record_event(DreamEvent(
                 event_id=str(uuid.uuid4()),
@@ -268,7 +404,7 @@ class DreamCycleTemporalIntegration:
                     "computation_time_ms": nrem_result.phi_result.computation_time_ms,
                 },
             ))
-        
+
         await self.temporal_client.record_event(DreamEvent(
             event_id=str(uuid.uuid4()),
             event_type="nrem_phase",
@@ -280,10 +416,10 @@ class DreamCycleTemporalIntegration:
                 "success": nrem_result.success,
             },
         ))
-        
+
         # Run REM phase with logging
         rem_result = await self.dream_cycle._run_rem_phase(nrem_result)
-        
+
         await self.temporal_client.record_event(DreamEvent(
             event_id=str(uuid.uuid4()),
             event_type="rem_phase",
@@ -296,7 +432,7 @@ class DreamCycleTemporalIntegration:
                 "success": rem_result.success,
             },
         ))
-        
+
         if rem_result.concepts_crystallized > 0:
             await self.temporal_client.record_event(DreamEvent(
                 event_id=str(uuid.uuid4()),
@@ -308,18 +444,18 @@ class DreamCycleTemporalIntegration:
                     "concepts_crystallized": rem_result.concepts_crystallized,
                 },
             ))
-        
+
         # Apply phi feedback with logging
         if nrem_result.phi_result:
             await self.dream_cycle._apply_phi_feedback(nrem_result.phi_result, rem_result.mice_explored)
-            
+
             # Get feedback details from state vector
             feedback_details = {}
             if hasattr(self.dream_cycle, '_last_state_vector') and self.dream_cycle._last_state_vector:
                 sv = self.dream_cycle._last_state_vector
                 if hasattr(sv, 'phi_history') and sv.phi_history:
                     feedback_details = sv.phi_history[-1] if sv.phi_history else {}
-            
+
             await self.temporal_client.record_event(DreamEvent(
                 event_id=str(uuid.uuid4()),
                 event_type="phi_feedback",
@@ -327,11 +463,11 @@ class DreamCycleTemporalIntegration:
                 cycle_number=cycle_number,
                 payload=feedback_details,
             ))
-        
+
         # Complete the rest of the dream cycle
         logs = await self.dream_cycle._collect_logs()
         hypotheses = await self.dream_cycle._recall_hypotheses()
-        
+
         context = {
             "evolution_vector": self.dream_cycle.soul_manager.get_evolution_vector(),
             "identity_anchors": self.dream_cycle.soul_manager.get_identity_anchors(),
@@ -340,16 +476,16 @@ class DreamCycleTemporalIntegration:
             "stress_level": self.dream_cycle._calculate_stress_level(logs),
             "phi_result": nrem_result.phi_result if hasattr(nrem_result, 'phi_result') else None,
         }
-        
+
         synthesis = await self.dream_cycle.bicameral.run_deliberation(context)
-        
+
         self.dream_cycle.soul_manager.save(synthesis.evolution_updates)
-        
+
         identity_md = await self.dream_cycle._generate_identity_md(synthesis, context)
-        
+
         await self.dream_cycle._compact_future_letters()
         await self.dream_cycle._retain_dream_results(synthesis, identity_md, nrem_result, rem_result)
-        
+
         # Record completion
         from identity.dream import DreamResult
         result = DreamResult(
@@ -363,7 +499,7 @@ class DreamCycleTemporalIntegration:
             mice_explored=rem_result.mice_explored,
             concepts_crystallized=rem_result.concepts_crystallized,
         )
-        
+
         await self.temporal_client.record_event(DreamEvent(
             event_id=str(uuid.uuid4()),
             event_type="dream_cycle_complete",
@@ -377,7 +513,7 @@ class DreamCycleTemporalIntegration:
                 "concepts_crystallized": result.concepts_crystallized,
             },
         ))
-        
+
         return result
 
 
@@ -385,9 +521,9 @@ async def create_temporal_integration(dream_cycle, config: TemporalStoreConfig =
     """Create and start temporal integration."""
     temporal_client = TemporalEventStoreClient(config)
     await temporal_client.start()
-    
+
     integration = DreamCycleTemporalIntegration(dream_cycle, temporal_client)
-    
+
     return integration, temporal_client
 
 
@@ -395,7 +531,7 @@ if __name__ == "__main__":
     async def test():
         config = TemporalStoreConfig()
         client = TemporalEventStoreClient(config)
-        
+
         # Test event creation
         event = DreamEvent(
             event_id=str(uuid.uuid4()),
@@ -404,8 +540,8 @@ if __name__ == "__main__":
             cycle_number=1,
             payload={"test": "data"},
         )
-        
+
         print(f"DreamEvent: {event.event_type} cycle={event.cycle_number}")
         print("TemporalEventStoreClient created successfully")
-    
+
     asyncio.run(test())
