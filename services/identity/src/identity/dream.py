@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Optional
 
 import httpx
+import numpy as np
 
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
@@ -107,7 +108,7 @@ class DreamCycle:
 
         # Apply PRERS feedback from Φ/IIT
         if hasattr(nrem_result, 'phi_result') and nrem_result.phi_result:
-            self._apply_phi_feedback(nrem_result.phi_result, rem_result.mice if 'rem_result' in locals() else [])
+            self._apply_phi_feedback(nrem_result.phi_result, rem_result.mice_explored if 'rem_result' in locals() else [])
 
         self.soul_manager.save(synthesis.evolution_updates)
 
@@ -136,8 +137,19 @@ class DreamCycle:
             # Load current state vector
             state_vector = await self._load_state_vector()
             
+            # Extract coupling matrix and node states for Φ computation
+            coupling_matrix = self._build_coupling_matrix(state_vector)
+            node_states = self._build_node_states(state_vector)
+            
             # Compute Φ
-            phi_result = await self.phi_monitor.compute_phi(state_vector)
+            phi_dict = await self.phi_monitor.compute_phi(coupling_matrix, node_states)
+            phi_result = PhiResult(
+                phi=phi_dict['phi'],
+                mice=phi_dict['mice'],
+                computation_time_ms=phi_dict['computation_time_ms'],
+                subsets_evaluated=phi_dict['subsets_evaluated'],
+                partitions_evaluated=phi_dict['partitions_evaluated'],
+            )
             
             # Synaptic downscaling informed by Φ
             await self._synaptic_downscaling(phi_result)
@@ -162,6 +174,46 @@ class DreamCycle:
                 success=False,
                 details={"error": str(e)}
             )
+
+    def _build_coupling_matrix(self, state_vector) -> np.ndarray:
+        """Build 5x5 voice-to-voice coupling matrix from StateVector."""
+        import numpy as np
+        voices = ["tatsuya", "miyuki", "erika", "mikihiko", "pixie"]
+        matrix = np.zeros((5, 5))
+        
+        # Map voices to indices
+        voice_to_idx = {v: i for i, v in enumerate(voices)}
+        
+        # Fill matrix from active_couplings
+        # active_couplings keys are coupling types like "tactical_A_W", "ethical_A_O", etc.
+        # Map coupling types to voice pairs
+        coupling_to_voices = {
+            "tactical_A_W": ("erika", "tatsuya"),
+            "ethical_A_O": ("miyuki", "tatsuya"),
+            "exploratory_A_W": ("pixie", "erika"),
+            "pattern_A_W": ("mikihiko", "tatsuya"),
+        }
+        
+        for coupling_type, strength in state_vector.active_couplings.items():
+            if coupling_type in coupling_to_voices:
+                v1, v2 = coupling_to_voices[coupling_type]
+                i, j = voice_to_idx[v1], voice_to_idx[v2]
+                matrix[i, j] = max(matrix[i, j], strength)
+                matrix[j, i] = max(matrix[j, i], strength)  # symmetric
+        
+        return matrix
+
+    def _build_node_states(self, state_vector) -> np.ndarray:
+        """Build 5-element node states array from PRERS scores."""
+        import numpy as np
+        prers = state_vector.prers_scores
+        return np.array([
+            prers.get("architectural_clarity", 0.5),  # Tatsuya
+            prers.get("ethical_clarity", 0.5),        # Miyuki
+            prers.get("tactical_A_W", 0.5),           # Erika
+            prers.get("pattern_A_W", 0.5),            # Mikihiko
+            prers.get("exploratory_A_W", 0.5),        # Pixie
+        ])
 
     async def _run_rem_phase(self, nrem_result: 'DreamPhaseResult') -> 'DreamPhaseResult':
         """REM Phase: IIT cause-effect repertoire exploration (conditional on Φ)."""
@@ -287,7 +339,7 @@ class DreamCycle:
     async def _synaptic_downscaling(self, phi_result) -> None:
         pass
 
-    def _apply_phi_feedback(self, phi_result, mice: list) -> None:
+    def _apply_phi_feedback(self, phi_result, mice: int | list) -> None:
         pass
 
     # ============================================================
