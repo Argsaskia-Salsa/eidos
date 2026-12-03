@@ -272,6 +272,81 @@ class ShadowSimulator:
         """Register a tick step handler."""
         self._step_handlers.append(handler)
     
+    async def _run_tick_step(self, state: ShadowStateVector):
+        """Run a single tick step with LLM integration for counterfactual reasoning."""
+        # 1. Generate LLM prompt for counterfactual reasoning
+        prompt = self._build_tick_prompt(state)
+        
+        # 2. Get LLM response (cached or fresh)
+        llm_response = await self.llm_gateway.complete(prompt, max_tokens=256)
+        
+        # 3. Parse LLM response and update state
+        self._apply_llm_response(state, llm_response)
+        
+        # 4. Run registered step handlers
+        for handler in self._step_handlers:
+            try:
+                await handler(state)
+            except Exception as e:
+                print(f"Step handler error: {e}")
+    
+    def _build_tick_prompt(self, state: ShadowStateVector) -> str:
+        """Build prompt for LLM counterfactual reasoning."""
+        prompt = f"""You are simulating a counterfactual dream cycle tick.
+
+Current State:
+- Valence: {state.valence:.2f}
+- Arousal: {state.arousal:.2f}
+- Clarity: {state.clarity:.2f}
+- Active Couplings: {state.active_couplings}
+- PRERS Scores: {state.prers_scores}
+- Active Goals: {len(state.active_goals)} goals
+
+Simulate one tick of counterfactual reasoning:
+1. Which voice would be most activated?
+2. How would the couplings shift?
+3. What PRERS dimensions would change?
+4. What is the predicted next state?
+
+Respond with a JSON object:
+{{
+  "dominant_voice": "voice_id",
+  "coupling_shifts": {{"coupling_type": delta}},
+  "prers_shifts": {{"dimension": delta}},
+  "reasoning": "brief explanation"
+}}"""
+        return prompt
+    
+    def _apply_llm_response(self, state: ShadowStateVector, llm_response: str):
+        """Parse LLM response and update state."""
+        import json
+        try:
+            # Try to extract JSON from response
+            import re
+            json_match = re.search(r'\{.*\}', llm_response, re.DOTALL)
+            if json_match:
+                response_data = json.loads(json_match.group())
+                
+                # Apply coupling shifts
+                if "coupling_shifts" in response_data:
+                    for coupling_type, delta in response_data["coupling_shifts"].items():
+                        if coupling_type in state.active_couplings:
+                            state.active_couplings[coupling_type] = max(0.0, min(1.0, 
+                                state.active_couplings.get(coupling_type, 0.5) + delta))
+                
+                # Apply PRERS shifts
+                if "prers_shifts" in response_data:
+                    for dim, delta in response_data["prers_shifts"].items():
+                        if dim in state.prers_scores:
+                            state.prers_scores[dim] = max(0.0, min(1.0, 
+                                state.prers_scores.get(dim, 0.5) + delta))
+                
+                # Track dominant voice (for logging)
+                state._last_dominant_voice = response_data.get("dominant_voice", "unknown")
+                
+        except Exception as e:
+            print(f"LLM response parsing error: {e}")
+
     async def run_counterfactual(
         self,
         initial_state: Any,  # Production StateVector
@@ -368,42 +443,86 @@ class ShadowSimulator:
 
 
 class MockLLMGateway:
-    """Mocked LLM Gateway with cache."""
+    """Mocked LLM Gateway with cache and budget tracking."""
     
     def __init__(self, simulator):
         self.simulator = simulator
         self._cache = {}
         self.call_count = 0
+        self._local_model = None
+    
+    def _get_from_cache(self, key: str) -> Optional[str]:
+        if key not in self._cache:
+            return None
+        value, timestamp = self._cache[key]
+        if time.time() - timestamp > 86400:  # 24h TTL
+            del self._cache[key]
+            return None
+        return value
+    
+    def _put_to_cache(self, key: str, value: str):
+        self._cache[key] = (value, time.time())
+        if len(self._cache) > 10000:
+            oldest = next(iter(self._cache))
+            del self._cache[oldest]
     
     async def complete(self, prompt: str, **kwargs) -> str:
-        # Check cache
-        if prompt in self._cache:
-            return self._cache[prompt]
+        """Complete prompt using cache or local model."""
+        # Check cache first
+        cached = self._get_from_cache(prompt)
+        if cached is not None:
+            return cached
         
-        # Budget check
+        # Check budget (per simulation, not global)
         if self.call_count >= 50:
             return "[LLM_BUDGET_EXCEEDED]"
         
         self.call_count += 1
         
-        # Mock response
+        # Try local model
+        if self._local_model is not None and self.simulator.config.use_local_model:
+            try:
+                # response = self._local_model(prompt, max_tokens=256)
+                # return response['choices'][0]['text']
+                pass
+            except Exception as e:
+                print(f"Local model error: {e}")
+        
+        # Fallback: mock response based on prompt pattern
         response = self._mock_response(prompt)
-        self._cache[prompt] = response
+        
+        self._put_to_cache(prompt, response)
         return response
     
+    def _get_cached(self, key: str) -> Optional[str]:
+        if key not in self._cache:
+            return None
+        value, timestamp = self._cache[key]
+        if time.time() - timestamp > 86400:  # 24h TTL
+            del self._cache[key]
+            return None
+        return value
+    
+    def _put_to_cache(self, key: str, value: str):
+        self._cache[key] = (value, time.time())
+        if len(self._cache) > 10000:
+            oldest = next(iter(self._cache))
+            del self._cache[oldest]
+    
     def _mock_response(self, prompt: str) -> str:
+        """Generate mock response based on prompt pattern."""
         prompt_lower = prompt.lower()
         
         if "voice" in prompt.lower() and "respond" in prompt.lower():
-            return "I understand. Let me consider this carefully."
+            return '{"dominant_voice": "erika", "coupling_shifts": {"tactical_A_W": 0.1}, "prers_shifts": {"tactical_A_W": 0.05}, "reasoning": "Erika tactical voice dominates in counterfactual"}'
         elif "coupling" in prompt.lower():
-            return "The coupling strength suggests moderate integration."
+            return '{"dominant_voice": "tatsuya", "coupling_shifts": {"ethical_A_O": 0.1}, "prers_shifts": {"ethical_A_O": 0.05}, "reasoning": "Ethical coupling dominates"}'
         elif "decide" in prompt.lower() or "action" in prompt.lower():
-            return "I recommend proceeding with cautious optimism."
+            return '{"dominant_voice": "erika", "coupling_shifts": {"tactical_A_W": 0.15}, "prers_shifts": {"tactical_A_W": 0.1}, "reasoning": "Tactical action required"}'
         elif "reflect" in prompt.lower() or "think" in prompt.lower():
-            return "On reflection, the coupling structure suggests stability."
+            return '{"dominant_voice": "miyuki", "coupling_shifts": {"ethical_A_O": 0.1}, "prers_shifts": {"ethical_A_O": 0.05}, "reasoning": "Ethical reflection dominates"}'
         else:
-            return "Acknowledged. Continuing simulation."
+            return '{"dominant_voice": "tatsuya", "coupling_shifts": {}, "prers_shifts": {}, "reasoning": "Default strategic mode"}'
     
     def get_call_count(self) -> int:
         return len(self._cache)
