@@ -138,28 +138,46 @@ class StateVector:
     def from_dict(cls, data: dict[str, Any]) -> "StateVector":
         """Deserialize from dictionary."""
         data = data.copy()
-        data["timestamp"] = datetime.fromisoformat(data["timestamp"])
-        if data.get("last_tick"):
-            data["last_tick"] = datetime.fromisoformat(data["last_tick"])
-        if data.get("last_desire_cycle"):
-            data["last_desire_cycle"] = datetime.fromisoformat(data["last_desire_cycle"])
-        if data.get("last_dream_cycle"):
-            data["last_dream_cycle"] = datetime.fromisoformat(data["last_dream_cycle"])
-        data["stress_source"] = StressSource(data["stress_source"])
-        data["agenda"] = [cls._dict_to_goal_spec(g) for g in data.get("agenda", [])]
-        data["scheduled_deliveries"] = [
-            cls._dict_to_scheduled_delivery(d) for d in data.get("scheduled_deliveries", [])
+        # Filter out unknown fields that may have been added by migrations
+        known_fields = {
+            'timestamp', 'last_tick', 'last_desire_cycle', 'last_dream_cycle',
+            'last_curiosity_tick', 'valence', 'arousal', 'clarity', 'stress_level',
+            'stress_source', 'leading_motive', 'coupling_formation_rate',
+            'ethical_A_O_idle_hours', 'valence_gradients', 'prediction_error_rate',
+            'prers_scores', 'active_couplings', 'agenda', 'scheduled_deliveries',
+            'stress_history', 'tick_count', 'curiosity_drive',
+            'curiosity_components', 'curiosity_safety_gate', 'curiosity_modulations',
+            'pixie_weight_modulation', 'goal_spawn_threshold',
+            'phi_history', 'concept_crystallization_log', 'mice_registry',
+            'voice_coupling_matrix'
+        }
+        # Remove unknown fields
+        filtered_data = {k: v for k, v in data.items() if k in known_fields}
+        
+        filtered_data["timestamp"] = datetime.fromisoformat(filtered_data["timestamp"])
+        if filtered_data.get("last_tick"):
+            filtered_data["last_tick"] = datetime.fromisoformat(filtered_data["last_tick"])
+        if filtered_data.get("last_desire_cycle"):
+            filtered_data["last_desire_cycle"] = datetime.fromisoformat(filtered_data["last_desire_cycle"])
+        if filtered_data.get("last_dream_cycle"):
+            filtered_data["last_dream_cycle"] = datetime.fromisoformat(filtered_data["last_dream_cycle"])
+        if filtered_data.get("last_curiosity_tick"):
+            filtered_data["last_curiosity_tick"] = datetime.fromisoformat(filtered_data["last_curiosity_tick"])
+        filtered_data["stress_source"] = StressSource(filtered_data["stress_source"])
+        filtered_data["agenda"] = [cls._dict_to_goal_spec(g) for g in filtered_data.get("agenda", [])]
+        filtered_data["scheduled_deliveries"] = [
+            cls._dict_to_scheduled_delivery(d) for d in filtered_data.get("scheduled_deliveries", [])
         ]
-        data["stress_history"] = [
+        filtered_data["stress_history"] = [
             StressSignal(
                 level=s["level"],
                 source=StressSource(s["source"]),
                 coupling_type=CouplingType(s["coupling_type"]),
                 timestamp=datetime.fromisoformat(s["timestamp"]),
             )
-            for s in data.get("stress_history", [])
+            for s in filtered_data.get("stress_history", [])
         ]
-        return cls(**data)
+        return cls(**filtered_data)
 
     @staticmethod
     def _goal_spec_to_dict(goal: GoalSpec) -> dict[str, Any]:
