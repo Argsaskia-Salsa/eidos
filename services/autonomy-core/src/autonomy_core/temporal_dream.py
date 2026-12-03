@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class TemporalStoreConfig:
     """Configuration for temporal event store integration."""
-    base_url: str = "http://localhost:8769"
+    base_url: str = "http://localhost:8782"
     timeout_seconds: float = 10.0
     batch_size: int = 100
     flush_interval_seconds: float = 5.0

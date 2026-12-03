@@ -20,7 +20,7 @@ class TestTemporalStoreConfig:
     def test_default_config(self):
         """Test default configuration values."""
         config = TemporalStoreConfig()
-        assert config.base_url == "http://localhost:8769"
+        assert config.base_url == "http://localhost:8782"
         assert config.timeout_seconds == 10.0
         assert config.batch_size == 100
         assert config.flush_interval_seconds == 5.0
@@ -54,7 +54,7 @@ class TestTemporalEventStoreClient:
     @pytest.fixture
     def config(self):
         return TemporalStoreConfig(
-            base_url="http://localhost:8769",
+            base_url="http://localhost:8782",
             batch_size=2,
             flush_interval_seconds=1.0,
         )
