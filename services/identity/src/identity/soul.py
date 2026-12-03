@@ -1,4 +1,6 @@
-"""SoulManager - Manages SOUL.md persistence and identity evolution."""
+"""
+SoulManager - Manages SOUL.md persistence and identity evolution.
+"""
 
 import os
 import tempfile
@@ -21,6 +23,7 @@ identity_anchors:
   unresolved:
     - "Tatsuya (guarded crush)"
     - "Chiba clan (bastard daughter)"
+irreducible_core: []
 last_updated: 0
 """
 
@@ -39,6 +42,7 @@ class SoulManager:
         self._identity_anchors: dict[str, Any] = {}
         self._last_updated: float = 0.0
         self._loaded = False
+        self._irreducible_core: list[dict] = []
 
     def load(self) -> dict[str, Any]:
         """Load and parse SOUL.md, extracting evolution_vector, identity_anchors, and last_updated."""
@@ -46,7 +50,6 @@ class SoulManager:
             self._ensure_parent_dir()
             self._write_default()
             return self.load()
-
         content = self.soul_path.read_text(encoding="utf-8")
         parsed = yaml.safe_load(content)
 
@@ -55,25 +58,43 @@ class SoulManager:
 
         self._evolution_vector = parsed.get("evolution_vector", {})
         self._identity_anchors = parsed.get("identity_anchors", {})
+        self._irreducible_core = parsed.get("irreducible_core", [])
         self._last_updated = parsed.get("last_updated", 0.0)
         self._loaded = True
 
         return {
             "evolution_vector": self._evolution_vector.copy(),
             "identity_anchors": self._identity_anchors.copy(),
+            "irreducible_core": self._irreducible_core.copy(),
             "last_updated": self._last_updated,
         }
 
-    def save(self, evolution_updates: dict[str, float]) -> None:
-        """Update evolution_vector by adding increments (can be negative) and atomically write SOUL.md."""
+    def save(self, evolution_updates: dict[str, float], crystallized_concepts: list[dict] = None) -> None:
+        """Update evolution_vector by setting values (clamped to [0, 1]) and atomically write SOUL.md.
+
+        Args:
+            evolution_updates: Dictionary of dimension -> new values (will be clamped to [0, 1])
+            crystallized_concepts: Optional list of crystallized concepts to add to irreducible_core
+        """
         if not self._loaded:
             self.load()
 
-        for key, increment in evolution_updates.items():
-            current = self._evolution_vector.get(key, 0.0)
-            # Add increment to current value, clamp to [0, 1]
-            # Negative increments are allowed and will decrease the value
-            self._evolution_vector[key] = max(0.0, min(1.0, current + increment))
+        for key, value in evolution_updates.items():
+            # Set value directly, clamp to [0, 1]
+            self._evolution_vector[key] = max(0.0, min(1.0, value))
+
+        # Handle crystallized concepts
+        if crystallized_concepts:
+            for concept in crystallized_concepts:
+                # Check if concept already exists (by concept_id)
+                existing_ids = {c.get('concept_id') for c in self._irreducible_core}
+                if concept.get('concept_id') not in existing_ids:
+                    concept['crystallized_at'] = time.time()
+                    self._irreducible_core.append(concept)
+
+        self._last_updated = time.time()
+
+        irreducible_core = self._irreducible_core.copy()
 
         self._last_updated = time.time()
 
@@ -81,6 +102,7 @@ class SoulManager:
             "evolution_vector": self._evolution_vector,
             "identity_anchors": self._identity_anchors,
             "last_updated": self._last_updated,
+            "irreducible_core": self._irreducible_core,
         }
 
         content = yaml.dump(data, default_flow_style=False, sort_keys=False, allow_unicode=True)
@@ -141,6 +163,12 @@ class SoulManager:
         if not self._loaded:
             self.load()
         return self._last_updated
+
+    def get_irreducible_core(self) -> list[dict]:
+        """Return crystallized concepts (irreducible core)."""
+        if not self._loaded:
+            self.load()
+        return self._irreducible_core.copy()
 
     def _ensure_parent_dir(self) -> None:
         """Ensure parent directory exists."""

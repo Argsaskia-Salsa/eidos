@@ -334,7 +334,18 @@ class DreamCycle:
         return True  # Simplified
 
     async def _crystallize_concept(self, concept: dict):
-        pass
+        """Crystallize a concept into SOUL.md's irreducible_core."""
+        # Prepare concept for crystallization
+        crystal = {
+            "concept_id": f"mice_{hash(tuple(sorted(concept.get('elements', []))))}",
+            "phi": concept.get('phi', 0),
+            "elements": concept.get('elements', []),
+            "crystallized_at": time.time(),
+            "cause_summary": f"MICE with phi={concept.get('phi', 0):.2f}",
+            "effect_summary": f"Elements {concept.get('elements', [])} form stable concept",
+        }
+        # Save to SOUL.md via SoulManager
+        self.soul_manager.save({}, crystallized_concepts=[crystal])
 
     async def _synaptic_downscaling(self, phi_result) -> None:
         pass

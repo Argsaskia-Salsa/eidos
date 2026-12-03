@@ -125,4 +125,5 @@ identity_anchors:
 
         content = temp_soul_path.read_text(encoding="utf-8")
         assert "architectural_clarity: 0.7" in content
+        assert "irreducible_core:" in content
         assert content.count("evolution_vector:") == 1
