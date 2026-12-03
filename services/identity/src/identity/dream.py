@@ -5,6 +5,7 @@ NREM Phase: Φ computation + synaptic downscaling
 REM Phase: IIT cause-effect repertoire exploration (conditional on Φ > threshold)
 """
 
+import logging
 import time
 import uuid
 from dataclasses import dataclass
@@ -24,6 +25,13 @@ sys.path.insert(0, "/home/erika/projects/eidos/services/autonomy-core/src")
 
 from autonomy_core.phi_monitor import PhiMonitor, PhiResult
 from autonomy_core.simulation.shadow_simulator import ShadowSimulator, SimulationConfig
+from autonomy_core.phi_feedback_gate import (
+    PhiFeedbackConfig,
+    PhiFeedbackResult,
+    apply_phi_feedback,
+)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -79,10 +87,17 @@ class DreamCycle:
         self.crystallization_phi_threshold = 0.3
         self.crystallization_stability_threshold = 0.8
         self.min_consecutive_cycles = 3
+        
+        # PRERS ↔ Φ Feedback configuration
+        self.phi_feedback_config = PhiFeedbackConfig()
+        self.dream_cycle_count = 0
 
     async def run_dream_cycle(self) -> DreamResult:
         """Execute full nightly dream cycle v2: NREM → REM."""
         self.soul_manager.load()
+        
+        # Increment dream cycle counter for feedback cooldown
+        self.dream_cycle_count += 1
 
         # Phase 1: NREM - Φ computation + synaptic downscaling
         nrem_result = await self._run_nrem_phase()
@@ -108,7 +123,7 @@ class DreamCycle:
 
         # Apply PRERS feedback from Φ/IIT
         if hasattr(nrem_result, 'phi_result') and nrem_result.phi_result:
-            self._apply_phi_feedback(nrem_result.phi_result, rem_result.mice_explored if 'rem_result' in locals() else [])
+            await self._apply_phi_feedback(nrem_result.phi_result, rem_result.mice_explored if 'rem_result' in locals() else [])
 
         self.soul_manager.save(synthesis.evolution_updates)
 
@@ -281,6 +296,10 @@ class DreamCycle:
         sv = StateVector()
         sv.prers_scores = self._get_current_prers()
         sv.active_couplings = self._get_active_couplings()
+        
+        # Store for feedback gate
+        self._last_state_vector = sv
+        
         return sv
 
     def _get_current_prers(self) -> dict:
@@ -350,8 +369,36 @@ class DreamCycle:
     async def _synaptic_downscaling(self, phi_result) -> None:
         pass
 
-    def _apply_phi_feedback(self, phi_result, mice: int | list) -> None:
-        pass
+    async def _apply_phi_feedback(self, phi_result, mice_explored: int | list) -> None:
+        """Apply PRERS ↔ Φ feedback using explicit gated feedback."""
+        if not hasattr(self, '_last_state_vector') or not self._last_state_vector:
+            return
+        
+        if not phi_result:
+            return
+            
+        # Get MICE list from phi_result
+        mice = getattr(phi_result, 'mice', [])
+        
+        # Get crystallized concepts from SOUL.md
+        crystallized_concepts = self.soul_manager.get_irreducible_core()
+        
+        # Apply feedback
+        feedback_result = await apply_phi_feedback(
+            state_vector=self._last_state_vector,
+            phi_result=phi_result,
+            mice=mice,
+            crystallized_concepts=crystallized_concepts,
+            dream_cycle_count=self.dream_cycle_count,
+            config=self.phi_feedback_config,
+        )
+        
+        # Log the feedback result
+        if feedback_result.updates:
+            logger.info(
+                "DreamCycle: Applied Φ→PRERS feedback (cycle=%d): %s",
+                self.dream_cycle_count, feedback_result.reasons
+            )
 
     # ============================================================
     # Original DreamCycle methods (preserved from v1)

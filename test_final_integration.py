@@ -49,9 +49,13 @@ async def main():
 
     # 4. Cost Tracker
     from autonomy_core.llm_cost_tracker import LLMCostTracker, CostBudget
+    import os
+    # Clear any existing data BEFORE creating tracker
+    if os.path.exists('/tmp/final_test_integration.jsonl'):
+        os.unlink('/tmp/final_test_integration.jsonl')
     tracker = LLMCostTracker(
         budget=CostBudget(daily_limit_usd=5.0, monthly_limit_usd=100.0),
-        storage_path='/tmp/final_test.jsonl'
+        storage_path='/tmp/final_test_integration.jsonl'
     )
     tracker.record_call(model='anthropic/claude-3.5-sonnet', provider='anthropic', prompt_tokens=1000, completion_tokens=500, latency_ms=1500, endpoint='openrouter', success=True)
     tracker.record_call(model='openai/gpt-4o-mini', provider='openai', prompt_tokens=500, completion_tokens=200, latency_ms=800, endpoint='openrouter', success=True)
@@ -71,7 +75,9 @@ async def main():
 
     # Budget affordability
     from autonomy_core.llm_cost_tracker import LLMCostTracker, CostBudget
-    tracker2 = LLMCostTracker(budget=CostBudget(daily_limit_usd=0.01), storage_path='/tmp/test_afford.jsonl')
+    if os.path.exists('/tmp/test_afford_integration.jsonl'):
+        os.unlink('/tmp/test_afford_integration.jsonl')
+    tracker2 = LLMCostTracker(budget=CostBudget(daily_limit_usd=0.01), storage_path='/tmp/test_afford_integration.jsonl')
     assert tracker2.can_afford_call('openai/gpt-4o-mini', 100, 50) is True
     assert tracker2.can_afford_call('anthropic/claude-3.5-sonnet', 10000, 5000) is False
     print('Budget affordability check: OK')
