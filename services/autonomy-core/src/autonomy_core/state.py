@@ -54,6 +54,12 @@ class StateVector:
     pixie_weight_modulation: float = 1.0
     goal_spawn_threshold: float = 0.5
 
+    # IIT Extensions (Dream Cycle v2)
+    phi_history: list[dict] = field(default_factory=list)
+    concept_crystallization_log: list[dict] = field(default_factory=list)
+    mice_registry: dict[str, dict] = field(default_factory=dict)
+    voice_coupling_matrix: dict[str, dict[str, float]] = field(default_factory=dict)
+
     def to_system_state(self) -> SystemState:
         """Convert to SystemState for MCP calls."""
         return SystemState(

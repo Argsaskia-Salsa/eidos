@@ -10,20 +10,20 @@ Eidos is a modular platform for expressive robotic behaviors, combining natural 
 │   Discord       │     │   (Admission, LLM)   │     │  _bridge Plugin  │
 │   Slack...      │     │                      │     │  (Publisher)     │
 └─────────────────┘     └──────────────────────┘     └─────────┬────────┘
-                                                                │ HTTP POST /events
-                                                                ▼
+                                                               │ HTTP POST /events
+                                                               ▼
 ┌─────────────────┐     ┌──────────────────────┐     ┌──────────────────┐
 │   LED Stream    │◀────│                      │     │                  │
 │   (WS 8772)     │     │    reflexd           │◀────│  /events         │
 │   (HTTP 8773)   │     │  (Event Processor)   │     │  /events/stream  │
 └─────────────────┘     └──────────────────────┘     │  (WebSocket)     │
-                                                      └────────┬─────────┘
-                                                               │
-                                                               ▼
-                                                      ┌──────────────────┐
-                                                      │  Debug UI        │
-                                                      │  (Browser)       │
-                                                      └──────────────────┘
+                                                     └────────┬─────────┘
+                                                              │
+                                                              ▼
+                                                     ┌──────────────────┐
+                                                     │  Debug UI        │
+                                                     │  (Browser)       │
+                                                     └──────────────────┘
 ```
 
 ### Components
