@@ -1,7 +1,6 @@
 [Unit]
 Description=Eidos Predict-Learn Service
-After=network.target hindsight.service
-Requires=hindsight.service
+After=network.target
 
 [Service]
 Type=simple

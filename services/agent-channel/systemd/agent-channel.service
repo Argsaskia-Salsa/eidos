@@ -1,0 +1,17 @@
+[Unit]
+Description=Eidos Agent Channel SSE Server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/agent-channel
+ExecStart=%h/projects/eidos/.venv/bin/python -m agent_channel.server
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONPATH=%h/projects/eidos/services/agent-channel/src:%h/projects/eidos
+EnvironmentFile=%h/projects/eidos/services/agent-channel/.env
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

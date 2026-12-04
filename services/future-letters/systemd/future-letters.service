@@ -1,11 +1,11 @@
 [Unit]
 Description=Eidos Future Letters Service
-After=network.target autonomy-core.service
-Requires=autonomy-core.service
+After=network.target
+Wants=autonomy-core.service
 
 [Service]
 Type=simple
-ExecStart=%h/projects/eidos/.venv/bin/python -m future_letters.mcp_server
+ExecStart=%h/projects/eidos/.venv/bin/python -m future_letters.mcp_server --transport streamable-http --port 8786
 WorkingDirectory=%h/projects/eidos/services/future-letters
 Environment=PYTHONPATH=%h/projects/eidos/services/future-letters/src
 Restart=on-failure
