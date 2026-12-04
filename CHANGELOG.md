@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phase 2C: Affective Neuroscience** ✅ COMPLETE — Panksepp's 7 Systems (SEEKING, RAGE, FEAR, LUST, CARE, PANIC/GRIEF, PLAY), Interoception, Allostasis
 
 ### Planned
-- PRERS service (optional, feature flag)
-- Generative FS service (optional, feature flag)
+- PRERS service (optional, feature flag) ✅ COMPLETE
+- Generative FS service (optional, feature flag) ✅ COMPLETE
 - Prometheus metrics / OpenTelemetry integration
 - Health endpoints on all MCP servers
