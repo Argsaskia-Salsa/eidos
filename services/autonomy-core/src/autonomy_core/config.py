@@ -75,6 +75,10 @@ class AutonomyConfig(BaseServiceSettings):
         default=0.7, ge=0.0, le=2.0, description="LLM sampling temperature"
     )
 
+    social_bonds: dict[str, float] = Field(
+        default_factory=dict, description="Social bond strengths with other agents (0.0-1.0)"
+    )
+
     mcp_timeout: float = Field(default=30.0, ge=0.1, description="MCP call timeout in seconds")
     mcp_max_retries: int = Field(default=3, ge=0, description="Max MCP call retries")
 

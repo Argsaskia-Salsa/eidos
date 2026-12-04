@@ -13,6 +13,7 @@ from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
+from autonomy_core.social import EmpathyEngine, MirrorNeuronSystem, TheoryOfMind, EmpathyTrigger
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector, StressSignal
 
@@ -38,6 +39,7 @@ class TickResult:
     state_persisted: bool = False
     dream_cycle_triggered: bool = False
     error: str | None = None
+    social_cognition: dict[str, Any] | None = None
 
 
 class AutonomousCore:
@@ -72,6 +74,15 @@ class AutonomousCore:
         self.reflexd_client = reflexd_client
         self.temporal_store_client = temporal_store_client
         self.curiosity_client = curiosity_client
+
+        # Phase 2A: Social Cognition modules
+        self.theory_of_mind = TheoryOfMind(self_agent_id="autonomy_core")
+        self.mirror_neurons = MirrorNeuronSystem(self_agent_id="autonomy_core")
+        self.empathy_engine = EmpathyEngine(self_agent_id="autonomy_core")
+
+        # Initialize social bonds from config
+        for agent_id, bond_strength in config.social_bonds.items():
+            self.empathy_engine.set_social_bond(agent_id, bond_strength)
 
         self._tick_count = 0
         self._running = False
@@ -113,6 +124,10 @@ class AutonomousCore:
             system_state.valence = mass.get("valence", system_state.valence)
             system_state.arousal = mass.get("arousal", system_state.arousal)
             system_state.clarity = mass.get("clarity", system_state.clarity)
+
+            # Phase 2A: Process social cognition
+            social_result = await self._process_social_cognition(system_state, external_input)
+            result.social_cognition = social_result
 
             desire_cycle_run = await self._maybe_run_desire_cycle(system_state)
             result.desire_cycle_run = desire_cycle_run
@@ -197,6 +212,102 @@ class AutonomousCore:
                 synthesized_mass={},
                 stress_level=system_state.stress_level,
             )
+
+    async def _process_social_cognition(self, system_state: SystemState, external_input: dict[str, Any] | None) -> dict[str, Any]:
+        """
+        Process social cognition: observe agents, simulate actions, empathize.
+
+        This runs each tick to maintain social awareness.
+        """
+        social_result = {
+            "agents_observed": 0,
+            "simulations_generated": 0,
+            "empathy_responses": 0,
+            "compassion_actions": 0
+        }
+
+        # Extract observed agents from external input or system state
+        observed_agents = external_input.get("observed_agents", []) if external_input else []
+
+        # Also check for agent interactions in active couplings
+        for coupling_type, strength in system_state.active_couplings.items():
+            if strength > 0.3:  # Meaningful coupling
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+                if agent_id not in [a.get("id") for a in observed_agents]:
+                    observed_agents.append({
+                        "id": agent_id,
+                        "coupling_strength": strength,
+                        "last_interaction": "tick"
+                    })
+
+        for agent_info in observed_agents:
+            agent_id = agent_info.get("id", "unknown")
+
+            # 1. Theory of Mind: Observe and model beliefs/desires
+            if "action" in agent_info:
+                self.theory_of_mind.observe_agent(
+                    agent_id=agent_id,
+                    action=agent_info["action"],
+                    context=agent_info.get("context")
+                )
+                social_result["agents_observed"] += 1
+
+            # 2. Mirror Neurons: Simulate observed actions
+            if "action" in agent_info:
+                from autonomy_core.social import ObservedAction, ObservationType
+                observed = ObservedAction(
+                    actor_id=agent_id,
+                    action_type=ObservationType.COGNITIVE,
+                    description=agent_info["action"],
+                    context=agent_info.get("context", {})
+                )
+                self.mirror_neurons.observe_action(observed)
+                social_result["simulations_generated"] += 1
+
+                # Emotional resonance if emotional cues present
+                if "emotion" in agent_info:
+                    self.mirror_neurons.resonate_emotion(
+                        source_agent=agent_id,
+                        emotion=agent_info["emotion"],
+                        intensity=agent_info.get("intensity", 1.0)
+                    )
+
+            # 3. Empathy: Process empathy triggers
+            agent_state = {
+                "valence": agent_info.get("valence", 0.0),
+                "arousal": agent_info.get("arousal", 0.5),
+                "emotion": agent_info.get("emotion", "neutral")
+            }
+
+            # Determine trigger
+            trigger = EmpathyTrigger.OBSERVED_DISTRESS
+            if agent_state["valence"] > 0.3:
+                trigger = EmpathyTrigger.OBSERVED_JOY
+            elif agent_info.get("shared_experience"):
+                trigger = EmpathyTrigger.SHARED_EXPERIENCE
+            elif self.empathy_engine.get_social_bond(agent_id) > 0.5:
+                trigger = EmpathyTrigger.SOCIAL_BOND
+
+            empathy_response = self.empathy_engine.process_empathy_trigger(
+                source_agent=agent_id,
+                trigger=trigger,
+                observed_state=agent_state,
+                context=agent_info.get("context")
+            )
+            social_result["empathy_responses"] += 1
+
+            # Check for compassionate action
+            if empathy_response.helping_intention:
+                social_result["compassion_actions"] += 1
+
+        # Update internal state with social information
+        contagion = self.mirror_neurons.get_contagion_state()
+        if contagion["strength"] > 0.1:
+            # Blend contagion into system valence/arousal
+            system_state.valence = 0.8 * system_state.valence + 0.2 * contagion["valence"]
+            system_state.arousal = 0.8 * system_state.arousal + 0.2 * contagion["arousal"]
+
+        return social_result
 
     async def _maybe_run_desire_cycle(self, system_state: SystemState) -> bool:
         """Run desire cycle if due."""
