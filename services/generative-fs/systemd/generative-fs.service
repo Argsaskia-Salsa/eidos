@@ -1,0 +1,23 @@
+[Unit]
+Description=Generative FS Service - Generative File System with AI-powered file operations
+After=network.target
+
+[Service]
+Type=exec
+WorkingDirectory=/home/erika/projects/eidos/services/generative-fs
+ExecStart=/home/erika/projects/eidos/.venv/bin/python -m generative_fs.main
+Restart=always
+RestartSec=5
+Environment=PYTHONPATH=/home/erika/projects/eidos/services/generative-fs/src
+StandardOutput=journal
+StandardError=journal
+
+# Security hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/erika/projects/eidos
+
+[Install]
+WantedBy=default.target

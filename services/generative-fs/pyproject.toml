@@ -1,0 +1,33 @@
+[project]
+name = "generative-fs"
+version = "0.1.0"
+description = "Generative FS Service - Generative File System with AI-powered file operations"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "eidos-shared @ file:///home/erika/projects/eidos/shared",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "pyyaml>=6.0",
+    "fastmcp>=4.0",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+select = ["E", "F", "I", "W", "UP", "B", "C4", "PTH", "T20", "ARG", "ERA", "PL", "TRY", "SIM", "TID", "NPY", "RSE", "RET", "PERF", "FLY", "INP", "ISC", "ICN", "PIE", "TCH", "INT", "LOG"]
+ignore = ["E501", "B008"]
