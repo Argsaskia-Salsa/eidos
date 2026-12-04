@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 import asyncio
+import random
 
 from eidos_shared.types import (
     CouplingType,
@@ -13,7 +14,11 @@ from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
-from autonomy_core.social import EmpathyEngine, MirrorNeuronSystem, TheoryOfMind, EmpathyTrigger
+from autonomy_core.social import (EmpathyEngine, MirrorNeuronSystem, TheoryOfMind,
+                                  JointAttention, CulturalEvolution,
+                                  EmpathyTrigger, AttentionTarget, GazeDirection,
+                                  AttentionTargetType, JointAttentionState,
+                                  CulturalUnit, CulturalUnitType)
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector, StressSignal
 
@@ -79,6 +84,11 @@ class AutonomousCore:
         self.theory_of_mind = TheoryOfMind(self_agent_id="autonomy_core")
         self.mirror_neurons = MirrorNeuronSystem(self_agent_id="autonomy_core")
         self.empathy_engine = EmpathyEngine(self_agent_id="autonomy_core")
+        self.joint_attention = JointAttention(self_agent_id="autonomy_core")
+        self.cultural_evolution = CulturalEvolution(self_agent_id="autonomy_core")
+
+        # Register self in cultural evolution
+        self.cultural_evolution.register_agent("autonomy_core", innovation_tendency=0.4, conformity_tendency=0.6)
 
         # Initialize social bonds from config
         for agent_id, bond_strength in config.social_bonds.items():
@@ -87,6 +97,7 @@ class AutonomousCore:
         self._tick_count = 0
         self._running = False
         self._curiosity_tick_counter = 0
+        self._cultural_evolution_counter = 0
 
     async def autonomous_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
         """Execute one autonomous tick cycle."""
@@ -307,7 +318,138 @@ class AutonomousCore:
             system_state.valence = 0.8 * system_state.valence + 0.2 * contagion["valence"]
             system_state.arousal = 0.8 * system_state.arousal + 0.2 * contagion["arousal"]
 
+        # 4. Joint Attention: Track shared attention
+        ja_result = await self._process_joint_attention(system_state, external_input)
+        social_result["joint_attention"] = ja_result
+
+        # 5. Cultural Evolution: Process cultural transmission (runs less frequently)
+        ce_result = await self._process_cultural_evolution(system_state)
+        social_result["cultural_evolution"] = ce_result
+
         return social_result
+
+    async def _process_joint_attention(self, system_state: SystemState, external_input: dict[str, Any] | None) -> dict[str, Any]:
+        """Process joint attention: initiate, maintain, and track shared attention."""
+        ja_result = {
+            "episodes_active": 0,
+            "episodes_initiated": 0,
+            "gaze_following_events": 0,
+            "common_ground_updates": 0
+        }
+
+        # Decay common ground
+        self.joint_attention.decay_common_ground()
+
+        # Process observed agents for joint attention
+        observed_agents = external_input.get("observed_agents", []) if external_input else []
+
+        for coupling_type, strength in system_state.active_couplings.items():
+            if strength > 0.3:
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+                if agent_id not in [a.get("id") for a in observed_agents]:
+                    observed_agents.append({
+                        "id": agent_id,
+                        "coupling_strength": strength,
+                        "last_interaction": "tick"
+                    })
+
+        for agent_info in observed_agents:
+            agent_id = agent_info.get("id", "unknown")
+
+            # Check for gaze initiation from external input
+            if "gaze" in agent_info and "target" in agent_info:
+                target = AttentionTarget(
+                    target_type=AttentionTargetType(agent_info["target"].get("type", "object")),
+                    description=agent_info["target"].get("description", "unknown"),
+                    salience=agent_info["target"].get("salience", 0.5)
+                )
+                gaze = GazeDirection(
+                    yaw=agent_info["gaze"].get("yaw", 0.0),
+                    pitch=agent_info["gaze"].get("pitch", 0.0),
+                    confidence=agent_info["gaze"].get("confidence", 0.5)
+                )
+
+                # Check if we have an existing episode
+                existing = self.joint_attention.get_active_episodes(with_agent=agent_id)
+                if existing:
+                    # Update existing episode
+                    for ep in existing:
+                        self.joint_attention.update_episode(ep.id, target=target, gaze=gaze, role="responder")
+                        ja_result["gaze_following_events"] += 1
+                else:
+                    # Initiate new joint attention
+                    self.joint_attention.initiate_joint_attention(agent_id, target, gaze)
+                    ja_result["episodes_initiated"] += 1
+
+            # Update all active episodes
+            active = self.joint_attention.get_active_episodes(with_agent=agent_id)
+            for ep in active:
+                if self.joint_attention.update_episode(ep.id, role="initiator"):
+                    ja_result["episodes_active"] += 1
+                else:
+                    # Episode terminated
+                    pass
+
+            # Track common ground
+            if "common_ground" in agent_info:
+                for key, value in agent_info["common_ground"].items():
+                    self.joint_attention.add_common_ground(agent_id, key, value)
+                    ja_result["common_ground_updates"] += 1
+
+        return ja_result
+
+    async def _process_cultural_evolution(self, system_state: SystemState) -> dict[str, Any]:
+        """Process cultural evolution: transmission, innovation, selection (runs periodically)."""
+        ce_result = {
+            "transmissions": 0,
+            "innovations": 0,
+            "selections": {},
+            "diversity": {}
+        }
+
+        # Run cultural evolution every N ticks (e.g., every 10 ticks = 5 minutes at 30s interval)
+        self._cultural_evolution_counter += 1
+        if self._cultural_evolution_counter < 10:
+            return ce_result
+
+        self._cultural_evolution_counter = 0
+
+        # Transmit cultural units between coupled agents
+        for coupling_type, strength in system_state.active_couplings.items():
+            if strength > 0.5:  # Strong coupling enables cultural transmission
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+
+                # Register agent if not known
+                if agent_id not in self.cultural_evolution.agent_profiles:
+                    self.cultural_evolution.register_agent(agent_id)
+
+                # Get our cultural units
+                our_units = list(self.cultural_evolution.agent_profiles["autonomy_core"].cultural_units.keys())
+
+                for unit_id in our_units[:3]:  # Transmit up to 3 units per tick
+                    if self.cultural_evolution.transmit_unit("autonomy_core", agent_id, unit_id):
+                        ce_result["transmissions"] += 1
+
+        # Innovation: we may innovate
+        our_profile = self.cultural_evolution.agent_profiles.get("autonomy_core")
+        if our_profile and our_profile.cultural_units:
+            base_unit = random.choice(list(our_profile.cultural_units.keys()))
+            if random.random() < 0.1:  # 10% chance to innovate
+                new_unit = self.cultural_evolution.innovate("autonomy_core", base_unit_id=base_unit)
+                if new_unit:
+                    ce_result["innovations"] += 1
+
+        # Apply selection
+        changes = self.cultural_evolution.apply_selection()
+        ce_result["selections"] = changes
+
+        # Update population norms
+        self.cultural_evolution.update_population_norms()
+
+        # Get diversity metrics
+        ce_result["diversity"] = self.cultural_evolution.get_cultural_diversity()
+
+        return ce_result
 
     async def _maybe_run_desire_cycle(self, system_state: SystemState) -> bool:
         """Run desire cycle if due."""
