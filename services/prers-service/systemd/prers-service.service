@@ -1,0 +1,23 @@
+[Unit]
+Description=PRERS Service - Psychometric Evaluation of Recursive Reasoning Systems
+After=network.target
+
+[Service]
+Type=exec
+WorkingDirectory=/home/erika/projects/eidos/services/prers-service
+ExecStart=/home/erika/projects/eidos/.venv/bin/python -m prers_service.main
+Restart=always
+RestartSec=5
+Environment=PYTHONPATH=/home/erika/projects/eidos/services/prers-service/src
+StandardOutput=journal
+StandardError=journal
+
+# Security hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/erika/.config/eidos/prers
+
+[Install]
+WantedBy=default.target
