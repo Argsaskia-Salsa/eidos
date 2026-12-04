@@ -16,6 +16,12 @@ from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.meta import (MetacognitiveMonitor, FeelingOfKnowing, AgencyModule, ErrorMonitor,
                                 MonitoringTarget, ErrorType, ErrorSeverity)
+from autonomy_core.affect import (SeekingSystem, RageSystem, FearSystem, LustSystem, CareSystem,
+                                  PanicGriefSystem, PlaySystem, InteroceptionSystem, AllostasisSystem,
+                                  SeekingMode, RageTrigger, RageIntensity, FearTrigger, FearResponse,
+                                  LustTrigger, LustIntensity, CareTrigger, CareIntensity,
+                                  PanicTrigger, GriefStage, PanicIntensity, PlayType, PlayIntensity,
+                                  VisceralState, HomeostaticVariable, AllostaticMode, AllostaticThreat)
 from autonomy_core.social import (EmpathyEngine, MirrorNeuronSystem, TheoryOfMind,
                                   JointAttention, CulturalEvolution,
                                   EmpathyTrigger, AttentionTarget, GazeDirection,
@@ -48,6 +54,7 @@ class TickResult:
     error: str | None = None
     social_cognition: dict[str, Any] | None = None
     metacognition: dict[str, Any] | None = None
+    affect: dict[str, Any] | None = None
 
 
 class AutonomousCore:
@@ -103,6 +110,17 @@ class AutonomousCore:
         self.agency_module = AgencyModule(self_agent_id="autonomy_core")
         self.error_monitor = ErrorMonitor(self_agent_id="autonomy_core")
 
+        # Phase 2C: Affective Neuroscience modules (Panksepp's 7 + Interoception + Allostasis)
+        self.seeking_system = SeekingSystem(self_agent_id="autonomy_core")
+        self.rage_system = RageSystem(self_agent_id="autonomy_core")
+        self.fear_system = FearSystem(self_agent_id="autonomy_core")
+        self.lust_system = LustSystem(self_agent_id="autonomy_core")
+        self.care_system = CareSystem(self_agent_id="autonomy_core")
+        self.panic_grief_system = PanicGriefSystem(self_agent_id="autonomy_core")
+        self.play_system = PlaySystem(self_agent_id="autonomy_core")
+        self.interoception_system = InteroceptionSystem(self_agent_id="autonomy_core")
+        self.allostasis_system = AllostasisSystem(self_agent_id="autonomy_core")
+
         self._tick_count = 0
         self._running = False
         self._curiosity_tick_counter = 0
@@ -152,6 +170,10 @@ class AutonomousCore:
             # Phase 2B: Process metacognition
             meta_result = await self._process_metacognition(system_state, external_input, result)
             result.metacognition = meta_result
+
+            # Phase 2C: Process affective neuroscience
+            affect_result = await self._process_affect(system_state, external_input, result)
+            result.affect = affect_result
 
             desire_cycle_run = await self._maybe_run_desire_cycle(system_state)
             result.desire_cycle_run = desire_cycle_run
@@ -548,6 +570,159 @@ class AutonomousCore:
         }
 
         return meta_result
+
+    async def _process_affect(self, system_state: SystemState, external_input: dict[str, Any] | None, tick_result: Any) -> dict[str, Any]:
+        """
+        Process affective neuroscience: Panksepp's 7 systems + Interoception + Allostasis.
+
+        Runs each tick for affective awareness and regulation.
+        """
+        affect_result = {
+            "seeking": {},
+            "rage": {},
+            "fear": {},
+            "lust": {},
+            "care": {},
+            "panic_grief": {},
+            "play": {},
+            "interoception": {},
+            "allostasis": {}
+        }
+
+        # 1. SEEKING: Exploration drive and goal generation
+        if system_state.valence > 0.1 or system_state.arousal > 0.3:
+            self.seeking_system.activate_seeking(
+                mode=SeekingMode.EXPLORATORY,
+                target="environment",
+                trigger_intensity=system_state.arousal,
+                context={"valence": system_state.valence}
+            )
+
+        seeking_state = self.seeking_system.get_seeking_state()
+        affect_result["seeking"] = seeking_state
+
+        # 2. RAGE: Frustration from blocked goals
+        if system_state.stress_level > 0.6:
+            self.rage_system.trigger_rage(
+                trigger=RageTrigger.FRUSTRATION,
+                target="internal",
+                frustration_increase=system_state.stress_level * 0.3
+            )
+
+        rage_state = self.rage_system.get_rage_state()
+        affect_result["rage"] = rage_state
+
+        # 3. FEAR: Threat detection
+        if system_state.stress_level > 0.5 or system_state.clarity < 0.4:
+            self.fear_system.detect_threat(
+                trigger=FearTrigger.UNCERTAINTY,
+                threat_source="internal_state",
+                probability=system_state.stress_level,
+                urgency=0.5,
+                proximity=0.6,
+                escape_possible=0.7
+            )
+
+        fear_state = self.fear_system.get_fear_state()
+        affect_result["fear"] = fear_state
+
+        # 4. LUST: Pair-bonding (abstracted for AI)
+        # Check for strong social bonds
+        for coupling_type, strength in system_state.active_couplings.items():
+            if strength > 0.7:
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+                self.lust_system.activate_lust(
+                    trigger=LustTrigger.BONDING,
+                    target=agent_id,
+                    attraction_strength=strength,
+                    perceived_reciprocity=0.6
+                )
+
+        lust_state = self.lust_system.get_lust_state()
+        affect_result["lust"] = lust_state
+
+        # 5. CARE: Nurturing/protection
+        for coupling_type, strength in system_state.active_couplings.items():
+            if strength > 0.5:
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+                self.care_system.activate_care(
+                    trigger=CareTrigger.BONDING,
+                    target=agent_id,
+                    vulnerability_level=1.0 - strength,  # Strong bond = less vulnerability
+                    existing_bond=strength
+                )
+
+        care_state = self.care_system.get_care_state()
+        affect_result["care"] = care_state
+
+        # 6. PANIC/GRIEF: Separation distress
+        for coupling_type, strength in system_state.active_couplings.items():
+            if strength > 0.6:
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+                self.panic_grief_system.register_attachment_figure(agent_id, strength)
+
+        panic_state = self.panic_grief_system.get_panic_grief_state()
+        affect_result["panic_grief"] = panic_state
+
+        # 7. PLAY: Exploratory creativity
+        if system_state.arousal > 0.3 and system_state.valence > 0.2:
+            should_play, _ = self.play_system.should_play()
+            if should_play:
+                self.play_system.initiate_play(
+                    play_type=PlayType.EXPLORATORY,
+                    activity="cognitive_exploration",
+                    participants=[]
+                )
+
+        play_state = self.play_system.get_play_state()
+        affect_result["play"] = play_state
+
+        # 8. Interoception: Body budget and visceral state
+        intero_state = self.interoception_system.get_visceral_state()
+        affect_result["interoception"] = intero_state
+
+        # Apply interoception regulation
+        self.interoception_system.apply_regulation()
+
+        # Update sleep pressure based on arousal
+        if system_state.arousal > 0.7:
+            self.interoception_system.update_homeostatic_variable(
+                HomeostaticVariable.SLEEP_PRESSURE, 0.05, "high_arousal"
+            )
+
+        # 9. Allostasis: Predictive regulation
+        # Predict demand based on active couplings and stress
+        predicted_demand = sum(system_state.active_couplings.values()) * 0.1 + system_state.stress_level * 0.1
+        self.allostasis_system.predict_demand([
+            {"load": predicted_demand, "source": "couplings_stress"}
+        ])
+
+        # Register system loads
+        self.allostasis_system.register_system_load("social_cognition", 0.1)
+        self.allostasis_system.register_system_load("metacognition", 0.1)
+        self.allostasis_system.register_system_load("affect", 0.15)
+
+        # Accumulate load
+        self.allostasis_system.accumulate_load(0.02, "tick")
+
+        allostasis_state = self.allostasis_system.get_allostatic_state()
+        affect_result["allostasis"] = allostasis_state
+
+        # Apply allostasis recovery
+        self.allostasis_system.apply_recovery()
+
+        # Decay affect systems
+        self.seeking_system.habituate()
+        self.rage_system.apply_decay()
+        self.fear_system.apply_decay()
+        self.lust_system.apply_decay()
+        self.care_system.apply_decay()
+        self.panic_grief_system.apply_decay()
+        self.play_system.apply_decay()
+        self.interoception_system.apply_regulation()
+        self.allostasis_system.apply_recovery()
+
+        return affect_result
 
     async def _maybe_run_desire_cycle(self, system_state: SystemState) -> bool:
         """Run desire cycle if due."""
