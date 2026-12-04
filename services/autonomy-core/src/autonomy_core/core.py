@@ -14,6 +14,8 @@ from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
+from autonomy_core.meta import (MetacognitiveMonitor, FeelingOfKnowing, AgencyModule, ErrorMonitor,
+                                MonitoringTarget, ErrorType, ErrorSeverity)
 from autonomy_core.social import (EmpathyEngine, MirrorNeuronSystem, TheoryOfMind,
                                   JointAttention, CulturalEvolution,
                                   EmpathyTrigger, AttentionTarget, GazeDirection,
@@ -45,6 +47,7 @@ class TickResult:
     dream_cycle_triggered: bool = False
     error: str | None = None
     social_cognition: dict[str, Any] | None = None
+    metacognition: dict[str, Any] | None = None
 
 
 class AutonomousCore:
@@ -94,6 +97,12 @@ class AutonomousCore:
         for agent_id, bond_strength in config.social_bonds.items():
             self.empathy_engine.set_social_bond(agent_id, bond_strength)
 
+        # Phase 2B: Metacognition modules
+        self.metacognitive_monitor = MetacognitiveMonitor(self_agent_id="autonomy_core")
+        self.feeling_of_knowing = FeelingOfKnowing(self_agent_id="autonomy_core")
+        self.agency_module = AgencyModule(self_agent_id="autonomy_core")
+        self.error_monitor = ErrorMonitor(self_agent_id="autonomy_core")
+
         self._tick_count = 0
         self._running = False
         self._curiosity_tick_counter = 0
@@ -139,6 +148,10 @@ class AutonomousCore:
             # Phase 2A: Process social cognition
             social_result = await self._process_social_cognition(system_state, external_input)
             result.social_cognition = social_result
+
+            # Phase 2B: Process metacognition
+            meta_result = await self._process_metacognition(system_state, external_input, result)
+            result.metacognition = meta_result
 
             desire_cycle_run = await self._maybe_run_desire_cycle(system_state)
             result.desire_cycle_run = desire_cycle_run
@@ -450,6 +463,91 @@ class AutonomousCore:
         ce_result["diversity"] = self.cultural_evolution.get_cultural_diversity()
 
         return ce_result
+
+    async def _process_metacognition(self, system_state: SystemState, external_input: dict[str, Any] | None, tick_result: Any) -> dict[str, Any]:
+        """
+        Process metacognition: monitoring, FoK, agency, error monitoring.
+
+        Runs each tick for metacognitive awareness.
+        """
+        meta_result = {
+            "monitoring": {},
+            "feeling_of_knowing": {},
+            "agency": {},
+            "error_monitoring": {}
+        }
+
+        # 1. Metacognitive Monitoring: Make judgment about current decision quality
+        if tick_result.top_action:
+            self.metacognitive_monitor.make_judgment(
+                target=MonitoringTarget.ACTION,
+                target_id=f"action_{self._tick_count}",
+                predicted_accuracy=system_state.coherence if system_state.coherence else 0.5,
+                confidence=system_state.coherence if system_state.coherence else 0.5,
+                context={"action": tick_result.top_action}
+            )
+
+        # Record outcome for previous action's judgment (simplified)
+        cal = self.metacognitive_monitor.get_calibration_metrics()
+        meta_result["monitoring"] = cal
+
+        # 2. Feeling of Knowing: Assess knowledge about current goals
+        if system_state.active_couplings:
+            for coupling_type, strength in list(system_state.active_couplings.items())[:2]:
+                agent_id = coupling_type.value if hasattr(coupling_type, 'value') else str(coupling_type)
+                self.feeling_of_knowing.make_fok_judgment(
+                    query=f"Understanding of {agent_id}",
+                    cue_familiarity=min(1.0, strength),
+                    partial_access=0.5,
+                    domain_knowledge=0.7,
+                    context={"coupling_strength": strength}
+                )
+
+        fok_cal = self.feeling_of_knowing.get_fok_calibration()
+        meta_result["feeling_of_knowing"] = fok_cal
+
+        # 3. Agency: Attribute agency for top action
+        if tick_result.top_action:
+            self.agency_module.attribute_agency(
+                action_id=f"action_{self._tick_count}",
+                action_description=tick_result.top_action,
+                predicted_outcome={"success": True, "valence": system_state.valence},
+                confidence=system_state.coherence if system_state.coherence else 0.5
+            )
+
+            agency_cal = self.agency_module.get_agency_calibration()
+            meta_result["agency"] = agency_cal
+
+        # 4. Error Monitoring: Check for errors and apply post-error slowing
+        self.error_monitor.decay_post_error_slowing()
+
+        # Check for governance failures as errors
+        if not tick_result.governance_passed and tick_result.governance_reason:
+            self.error_monitor.detect_error(
+                error_type=ErrorType.GOVERNANCE,
+                severity=ErrorSeverity.MODERATE,
+                description=tick_result.governance_reason,
+                expected={"governance": "pass"},
+                actual={"governance": "fail", "reason": tick_result.governance_reason},
+                detected_by="governance"
+            )
+
+        # Check for conflict
+        if self.error_monitor.is_high_conflict():
+            self.error_monitor.detect_conflict(
+                competing_actions=["alternative_actions"],
+                conflict_level=self.error_monitor.get_conflict_level()
+            )
+
+        meta_result["error_monitoring"] = {
+            "post_error_slowing": self.error_monitor.get_post_error_slowing_factor(),
+            "conflict_level": self.error_monitor.get_conflict_level(),
+            "ern_amplitude": self.error_monitor.get_ern_amplitude(),
+            "correction_success_rate": self.error_monitor.correction_success_rate,
+            "should_correct": self.error_monitor.should_engage_correction()[0]
+        }
+
+        return meta_result
 
     async def _maybe_run_desire_cycle(self, system_state: SystemState) -> bool:
         """Run desire cycle if due."""
