@@ -148,7 +148,7 @@ async def _tick_loop(core, config, stop_event):
             TICK_STRESS.labels(service='autonomy-core').set(stress_level)
             coherence_val = result.coherence if result.coherence is not None else 0.0
             TICK_COHERENCE.labels(service='autonomy-core').set(coherence_val)
-            ACTIVE_GOALS.labels(service='autonomy-core').set(len(core.agenda_engine.active_goals) if hasattr(core.agenda_engine, 'active_goals') else 0)
+            ACTIVE_GOALS.labels(service='autonomy-core').set(len(core.agenda.active_goals) if hasattr(core.agenda, 'active_goals') else 0)
             
             if result.desire_cycle_run:
                 DESIRE_CYCLE_COUNT.labels(service='autonomy-core').inc()
