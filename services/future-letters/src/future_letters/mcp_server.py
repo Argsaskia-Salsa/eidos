@@ -7,7 +7,9 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
-from eidos_shared.types import DeliveryPriority, GoalPriority, ScheduledDelivery
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
+from aiohttp import web
 
 from fastmcp import FastMCP
 
@@ -126,6 +128,21 @@ async def compact_notes() -> dict:
     """Compact notes.md by summarizing old entries."""
     result = await compact_notes()
     return {"compacted": result}
+
+
+def create_app() -> web.Application:
+    """Create the HTTP app with custom routes."""
+    from aiohttp import web
+    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
+    app = web.Application(
+        middlewares=[create_metrics_middleware("future-letters")]
+    )
+
+    # Add metrics and health routes
+    add_metrics_routes(app, "future-letters")
+
+    return app
 
 
 def main() -> None:

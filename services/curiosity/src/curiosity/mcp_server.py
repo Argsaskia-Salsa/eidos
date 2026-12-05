@@ -1,10 +1,16 @@
-"""MCP Server for Curiosity Service using FastMCP."""
+"""
+MCP Server for Curiosity Service using FastMCP.
+"""
 
 import argparse
 import asyncio
 import json
 import logging
 from typing import Any
+
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
+from aiohttp import web
 
 import numpy as np
 from fastmcp import FastMCP
@@ -171,8 +177,22 @@ def create_mcp_server(engine: CuriosityEngine | None = None) -> FastMCP:
     return mcp
 
 
+def create_app() -> web.Application:
+    """Create the HTTP app with custom routes."""
+    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
+    app = web.Application(
+        middlewares=[create_metrics_middleware("curiosity")]
+    )
+
+    # Add metrics and health routes
+    add_metrics_routes(app, "curiosity")
+
+    return app
+
+
 def main() -> None:
-    """Entry point for running the MCP server."""
+    """Main entry point for MCP server."""
     parser = argparse.ArgumentParser(description="Curiosity MCP Server")
     parser.add_argument("--tool", help="Run a specific tool and exit")
     args = parser.parse_args()
@@ -189,6 +209,7 @@ def main() -> None:
 
         asyncio.run(run_tool())
     else:
+        # MCP server mode
         mcp.run()
 
 

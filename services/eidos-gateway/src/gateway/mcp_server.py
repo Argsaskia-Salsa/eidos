@@ -1,10 +1,17 @@
-"""MCP Server wrapper for eidos-gateway LLMGateway."""
+"""
+MCP Server wrapper for eidos-gateway LLMGateway.
+"""
 
 import asyncio
 import json
 from typing import Any
 
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
 from fastmcp import FastMCP
+
+from aiohttp import web
+from aiohttp.web_ws import WebSocketResponse as WebSocket
 
 from gateway import GatewayConfig, LLMGateway
 
@@ -139,17 +146,31 @@ class GatewayMCPServer:
         return self.mcp
 
 
+def create_app() -> web.Application:
+    """Create the HTTP app with custom routes."""
+    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
+    app = web.Application(
+        middlewares=[create_metrics_middleware("eidos-llm-gateway")]
+    )
+
+    # Add metrics and health routes
+    add_metrics_routes(app, "eidos-llm-gateway")
+
+    return app
+
+
 async def run_mcp_server(port: int = 8768, host: str = "0.0.0.0") -> None:
     """Run the MCP server."""
     config = GatewayConfig()
     server = GatewayMCPServer(config)
     server.register_tools()
-    
+
     mcp = server.get_mcp()
     print(f"Eidos LLM Gateway MCP server starting on {host}:{port}")
     print(f"  Health: http://{host}:{port}/health (via MCP)")
     print(f"  Tools: execute_action, execute_simple, execute_reasoning, complete, health_check")
-    
+
     await mcp.run_http_async(host=host, port=port)
 
 

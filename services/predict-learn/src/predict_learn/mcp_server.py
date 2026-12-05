@@ -12,9 +12,12 @@ import os
 import asyncio
 import time
 
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
 from fastmcp import FastMCP
-from starlette.staticfiles import StaticFiles
-from starlette.websockets import WebSocket
+
+from aiohttp import web
+from aiohttp.web_ws import WebSocketResponse as WebSocket
 
 from .acceptor import Acceptor
 from .config import PredictLearnConfig
@@ -284,6 +287,7 @@ async def health_check() -> dict:
 
     response = {
         "status": "healthy",
+        "service": "predict-learn",
         "services": {
             "forward_model": _forward_model is not None,
             "acceptor": _acceptor is not None,
@@ -314,9 +318,16 @@ async def events_stream(ws: WebSocket):
         _ws_clients.discard(ws)
 
 
-def create_app():
+def create_app() -> web.Application:
     """Create the HTTP app with custom routes."""
-    app = mcp.http_app()
+    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
+    app = web.Application(
+        middlewares=[create_metrics_middleware("predict-learn")]
+    )
+
+    # Add metrics and health routes
+    add_metrics_routes(app, "predict-learn")
 
     # Add WebSocket route
     app.router.add_websocket_route("/events/stream", events_stream)
