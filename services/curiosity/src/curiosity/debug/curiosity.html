@@ -567,6 +567,7 @@
                     tr.innerHTML = `<td>${escapeHtml(key)}</td><td>${fmt(val)}</td>`;
                     compTbody.appendChild(tr);
                 }
+            }
 
             // Modulations
             const mod = d?.modulations || d?.drive_levels?.modulations || {};
