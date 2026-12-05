@@ -1,7 +1,5 @@
-"""
-LED Stream Server - extends StreamServer for LED patterns.
-WS format matches stackchan_follow_led_stream expectations.
-"""
+"""LED Stream Server - extends StreamServer for LED patterns.
+WS format matches stackchan_follow_led_stream expectations."""
 
 import time
 
@@ -38,6 +36,17 @@ class LEDStreamServer(StreamServer):
 
     def _create_state(self):
         return LEDState(self)
+
+    def _setup_routes(self, app):
+        """Setup HTTP routes including debug UI."""
+        # Call parent setup for standard routes + health + metrics
+        super()._setup_routes(app)
+
+        # Serve debug UI
+        import os
+        debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), "tests", "debug")
+        if os.path.exists(debug_path):
+            app.router.add_static("/tests/debug/", path=debug_path, name="debug")
 
 
 class LEDState(StreamServer.StreamState):

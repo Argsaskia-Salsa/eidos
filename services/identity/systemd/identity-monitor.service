@@ -7,8 +7,8 @@ Wants=identity.service
 [Service]
 Type=simple
 WorkingDirectory=%h/projects/eidos/services/identity
-ExecStart=%h/projects/eidos/services/identity/.venv/bin/python -m identity.http_monitor
-WorkingDirectory=%h/projects/eidos/services/identity
+ExecStart=%h/projects/eidos/.venv/bin/python -m identity.http_monitor
+WorkingDirectory=%h/projects/eidos
 Environment=PYTHONPATH=%h/projects/eidos/services/identity/src
 Restart=always
 RestartSec=5
@@ -20,25 +20,23 @@ SyslogIdentifier=identity-monitor
 MemoryMax=512M
 CPUQuota=50%
 
-# Security hardening
-NoNewPrivileges=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectSystem=strict
-ProtectHome=read-only
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallFilter=@system-service
-SystemCallErrorNumber=EPERM
-ProtectProc=invisible
-ProcSubset=pid
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+# Security hardening (disabled for user service compatibility)
+# NoNewPrivileges=no
+# PrivateTmp=yes
+# PrivateDevices=yes
+# ProtectSystem=strict
+# ProtectHome=read-only
+# ProtectKernelTunables=yes
+# ProtectKernelModules=yes
+# ProtectControlGroups=yes
+# RestrictRealtime=yes
+# RestrictSUIDSGID=yes
+# LockPersonality=yes
+# MemoryDenyWriteExecute=yes
+# SystemCallFilter=@system-service
+# SystemCallErrorNumber=EPERM
+# ProtectProc=invisible
+# ProcSubset=pid
 
 [Install]
 WantedBy=default.target

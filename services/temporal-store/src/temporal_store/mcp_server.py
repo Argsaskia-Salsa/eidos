@@ -16,6 +16,8 @@ from typing import Any
 from fastmcp import FastMCP
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket
+from starlette.responses import JSONResponse, Response
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from .config import TemporalStoreConfig
 from .store import TemporalStore
@@ -162,10 +164,18 @@ def create_app():
 
     # Add HTTP health check endpoint
     async def health_check(request):
-        from starlette.responses import JSONResponse
         return JSONResponse({"status": "healthy", "service": "temporal-store"})
 
     app.router.add_route("/health", health_check, methods=["GET"])
+
+    # Add metrics endpoint
+    async def metrics(request):
+        return Response(
+            content=generate_latest(),
+            media_type=CONTENT_TYPE_LATEST
+        )
+
+    app.router.add_route("/metrics", metrics, methods=["GET"])
 
     # Add WebSocket route
     app.router.add_websocket_route("/events/stream", events_stream)

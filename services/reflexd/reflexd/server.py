@@ -10,6 +10,7 @@ import aiohttp
 from aiohttp import web
 from jsonschema import ValidationError, validate
 
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from .gateway_client import get_gateway_client
 from .gateway_tools import GATEWAY_TOOLS
 from .registry import (
@@ -628,11 +629,15 @@ async def health_check(request: web.Request) -> web.Response:
 
 
 def create_app() -> web.Application:
-    app = web.Application()
+    app = web.Application(
+        middlewares=[create_metrics_middleware("reflexd")]
+    )
     app.router.add_post("/mcp", handle_jsonrpc)
     app.router.add_post("/events", handle_events)
     app.router.add_get("/events/stream", handle_events_stream)
     app.router.add_get("/health", health_check)
+    # Add metrics routes
+    add_metrics_routes(app, "reflexd")
     # Serve debug UI
     import os
     debug_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "tests", "debug")

@@ -103,7 +103,8 @@ def add_metrics_routes(app: web.Application, service_name: str, registry=None):
         body = generate_latest(registry)
         return web.Response(
             body=body,
-            content_type="text/plain; version=0.0.4; charset=utf-8"
+            content_type="text/plain; version=0.0.4",
+            charset="utf-8"
         )
     
     async def health_handler(request: web.Request) -> web.Response:

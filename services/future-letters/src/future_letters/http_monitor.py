@@ -12,6 +12,7 @@ from typing import Any
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
 
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from future_letters.config import FutureLettersConfig
 from future_letters.notes import (
     LetterState,
@@ -32,8 +33,12 @@ class FutureLettersMonitorServer:
     def __init__(self, config: FutureLettersConfig | None = None, port: int = 8784):
         self.config = config or FutureLettersConfig()
         self.port = port
-        self.app = web.Application()
+        self.app = web.Application(
+            middlewares=[create_metrics_middleware("future-letters")]
+        )
         self._setup_routes()
+        # Add metrics routes
+        add_metrics_routes(self.app, "future-letters")
 
     def _setup_routes(self) -> None:
         # REST API endpoints

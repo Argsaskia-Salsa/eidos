@@ -307,6 +307,26 @@ class StreamServer(ABC):
         app.router.add_get(f"/{element}s", self.http_list_elements)
         app.router.add_post(f"/{element}s/reload", self.http_reload_elements)
 
+        # Add health endpoint
+        async def health_check(request):
+            return web.json_response({
+                "status": "healthy", 
+                "service": self.__class__.__name__.lower().replace("streamserver", "-stream"),
+                "port": self.config.HTTP_PORT
+            })
+
+        app.router.add_get("/health", health_check)
+
+        # Add metrics endpoint
+        async def metrics(request):
+            from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+            return web.Response(
+                body=generate_latest(),
+                content_type=CONTENT_TYPE_LATEST.split(";")[0]
+            )
+
+        app.router.add_get("/metrics", metrics)
+
     async def start(self):
         """Start both WS and HTTP servers."""
         # HTTP server

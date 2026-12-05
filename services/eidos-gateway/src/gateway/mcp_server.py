@@ -1,17 +1,12 @@
-"""
-MCP Server wrapper for eidos-gateway LLMGateway.
-"""
+"""MCP Server wrapper for eidos-gateway LLMGateway."""
 
 import asyncio
 import json
 from typing import Any
 
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
-
 from fastmcp import FastMCP
-
-from aiohttp import web
-from aiohttp.web_ws import WebSocketResponse as WebSocket
+from starlette.responses import JSONResponse, Response
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from gateway import GatewayConfig, LLMGateway
 
@@ -142,22 +137,29 @@ class GatewayMCPServer:
                 "provider": result.provider_used,
             }
 
+    def get_app(self):
+        """Get the HTTP app with custom routes."""
+        app = self.mcp.http_app()
+
+        # Add HTTP health check endpoint
+        async def health_check(request):
+            return JSONResponse({"status": "healthy", "service": "eidos-llm-gateway"})
+
+        app.router.add_route("/health", health_check, methods=["GET"])
+
+        # Add metrics endpoint
+        async def metrics(request):
+            return Response(
+                content=generate_latest(),
+                media_type=CONTENT_TYPE_LATEST
+            )
+
+        app.router.add_route("/metrics", metrics, methods=["GET"])
+
+        return app
+
     def get_mcp(self) -> FastMCP:
         return self.mcp
-
-
-def create_app() -> web.Application:
-    """Create the HTTP app with custom routes."""
-    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
-
-    app = web.Application(
-        middlewares=[create_metrics_middleware("eidos-llm-gateway")]
-    )
-
-    # Add metrics and health routes
-    add_metrics_routes(app, "eidos-llm-gateway")
-
-    return app
 
 
 async def run_mcp_server(port: int = 8768, host: str = "0.0.0.0") -> None:
@@ -166,12 +168,16 @@ async def run_mcp_server(port: int = 8768, host: str = "0.0.0.0") -> None:
     server = GatewayMCPServer(config)
     server.register_tools()
 
-    mcp = server.get_mcp()
+    app = server.get_app()
     print(f"Eidos LLM Gateway MCP server starting on {host}:{port}")
-    print(f"  Health: http://{host}:{port}/health (via MCP)")
+    print(f"  Health: http://{host}:{port}/health")
+    print(f"  Metrics: http://{host}:{port}/metrics")
     print(f"  Tools: execute_action, execute_simple, execute_reasoning, complete, health_check")
 
-    await mcp.run_http_async(host=host, port=port)
+    import uvicorn
+    config_uvicorn = uvicorn.Config(app, host=host, port=port, log_level="info")
+    server_uvicorn = uvicorn.Server(config_uvicorn)
+    await server_uvicorn.serve()
 
 
 if __name__ == "__main__":

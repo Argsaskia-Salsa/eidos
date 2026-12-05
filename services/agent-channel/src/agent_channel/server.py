@@ -6,6 +6,7 @@ from aiohttp import web
 from aiohttp.web_response import StreamResponse
 from typing import Dict, Set
 
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from .config import config
 
 logger = logging.getLogger(__name__)
@@ -59,9 +60,13 @@ async def health_check(request):
     return web.json_response({"status": "healthy", "service": "agent-channel", "port": config.port})
 
 async def create_app():
-    app = web.Application()
+    app = web.Application(
+        middlewares=[create_metrics_middleware("agent-channel")]
+    )
     app.router.add_get("/health", health_check)
     app.router.add_get("/events/stream", sse_handler)
+    # Add metrics routes
+    add_metrics_routes(app, "agent-channel")
     return app
 
 async def main():
