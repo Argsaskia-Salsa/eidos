@@ -11,6 +11,7 @@ from pathlib import Path
 import portalocker
 
 from .config import FutureLettersConfig
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 
 def _get_notes_path(config: FutureLettersConfig) -> Path:
@@ -164,20 +165,20 @@ async def generate_letter_content_llm(
     letter_type: str,
     config: FutureLettersConfig,
     context: dict | None = None,
+    llm_gateway: SharedLLMGateway | None = None,
 ) -> str:
-    """Generate letter content using LLM via MCP Gateway.
+    """Generate letter content using LLM via SharedLLMGateway (in-process).
 
     Args:
         letter_type: Type of letter to generate
-        config: FutureLettersConfig with llm_gateway_url
+        config: FutureLettersConfig
         context: Optional context dict with current state (valence, arousal, clarity,
                  formation_rate, leading_motive, stress_level, recent_logs, hypotheses)
+        llm_gateway: SharedLLMGateway instance for in-process LLM calls
 
     Returns:
         Generated letter content as markdown string
     """
-    import httpx
-
     # Build prompt with template as base + context
     template = LETTER_TEMPLATES.get(letter_type, f"# {letter_type}\n\nNo template defined.\n")
 
@@ -234,82 +235,28 @@ async def generate_letter_content_llm(
 
 Write the letter now:"""
 
-    # Call LLM Gateway via MCP JSON-RPC
-    mcp_url = config.llm_gateway_url
-    session_id = None
-
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        # Initialize MCP session
-        init_resp = await client.post(
-            mcp_url,
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "future-letters", "version": "1.0"},
-                },
-            },
-        )
-        init_resp.raise_for_status()
-
-        # Extract session ID from headers
-        session_id = init_resp.headers.get("mcp-session-id")
-
-        if not session_id:
-            # Try to get from response body
-            import re
-            match = re.search(r'mcp-session-id:\s*([a-f0-9]+)', init_resp.text)
-            if match:
-                session_id = match.group(1)
-
-        if not session_id:
-            raise RuntimeError("Failed to get MCP session ID")
-
-        # Call complete tool
-        complete_resp = await client.post(
-            mcp_url,
-            headers={"mcp-session-id": session_id, "Content-Type": "application/json"},
-            json={
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {
-                    "name": "complete",
-                    "arguments": {
-                        "prompt": prompt,
-                        "model": "reasoning",
-                        "temperature": 0.4,
-                        "max_tokens": 1500,
-                    },
-                },
-            },
-        )
-        complete_resp.raise_for_status()
-
-        # Parse SSE response
-        for line in complete_resp.text.strip().split("\n"):
-            if line.startswith("data: "):
-                import json as json_lib
-                data = json_lib.loads(line[6:])
-                if "result" in data:
-                    result = data["result"]
-                    if "structuredContent" in result:
-                        return result["structuredContent"].get("completion", "")
-                    if "content" in result:
-                        for c in result["content"]:
-                            if c.get("type") == "text":
-                                text = c["text"]
-                                # Text might be JSON string or plain text
-                                try:
-                                    parsed = json_lib.loads(text)
-                                    return parsed.get("completion", "")
-                                except json_lib.JSONDecodeError:
-                                    return text
-
-        raise RuntimeError("No completion in LLM response")
+    # Call LLM via SharedLLMGateway (in-process)
+    if llm_gateway is None:
+        # Create from config if not provided
+        from eidos_shared.llm_gateway_client import SharedLLMGateway
+        llm_gateway = SharedLLMGateway(config.create_gateway_config())
+        await llm_gateway.initialize()
+        try:
+            return await llm_gateway.complete(
+                prompt=prompt,
+                model_type="reasoning",
+                temperature=0.4,
+                max_tokens=1500,
+            )
+        finally:
+            await llm_gateway.close()
+    
+    return await llm_gateway.complete(
+        prompt=prompt,
+        model_type="reasoning",
+        temperature=0.4,
+        max_tokens=1500,
+    )
 
 
 def read_notes(config: FutureLettersConfig) -> str:

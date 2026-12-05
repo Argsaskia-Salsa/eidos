@@ -23,6 +23,7 @@ class DeliveryContext:
     goal_generator: Any | None = None
     content_generator: Any | None = None
     notes_writer: Any | None = None
+    llm_gateway: Any | None = None  # SharedLLMGateway instance
     content: str | None = None
     goal: Any | None = None
     letter_id: str | None = None
@@ -120,11 +121,12 @@ class GenerateContentStep(DeliveryStep):
                 "hypotheses": getattr(ctx, "hypotheses", []),
             }
 
-            # Call async LLM generator
+            # Call async LLM generator with llm_gateway from context
             ctx.content = await content_generator(
                 ctx.decision.letter_type,
                 ctx.config,
                 llm_context,
+                ctx.llm_gateway,
             )
         except Exception as e:
             # Fallback to template

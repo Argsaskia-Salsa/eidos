@@ -1,8 +1,17 @@
+from __future__ import annotations
+
 from datetime import time
 from pathlib import Path
 
 from eidos_shared.config import BaseServiceSettings
 from pydantic import Field
+
+try:
+    from gateway.config import GatewayConfig
+    GATEWAY_CONFIG_AVAILABLE = True
+except ImportError:
+    GatewayConfig = None
+    GATEWAY_CONFIG_AVAILABLE = False
 
 
 class FutureLettersConfig(BaseServiceSettings):
@@ -75,5 +84,11 @@ class FutureLettersConfig(BaseServiceSettings):
     )
     llm_gateway_url: str = Field(
         default="http://localhost:8768/mcp",
-        description="URL for LLM Gateway MCP server",
+        description="URL for LLM Gateway MCP server (legacy, kept for compat)",
     )
+
+    def create_gateway_config(self) -> "GatewayConfig":
+        """Create GatewayConfig for in-process LLMGateway."""
+        if not GATEWAY_CONFIG_AVAILABLE:
+            raise RuntimeError("eidos-gateway not installed. Run: pip install -e ../eidos-gateway")
+        return GatewayConfig()

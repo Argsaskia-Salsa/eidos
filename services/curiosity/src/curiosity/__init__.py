@@ -12,6 +12,14 @@ from curiosity.engine import (
     SkillProgress,
     CuriosityDrive,
 )
+# Variant G: Bicameral integration
+from curiosity.daemon import (
+    CuriosityDaemon,
+    NoveltyBuffer,
+    RelationalGapTracker,
+    CompetenceTracker,
+    Hypothesis,
+)
 
 __all__ = [
     "CuriosityConfig",
@@ -25,6 +33,12 @@ __all__ = [
     "RelationalGap",
     "SkillProgress",
     "CuriosityDrive",
+    # Variant G
+    "CuriosityDaemon",
+    "NoveltyBuffer",
+    "RelationalGapTracker",
+    "CompetenceTracker",
+    "Hypothesis",
 ]
 
 __version__ = "0.1.0"

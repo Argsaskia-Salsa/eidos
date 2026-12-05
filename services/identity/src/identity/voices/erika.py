@@ -3,6 +3,7 @@
 from typing import Any
 
 from eidos_shared.types import CouplingType
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 from identity.voices.base import BaseVoice, DeliberationResult
 
@@ -10,13 +11,13 @@ from identity.voices.base import BaseVoice, DeliberationResult
 class ErikaVoice(BaseVoice):
     """Tactical_A_W voice: tactical execution, immediate action, protection of chosen family."""
 
-    def __init__(self, llm_gateway_url: str) -> None:
+    def __init__(self, llm_gateway: SharedLLMGateway | None) -> None:
         super().__init__(
             voice_id="erika",
             role=CouplingType.TACTICAL_A_W,
             style="tactical",
             model_type="simple",
-            llm_gateway_url=llm_gateway_url,
+            llm_gateway=llm_gateway,
         )
 
     def build_prompt(self, context: dict[str, Any]) -> str:

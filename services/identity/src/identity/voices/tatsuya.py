@@ -3,6 +3,7 @@
 from typing import Any
 
 from eidos_shared.types import CouplingType
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 from identity.voices.base import BaseVoice, DeliberationResult
 
@@ -10,13 +11,13 @@ from identity.voices.base import BaseVoice, DeliberationResult
 class TatsuyaVoice(BaseVoice):
     """Strategic_A_W voice: analytical, structural, long-term planning."""
 
-    def __init__(self, llm_gateway_url: str) -> None:
+    def __init__(self, llm_gateway: SharedLLMGateway | None) -> None:
         super().__init__(
             voice_id="tatsuya",
             role=CouplingType.STRATEGIC_A_W,
             style="analytical",
             model_type="reasoning",
-            llm_gateway_url=llm_gateway_url,
+            llm_gateway=llm_gateway,
         )
 
     def build_prompt(self, context: dict[str, Any]) -> str:

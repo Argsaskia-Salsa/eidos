@@ -14,6 +14,8 @@ from identity.voices import (
     TatsuyaVoice,
 )
 
+from eidos_shared.llm_gateway_client import SharedLLMGateway
+
 DIRECTION_TO_VOICES: dict[str, list[str]] = {
     "structure": ["tatsuya", "mikihiko"],
     "ethics": ["miyuki", "tatsuya"],
@@ -43,22 +45,27 @@ class SynthesisResult:
 class BicameralOrchestrator:
     """Orchestrates 5-voice deliberation and synthesizes results."""
 
-    def __init__(self, config: IdentityConfig) -> None:
+    def __init__(
+        self,
+        config: IdentityConfig,
+        llm_gateway: SharedLLMGateway | None = None,
+    ) -> None:
         self.config = config
+        self.llm_gateway = llm_gateway
         self._voices: dict[str, BaseVoice] = {}
         self._voice_weights: dict[str, float] = {}
         self._initialize_voices()
 
     def _initialize_voices(self) -> None:
         """Initialize all 5 voices with their configurations."""
-        llm_url = self.config.llm_gateway_url
         voice_configs = self.config.voice_configs
 
-        self._voices["tatsuya"] = TatsuyaVoice(llm_url)
-        self._voices["miyuki"] = MiyukiVoice(llm_url)
-        self._voices["erika"] = ErikaVoice(llm_url)
-        self._voices["mikihiko"] = MikihikoVoice(llm_url)
-        self._voices["pixie"] = PixieVoice(llm_url)
+        # Pass llm_gateway to voices instead of llm_url
+        self._voices["tatsuya"] = TatsuyaVoice(self.llm_gateway)
+        self._voices["miyuki"] = MiyukiVoice(self.llm_gateway)
+        self._voices["erika"] = ErikaVoice(self.llm_gateway)
+        self._voices["mikihiko"] = MikihikoVoice(self.llm_gateway)
+        self._voices["pixie"] = PixieVoice(self.llm_gateway)
 
         # Load voice weights from config
         for vid, vc in voice_configs.items():

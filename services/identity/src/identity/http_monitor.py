@@ -16,6 +16,7 @@ from aiohttp import web
 from aiohttp.web_response import StreamResponse
 
 from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 try:
     import psutil
@@ -138,6 +139,10 @@ class IdentityMonitorServer:
         )
         self.soul_manager = SoulManager(self.config)
         self.mcp = create_mcp_server()
+        
+        # Create shared LLM gateway for in-process LLM calls
+        self.llm_gateway = SharedLLMGateway(self.config.create_gateway_config())
+        
         self._start_time = time.time()
         self._setup_routes()
         # Add metrics routes
@@ -195,17 +200,17 @@ class IdentityMonitorServer:
                 TatsuyaVoice, MiyukiVoice, ErikaVoice, MikihikoVoice, PixieVoice
             )
             from identity.config import IdentityConfig
+            from identity.bicameral import BicameralOrchestrator
+            
             # Get voice config from IdentityConfig
             config = IdentityConfig()
             voice_configs = config.voice_configs
             
+            # Create a temporary bicameral to get voice instances with llm_gateway
+            bicameral = BicameralOrchestrator(config, self.llm_gateway)
+            
             voices_info = {}
-            llm_url = self.config.llm_gateway_url
-            for vid, cls in [
-                ("tatsuya", TatsuyaVoice), ("miyuki", MiyukiVoice),
-                ("erika", ErikaVoice), ("mikihiko", MikihikoVoice), ("pixie", PixieVoice)
-            ]:
-                voice = cls(llm_url)
+            for vid, voice in bicameral._voices.items():
                 vc = voice_configs.get(vid, {})
                 voices_info[vid] = {
                     "type": voice.role.value if hasattr(voice.role, 'value') else str(voice.role),
@@ -230,16 +235,16 @@ class IdentityMonitorServer:
                 TatsuyaVoice, MiyukiVoice, ErikaVoice, MikihikoVoice, PixieVoice
             )
             from identity.config import IdentityConfig
+            from identity.bicameral import BicameralOrchestrator
+            
             config = IdentityConfig()
             voice_configs = config.voice_configs
-            llm_url = self.config.llm_gateway_url
+            
+            # Create bicameral with llm_gateway to get voice instances
+            bicameral = BicameralOrchestrator(config, self.llm_gateway)
             
             voices_info = {}
-            for vid, cls in [
-                ("tatsuya", TatsuyaVoice), ("miyuki", MiyukiVoice),
-                ("erika", ErikaVoice), ("mikihiko", MikihikoVoice), ("pixie", PixieVoice)
-            ]:
-                voice = cls(llm_url)
+            for vid, voice in bicameral._voices.items():
                 vc = voice_configs.get(vid, {})
                 # Get signature data including PRERS adjustments
                 signature = voice.signature if hasattr(voice, 'signature') else {}
@@ -366,7 +371,7 @@ class IdentityMonitorServer:
                 context = data.get("context", {})
 
                 from identity.bicameral import BicameralOrchestrator
-                bicameral = BicameralOrchestrator(self.config)
+                bicameral = BicameralOrchestrator(self.config, self.llm_gateway)
                 synthesis = await bicameral.run_deliberation(context, directions)
 
                 # Compute deltas from current evolution vector (voices return absolute targets)
@@ -640,6 +645,9 @@ class IdentityMonitorServer:
                 return web.json_response({"error": str(e)}, status=500)
 
     async def start(self) -> None:
+        # Initialize LLM gateway
+        await self.llm_gateway.initialize()
+        
         runner = web.AppRunner(self.app)
         await runner.setup()
         site = web.TCPSite(runner, "0.0.0.0", self.port)
@@ -650,7 +658,7 @@ class IdentityMonitorServer:
         print(f"  API:      http://localhost:{self.port}/api/identity")
 
     async def stop(self) -> None:
-        pass  # aiohttp handles cleanup
+        await self.llm_gateway.close()
 
 
 async def run_monitor_server(port: int = 8776) -> None:

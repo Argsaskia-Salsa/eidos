@@ -13,6 +13,7 @@ from future_letters.scheduler import create_teleological_scheduler
 from future_letters.mcp_server import _get_pipeline, DeliveryContext
 from future_letters.pipeline import DeliveryPipeline
 from eidos_shared.types import DeliveryDecision, DeliveryPriority, GoalPriority, GoalSpec
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 
 async def main() -> None:
@@ -26,38 +27,45 @@ async def main() -> None:
         print(f"No deliveries due at {now.isoformat()}")
         return
 
+    # Create shared LLM gateway for in-process LLM calls
+    llm_gateway = SharedLLMGateway(config.create_gateway_config())
+    await llm_gateway.initialize()
+
     pipe = DeliveryPipeline(config=config, scheduler=scheduler)
 
-    for d in due:
-        decision = DeliveryDecision(
-            should_deliver=True,
-            priority=DeliveryPriority[d.priority.name],
-            reason="Scheduled delivery",
-            letter_type=d.letter_type,
-            priority_override=GoalPriority.MEDIUM,
-            letter_id="",
-            trigger_hash=d.trigger_hash,
-            state="PENDING",
-            cooldown_remaining_hours=d.cooldown_remaining_hours,
-            cooldown_hours=0.0,
-            goal_to_create=GoalSpec(
-                id=d.goal_spec_id,
+    try:
+        for d in due:
+            decision = DeliveryDecision(
+                should_deliver=True,
+                priority=DeliveryPriority[d.priority.name],
+                reason="Scheduled delivery",
                 letter_type=d.letter_type,
-                description="",
-                motive="",
-                priority=GoalPriority.MEDIUM,
-                valence="",
-                prers_dimensions=[],
-                estimated_effort=1.0,
-                success_criteria="",
-                source="",
+                priority_override=GoalPriority.MEDIUM,
+                letter_id="",
                 trigger_hash=d.trigger_hash,
-                created_at=datetime.now(UTC),
-            ),
-        )
-        ctx = DeliveryContext(decision=decision, config=config, scheduler=scheduler)
-        result = await pipe.run(ctx)
-        print(f"Delivered: {result.letter_type} ({result.letter_id}) - success: {result.success}")
+                state="PENDING",
+                cooldown_remaining_hours=d.cooldown_remaining_hours,
+                cooldown_hours=0.0,
+                goal_to_create=GoalSpec(
+                    id=d.goal_spec_id,
+                    letter_type=d.letter_type,
+                    description="",
+                    motive="",
+                    priority=GoalPriority.MEDIUM,
+                    valence="",
+                    prers_dimensions=[],
+                    estimated_effort=1.0,
+                    success_criteria="",
+                    source="",
+                    trigger_hash=d.trigger_hash,
+                    created_at=datetime.now(UTC),
+                ),
+            )
+            ctx = DeliveryContext(decision=decision, config=config, scheduler=scheduler, llm_gateway=llm_gateway)
+            result = await pipe.run(ctx)
+            print(f"Delivered: {result.letter_type} ({result.letter_id}) - success: {result.success}")
+    finally:
+        await llm_gateway.close()
 
 
 if __name__ == "__main__":

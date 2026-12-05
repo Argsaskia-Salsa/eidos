@@ -5,18 +5,26 @@ voice_configs:
   tatsuya:
     type: strategic
     weight: 1.0
+    mcp_servers: ["curiosity", "eidos-gateway"]
   miyuki:
     type: ethical
     weight: 1.0
+    mcp_servers: ["curiosity", "eidos-gateway"]
   erika:
     type: tactical
     weight: 1.0
+    mcp_servers: ["curiosity", "eidos-gateway"]
   mikihiko:
     type: pattern
     weight: 1.0
+    mcp_servers: ["curiosity", "eidos-gateway"]
   pixie:
     type: exploratory
     weight: 1.0
+    mcp_servers: ["curiosity", "eidos-gateway"]
+curiosity:
+  mcp_url: "http://localhost:8790/mcp"
+  enabled: true
 llm_gateway_url: http://localhost:8768/mcp
 hindsight_url: http://localhost:8783
 log_level: INFO

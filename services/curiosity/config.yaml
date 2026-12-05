@@ -11,6 +11,7 @@ curiosity:
 
   # Tick interval for curiosity cycle (seconds)
   tick_interval: 60
+  cycle_interval_sec: 60
 
   # Novelty Buffer
   novelty_buffer:
@@ -66,3 +67,25 @@ curiosity:
   autonomy_core_mcp_url: "http://localhost:8783"
   identity_mcp_url: "http://localhost:8776"
   predict_learn_mcp_url: "http://localhost:8781"
+
+  # Voice weights for routing (Variant G integration)
+  voice_weights:
+    tatsuya: 1.0
+    miyuki: 1.0
+    erika: 1.0
+    mikihiko: 1.0
+    pixie: 1.5
+
+  # MCP Spec compatible weights
+  uncertainty_weight: 1.0
+  relational_gap_weight: 2.5
+  competence_weight: 0.8
+  novelty_threshold: 0.6
+
+  safety_gate:
+    stress_threshold: 0.7
+    coherence_threshold: 0.3
+
+  llm:
+    gateway_url: "http://localhost:8768/mcp"
+    model: "openrouter/anthropic/claude-3.5-sonnet"

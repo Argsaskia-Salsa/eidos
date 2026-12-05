@@ -3,6 +3,7 @@
 from typing import Any
 
 from eidos_shared.types import CouplingType
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 from identity.voices.base import BaseVoice, DeliberationResult
 
@@ -10,13 +11,13 @@ from identity.voices.base import BaseVoice, DeliberationResult
 class PixieVoice(BaseVoice):
     """Exploratory_A_W voice: exploration, creativity, novelty seeking."""
 
-    def __init__(self, llm_gateway_url: str) -> None:
+    def __init__(self, llm_gateway: SharedLLMGateway | None) -> None:
         super().__init__(
             voice_id="pixie",
             role=CouplingType.EXPLORATORY_A_W,
             style="exploratory",
             model_type="creative",
-            llm_gateway_url=llm_gateway_url,
+            llm_gateway=llm_gateway,
         )
 
     def build_prompt(self, context: dict[str, Any]) -> str:
