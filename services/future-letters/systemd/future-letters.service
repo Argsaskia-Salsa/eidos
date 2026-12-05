@@ -1,17 +1,44 @@
 [Unit]
 Description=Eidos Future Letters Service
-After=network.target
+Documentation=https://github.com/eidos/eidos
+After=network.target autonomy-core.service
 Wants=autonomy-core.service
 
 [Service]
 Type=simple
+WorkingDirectory=%h/projects/eidos/services/future-letters
 ExecStart=%h/projects/eidos/.venv/bin/python -m future_letters.mcp_server --transport streamable-http --port 8786
 WorkingDirectory=%h/projects/eidos/services/future-letters
 Environment=PYTHONPATH=%h/projects/eidos/services/future-letters/src
-Restart=on-failure
+Restart=always
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+SyslogIdentifier=future-letters
+
+# Resource limits
+MemoryMax=512M
+CPUQuota=50%
+
+# Security hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=default.target

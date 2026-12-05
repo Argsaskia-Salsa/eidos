@@ -1,23 +1,44 @@
 [Unit]
 Description=PRERS Service - Psychometric Evaluation of Recursive Reasoning Systems
+Documentation=https://github.com/eidos/eidos
 After=network.target
+Wants=network.target
 
 [Service]
 Type=exec
-WorkingDirectory=/home/erika/projects/eidos/services/prers-service
-ExecStart=/home/erika/projects/eidos/.venv/bin/python -m prers_service.main
+WorkingDirectory=%h/projects/eidos/services/prers-service
+ExecStart=%h/projects/eidos/.venv/bin/python -m prers_service.main
+WorkingDirectory=%h/projects/eidos/services/prers-service
+Environment=PYTHONPATH=%h/projects/eidos/services/prers-service/src
 Restart=always
 RestartSec=5
-Environment=PYTHONPATH=/home/erika/projects/eidos/services/prers-service/src
 StandardOutput=journal
 StandardError=journal
+SyslogIdentifier=prers-service
+
+# Resource limits
+MemoryMax=512M
+CPUQuota=50%
 
 # Security hardening
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/home/erika/.config/eidos/prers
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=default.target
