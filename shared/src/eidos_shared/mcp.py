@@ -93,53 +93,106 @@ def create_metrics_middleware(service_name: str):
     return metrics_middleware
 
 
+def create_starlette_metrics_middleware(service_name: str):
+    """Create Starlette middleware for Prometheus metrics collection."""
+    
+    class MetricsMiddleware:
+        def __init__(self, app):
+            self.app = app
+        
+        async def __call__(self, scope, receive, send):
+            if scope["type"] != "http":
+                await self.app(scope, receive, send)
+                return
+            
+            start_time = time.time()
+            endpoint = scope.get("path", "/")
+            method = scope.get("method", "GET")
+            
+            # Track active requests
+            ACTIVE_REQUESTS.labels(service=service_name, endpoint=endpoint).inc()
+            
+            status_code = 200
+            
+            async def send_wrapper(message):
+                nonlocal status_code
+                if message["type"] == "http.response.start":
+                    latency = time.time() - start_time
+                    status_code = message.get("status", 200)
+                    
+                    # Record metrics
+                    REQUEST_COUNT.labels(
+                        service=service_name,
+                        method=method,
+                        endpoint=endpoint,
+                        status=status_code
+                    ).inc()
+                    
+                    REQUEST_LATENCY.labels(
+                        service=service_name,
+                        method=method,
+                        endpoint=endpoint
+                    ).observe(time.time() - start_time)
+                
+                await send(message)
+            
+            try:
+                await self.app(scope, receive, send_wrapper)
+            except Exception as e:
+                latency = time.time() - start_time
+                ERROR_COUNT.labels(
+                    service=service_name,
+                    error_type=type(e).__name__,
+                    endpoint=endpoint
+                ).inc()
+                raise
+            finally:
+                ACTIVE_REQUESTS.labels(service=service_name, endpoint=endpoint).dec()
+    
+    return MetricsMiddleware
+
+
 def add_metrics_routes(app: web.Application, service_name: str, registry=None):
-    """Add /metrics and /health endpoints to an aiohttp application."""
+    """Add /metrics and /health endpoints to an aiohttp or Starlette application."""
     if registry is None:
         registry = METRICS_REGISTRY
     
-    async def metrics_handler(request: web.Request) -> web.Response:
-        """Prometheus metrics endpoint."""
-        body = generate_latest(registry)
-        return web.Response(
-            body=body,
-            content_type="text/plain; version=0.0.4",
-            charset="utf-8"
-        )
+    # Detect app type
+    is_starlette = not hasattr(app.router, 'add_get')
     
-    async def health_handler(request: web.Request) -> web.Response:
-        """Health check endpoint."""
-        return web.json_response({
-            'status': 'healthy',
-            'service': service_name,
-            'timestamp': time.time()
-        })
-    
-    async def ready_handler(request: web.Request) -> web.Response:
-        """Readiness check endpoint."""
-        return web.json_response({
-            'status': 'ready',
-            'service': service_name,
-            'timestamp': time.time()
-        })
-    
-    async def live_handler(request: web.Request) -> web.Response:
-        """Liveness check endpoint."""
-        return web.json_response({
-            'status': 'alive',
-            'service': service_name,
-            'timestamp': time.time()
-        })
-    
-    # Support both aiohttp and Starlette routers
-    if hasattr(app.router, 'add_get'):
-        # aiohttp
-        app.router.add_get('/metrics', metrics_handler)
-        app.router.add_get('/health', health_handler)
-        app.router.add_get('/ready', ready_handler)
-        app.router.add_get('/live', live_handler)
-    else:
-        # Starlette
+    if is_starlette:
+        from starlette.responses import Response, JSONResponse
+        from starlette.routing import Route
+        
+        async def metrics_handler(request):
+            """Prometheus metrics endpoint."""
+            body = generate_latest(registry)
+            return Response(
+                content=body,
+                media_type="text/plain; version=0.0.4",
+            )
+        
+        async def health_handler(request):
+            return JSONResponse({
+                'status': 'healthy',
+                'service': service_name,
+                'timestamp': time.time()
+            })
+        
+        async def ready_handler(request):
+            return JSONResponse({
+                'status': 'ready',
+                'service': service_name,
+                'timestamp': time.time()
+            })
+        
+        async def live_handler(request):
+            return JSONResponse({
+                'status': 'alive',
+                'service': service_name,
+                'timestamp': time.time()
+            })
+        
         from starlette.routing import Route
         app.router.routes.extend([
             Route('/metrics', metrics_handler, methods=['GET']),
@@ -147,6 +200,42 @@ def add_metrics_routes(app: web.Application, service_name: str, registry=None):
             Route('/ready', ready_handler, methods=['GET']),
             Route('/live', live_handler, methods=['GET']),
         ])
+    else:
+        # aiohttp
+        async def metrics_handler(request: web.Request) -> web.Response:
+            """Prometheus metrics endpoint."""
+            body = generate_latest(registry)
+            return web.Response(
+                body=body,
+                content_type="text/plain; version=0.0.4",
+                charset="utf-8"
+            )
+        
+        async def health_handler(request: web.Request) -> web.Response:
+            return web.json_response({
+                'status': 'healthy',
+                'service': service_name,
+                'timestamp': time.time()
+            })
+        
+        async def ready_handler(request: web.Request) -> web.Response:
+            return web.json_response({
+                'status': 'ready',
+                'service': service_name,
+                'timestamp': time.time()
+            })
+        
+        async def live_handler(request: web.Request) -> web.Response:
+            return web.json_response({
+                'status': 'alive',
+                'service': service_name,
+                'timestamp': time.time()
+            })
+        
+        app.router.add_get('/metrics', metrics_handler)
+        app.router.add_get('/health', health_handler)
+        app.router.add_get('/ready', ready_handler)
+        app.router.add_get('/live', live_handler)
 
 
 @dataclass

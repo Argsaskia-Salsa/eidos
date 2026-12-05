@@ -5,6 +5,8 @@ import asyncio
 from typing import Any
 
 from fastmcp import FastMCP
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
 from identity.bicameral import BicameralOrchestrator
 from identity.config import IdentityConfig
@@ -71,16 +73,27 @@ def create_mcp_server() -> FastMCP:
     return mcp
 
 
+def create_app():
+    """Create the full HTTP app with MCP + custom health endpoint."""
+    mcp = create_mcp_server()
+    app = mcp.http_app()
+    
+    # Add custom health endpoint
+    async def health_endpoint(request):
+        return JSONResponse({"status": "healthy", "service": "identity", "port": 8785})
+    
+    app.router.routes.append(Route("/health", health_endpoint, methods=["GET"]))
+    return app
+
+
 def main() -> None:
     """Entry point for running the MCP server."""
     parser = argparse.ArgumentParser(description="Identity MCP Server")
     parser.add_argument("--tool", help="Run a specific tool and exit")
     args = parser.parse_args()
 
-    mcp = create_mcp_server()
-
     if args.tool:
-
+        mcp = create_mcp_server()
         async def run_tool() -> None:
             if args.tool == "run_dream_cycle":
                 result = await mcp.call_tool("run_dream_cycle", {})
@@ -93,10 +106,12 @@ def main() -> None:
                 print(result.structured_content)
             else:
                 print(f"Unknown tool: {args.tool}")
-
         asyncio.run(run_tool())
     else:
-        mcp.run()
+        # Run full HTTP server with health endpoint + metrics
+        app = create_app()
+        import uvicorn
+        uvicorn.run(app, host="0.0.0.0", port=8785, log_level="info")
 
 
 if __name__ == "__main__":

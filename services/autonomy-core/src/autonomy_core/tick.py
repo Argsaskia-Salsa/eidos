@@ -7,7 +7,7 @@ import os
 import time
 
 from eidos_shared.logging import setup_logging
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+from eidos_shared.mcp import add_metrics_routes, create_starlette_metrics_middleware
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.websockets import WebSocket
@@ -25,6 +25,7 @@ from autonomy_core.stress import StressDetector
 from autonomy_core.metrics import (
     REGISTRY, TICK_COUNT, TICK_DURATION, TICK_STRESS, TICK_COHERENCE,
     ACTIVE_GOALS, DESIRE_CYCLE_COUNT, DREAM_CYCLE_COUNT,
+    MetricsServer, start_metrics_server, stop_metrics_server
 )
 
 logger = setup_logging("autonomy-core", log_level="INFO")
@@ -223,6 +224,10 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
 
     core = await create_core(config)
 
+    # Start Prometheus metrics server on port 9090
+    metrics_server = await start_metrics_server(9090)
+    logger.info("prometheus_metrics_server_started", port=9090)
+
     # Create Starlette app for HTTP endpoints (debug UI + health + metrics)
     from starlette.responses import JSONResponse
     from starlette.routing import Route
@@ -236,17 +241,17 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         })
 
     # Create Starlette app with metrics middleware
-    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+    from eidos_shared.mcp import add_metrics_routes, create_starlette_metrics_middleware
     
-    metrics_middleware = create_metrics_middleware("autonomy-core")
+    metrics_middleware = create_starlette_metrics_middleware("autonomy-core")
     
     app = Starlette(
         routes=[
             Route("/health", health_endpoint, methods=["GET"]),
         ],
-        middleware=[Middleware(create_metrics_middleware("autonomy-core"))]
+        middleware=[Middleware(metrics_middleware)]
     )
-
+    
     # Add metrics and health routes
     from eidos_shared.mcp import add_metrics_routes
     add_metrics_routes(app, "autonomy-core")
@@ -300,6 +305,10 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
     finally:
         logger.info("autonomy_core_shutdown", total_ticks=core.tick_count)
         stop_event.set()
+
+        # Stop Prometheus metrics server
+        await stop_metrics_server()
+        logger.info("prometheus_metrics_server_stopped")
 
         # Cancel tasks
         tick_task.cancel()
