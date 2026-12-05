@@ -401,7 +401,7 @@ class CuriosityDaemon:
         if self.mcp:
             logger.info("Starting Curiosity MCP server on port 8790")
             # FastMCP handles the server loop
-            await self.mcp.run_sse_async(port=8790)
+            await self.mcp.run_http_async(port=8790)
         else:
             # Fallback: just run cycles
             logger.info("Running curiosity cycles (no MCP)")
