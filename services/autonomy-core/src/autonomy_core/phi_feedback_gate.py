@@ -137,7 +137,7 @@ def compute_phi_feedback(
         )
     
     # 2. long_term_coherence ← concept stability (gated)
-    if crystallized_concepts:
+    if crystallized_concepts and len(crystallized_concepts) > 0:
         avg_stability = sum(c.get("stability_score", 0.8) for c in crystallized_concepts) / len(crystallized_concepts)
         current_coherence = prers_scores.get("long_term_coherence", 0.5)
         delta_coherence = abs(avg_stability - current_coherence)
@@ -165,9 +165,8 @@ def compute_phi_feedback(
             )
         else:
             skipped["long_term_coherence"] = (
-                f"Crystallized={len(crystallized_concepts)}, avg_stability={avg_stability:.3f} "
-                f"delta={delta_coherence:.3f} <= threshold={config.update_threshold} "
-                f"or stability < {config.min_stability_for_coherence}"
+                f"No crystallized concepts or stability below threshold "
+                f"(avg={avg_stability:.3f})"
             )
     else:
         skipped["long_term_coherence"] = "No crystallized concepts this cycle"

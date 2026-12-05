@@ -15,6 +15,8 @@ from typing import Any
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
 
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
 try:
     import psutil
     HAS_PSUTIL = True
@@ -131,11 +133,15 @@ class IdentityMonitorServer:
     def __init__(self, config: IdentityConfig | None = None, port: int = 8776):
         self.config = config or IdentityConfig()
         self.port = port
-        self.app = web.Application()
+        self.app = web.Application(
+            middlewares=[create_metrics_middleware("identity")]
+        )
         self.soul_manager = SoulManager(self.config)
         self.mcp = create_mcp_server()
         self._start_time = time.time()
         self._setup_routes()
+        # Add metrics routes
+        add_metrics_routes(self.app, "identity")
 
     def _setup_routes(self) -> None:
         # REST API endpoints

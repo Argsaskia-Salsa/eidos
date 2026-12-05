@@ -7,7 +7,9 @@ import os
 import time
 
 from eidos_shared.logging import setup_logging
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.websockets import WebSocket
 from starlette.staticfiles import StaticFiles
 import websockets
@@ -139,7 +141,7 @@ async def _tick_loop(core, config, stop_event):
         start = datetime.now(UTC)
         try:
             result = await run_tick(core)
-            
+
             # Record metrics
             TICK_COUNT.labels(service='autonomy-core').inc()
             tick_duration = (datetime.now(UTC) - start).total_seconds()
@@ -149,10 +151,10 @@ async def _tick_loop(core, config, stop_event):
             coherence_val = result.coherence if result.coherence is not None else 0.0
             TICK_COHERENCE.labels(service='autonomy-core').set(coherence_val)
             ACTIVE_GOALS.labels(service='autonomy-core').set(len(core.agenda.active_goals) if hasattr(core.agenda, 'active_goals') else 0)
-            
+
             if result.desire_cycle_run:
                 DESIRE_CYCLE_COUNT.labels(service='autonomy-core').inc()
-            
+
             if result.dream_cycle_triggered:
                 DREAM_CYCLE_COUNT.labels(service='autonomy-core', status='triggered').inc()
             elif hasattr(result, 'dream_cycle_completed') and result.dream_cycle_completed:
@@ -180,7 +182,7 @@ async def _tick_loop(core, config, stop_event):
             )
 
         except Exception as e:
-            logger.error("tick_error", error=str(e), exc_info=True)
+            logger.exception("tick_error")
             await _broadcast_event("error", {"error": str(e), "tick": core.tick_count})
 
         next_tick = datetime.now(UTC)
@@ -190,7 +192,7 @@ async def _tick_loop(core, config, stop_event):
         if sleep_time > 0:
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=sleep_time)
-            except TimeoutError:
+            except asyncio.TimeoutError:
                 pass
 
 
@@ -221,7 +223,7 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
 
     core = await create_core(config)
 
-    # Create Starlette app for HTTP endpoints (debug UI + health)
+    # Create Starlette app for HTTP endpoints (debug UI + health + metrics)
     from starlette.responses import JSONResponse
     from starlette.routing import Route
 
@@ -233,9 +235,22 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
             "monitor_port": config.monitor_port,
         })
 
-    app = Starlette(routes=[
-        Route("/health", health_endpoint, methods=["GET"]),
-    ])
+    # Create Starlette app with metrics middleware
+    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+    
+    metrics_middleware = create_metrics_middleware("autonomy-core")
+    
+    app = Starlette(
+        routes=[
+            Route("/health", health_endpoint, methods=["GET"]),
+        ],
+        middleware=[Middleware(create_metrics_middleware("autonomy-core"))]
+    )
+
+    # Add metrics and health routes
+    from eidos_shared.mcp import add_metrics_routes
+    add_metrics_routes(app, "autonomy-core")
+
     debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
     if os.path.exists(debug_path):
         app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
@@ -250,7 +265,7 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         ping_timeout=20,
     )
 
-    # Start HTTP server for debug UI
+    # Start HTTP server for debug UI + health + metrics
     import uvicorn
     http_config = uvicorn.Config(
         app, host="0.0.0.0", port=config.monitor_port + 1, log_level="info"
@@ -291,7 +306,6 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         http_task.cancel()
         ws_server.close()
         await ws_server.wait_closed()
-
         try:
             await tick_task
         except asyncio.CancelledError:
