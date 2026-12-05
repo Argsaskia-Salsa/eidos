@@ -1,0 +1,31 @@
+[Unit]
+Description=Curiosity Monitor - Debug UI and API Proxy
+After=network.target curiosity-daemon.service
+Wants=curiosity-daemon.service
+
+[Service]
+Type=simple
+User=erika
+Group=erika
+WorkingDirectory=/home/erika/projects/eidos/services/curiosity
+Environment=PYTHONPATH=/home/erika/projects/eidos/services/curiosity/src:/home/erika/projects/eidos/shared/src
+Environment=PATH=/home/erika/projects/eidos/.venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/erika/projects/eidos/.venv/bin/python -m curiosity.monitor
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=curiosity-monitor
+
+# Resource limits
+MemoryMax=1G
+CPUQuota=100%
+
+# Security
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/erika/projects/eidos/services/curiosity /home/erika/.config/eidos/curiosity /home/erika/.hermes
+
+[Install]
+WantedBy=multi-user.target
