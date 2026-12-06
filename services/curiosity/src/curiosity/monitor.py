@@ -82,71 +82,88 @@ class CuriosityMonitorServer:
 
         # Initialize MCP session if needed
         if not getattr(self, '_mcp_session_id', None):
-            async with httpx.AsyncClient(timeout=5.0) as client:
+            await self._initialize_session()
+
+        # Call tool with retry on session expiration
+        for attempt in range(2):  # Try once, then re-init and retry once
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                headers: dict[str, str] = {
+                    "Content-Type": "application/json",
+                    "Mcp-Session-Id": self._mcp_session_id or ""
+                }
                 resp = await client.post(
                     self.mcp_url,
                     json={
                         "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": "initialize",
-                        "params": {
-                            "protocolVersion": "2024-11-05",
-                            "capabilities": {},
-                            "clientInfo": {"name": "curiosity-monitor", "version": "1.0"}
-                        }
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {"name": method, "arguments": params or {}}
                     },
-                    timeout=5.0
+                    headers=headers,
+                    timeout=30.0
                 )
+
                 if resp.status_code == 200:
-                    self._mcp_session_id = resp.headers.get("mcp-session-id")
-                    if not self._mcp_session_id:
-                        match = re.search(r'mcp-session-id[:\s]*([a-f0-9]+)', resp.text)
-                        if match:
-                            self._mcp_session_id = match.group(1)
+                    # Parse SSE response
+                    text = resp.text
+                    for line in text.strip().split('\n'):
+                        if line.startswith('data: '):
+                            data = json.loads(line[6:])
+                            if 'result' in data:
+                                result = data['result']
+                                if 'structuredContent' in result:
+                                    return result['structuredContent']
+                                if 'content' in result:
+                                    for c in result['content']:
+                                        if c.get('type') == 'text':
+                                            try:
+                                                return json.loads(c['text'])
+                                            except json.JSONDecodeError:
+                                                return {"raw": c['text']}
+                            if 'error' in data:
+                                return {"error": data['error']}
+                    return {"error": "No valid response"}
+                
+                # Session expired or invalid - re-initialize and retry once
+                if resp.status_code in (401, 404) and attempt == 0:
+                    logger.warning(f"MCP session expired (HTTP {resp.status_code}), re-initializing...")
+                    self._mcp_session_id = None
+                    await self._initialize_session()
+                    continue
+                
+                return {"error": f"HTTP {resp.status_code}: {resp.text}"}
 
-        if not getattr(self, '_mcp_session_id', None):
-            return {"error": "Failed to initialize MCP session"}
+        return {"error": "Max retries exceeded"}
 
-        # Call tool
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            headers: dict[str, str] = {
-                "Content-Type": "application/json",
-                "Mcp-Session-Id": self._mcp_session_id or ""
-            }
+    async def _initialize_session(self) -> None:
+        """Initialize MCP session with curiosity daemon."""
+        import httpx
+        import re
+        
+        async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.post(
                 self.mcp_url,
                 json={
                     "jsonrpc": "2.0",
-                    "id": 2,
-                    "method": "tools/call",
-                    "params": {"name": method, "arguments": params or {}}
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "curiosity-monitor", "version": "1.0"}
+                    }
                 },
-                headers=headers,
-                timeout=30.0
+                timeout=5.0
             )
-
-            if resp.status_code != 200:
-                return {"error": f"HTTP {resp.status_code}: {resp.text}"}
-
-            # Parse SSE response
-            text = resp.text
-            for line in text.strip().split('\n'):
-                if line.startswith('data: '):
-                    data = json.loads(line[6:])
-                    if 'result' in data:
-                        result = data['result']
-                        if 'structuredContent' in result:
-                            return result['structuredContent']
-                        if 'content' in result:
-                            for c in result['content']:
-                                if c.get('type') == 'text':
-                                    try:
-                                        return json.loads(c['text'])
-                                    except json.JSONDecodeError:
-                                        return {"raw": c['text']}
-                    if 'error' in data:
-                        return {"error": data['error']}
-            return {"error": "No valid response"}
+            if resp.status_code == 200:
+                self._mcp_session_id = resp.headers.get("mcp-session-id")
+                if not self._mcp_session_id:
+                    match = re.search(r'mcp-session-id[:\\s]*([a-f0-9]+)', resp.text)
+                    if match:
+                        self._mcp_session_id = match.group(1)
+                logger.info(f"MCP session initialized: {self._mcp_session_id}")
+            else:
+                logger.error(f"Failed to initialize MCP session: HTTP {resp.status_code}")
 
     async def handle_status(self, request: web.Request) -> web.Response:
         try:
