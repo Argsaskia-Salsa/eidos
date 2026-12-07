@@ -100,10 +100,10 @@ class TestDreamCycle:
         """Test log collection from Hindsight."""
         mock_response = MagicMock()
         mock_response.status_code = 200
-        mock_response.json.return_value = {"facts": [{"content": "test"}]}
+        mock_response.json.return_value = {"results": [{"content": "test"}]}
 
-        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-            mock_get.return_value = mock_response
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = mock_response
 
             logs = await dream_cycle._collect_logs()
 
@@ -112,8 +112,8 @@ class TestDreamCycle:
     @pytest.mark.asyncio
     async def test_collect_logs_error_handling(self, dream_cycle: DreamCycle) -> None:
         """Test log collection handles errors gracefully."""
-        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-            mock_get.side_effect = Exception("Connection error")
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+            mock_post.side_effect = Exception("Connection error")
 
             logs = await dream_cycle._collect_logs()
 
