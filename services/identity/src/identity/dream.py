@@ -3,14 +3,15 @@ DreamCycle v2 — Nightly consolidation with IIT integration.
 
 NREM Phase: Φ computation + synaptic downscaling
 REM Phase: IIT cause-effect repertoire exploration (conditional on Φ > threshold)
+Postmortem Phase: Aviation-style blameless analysis
 """
 
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 import httpx
 import numpy as np
@@ -18,6 +19,15 @@ import numpy as np
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
 from identity.soul import SoulManager
+from identity.postmortem import (
+    PostmortemEngine,
+    EventClassifier,
+    Event,
+    EventType,
+    EventSeverity,
+    PostmortemRecord,
+    create_postmortem_engine,
+)
 
 # Local imports - autonomy_core modules
 import sys
@@ -68,46 +78,57 @@ class DreamResult:
     phi_result: Optional['PhiResult'] = None
     mice_explored: int = 0
     concepts_crystallized: int = 0
+    postmortem_records: List[PostmortemRecord] = field(default_factory=list)
 
 
 class DreamCycle:
-    """Executes the nightly dream cycle v2: NREM → REM."""
+    """Executes the nightly dream cycle v2: NREM → REM → Postmortem."""
 
     def __init__(self, config: IdentityConfig) -> None:
         self.config = config
         self.soul_manager = SoulManager(config)
         self.bicameral = BicameralOrchestrator(config)
-        
+
         # IIT components
         self.phi_monitor = PhiMonitor()
         self.shadow_simulator = ShadowSimulator(SimulationConfig())
-        
+
         # Configuration from iit_config.yaml
         self.rem_threshold = 0.1
         self.crystallization_phi_threshold = 0.3
         self.crystallization_stability_threshold = 0.8
         self.min_consecutive_cycles = 3
-        
+
         # PRERS ↔ Φ Feedback configuration
         self.phi_feedback_config = PhiFeedbackConfig()
         self.dream_cycle_count = 0
 
+        # Postmortem engine
+        self.event_classifier = EventClassifier()
+        self.postmortem_engine: Optional[PostmortemEngine] = None
+
     async def run_dream_cycle(self) -> DreamResult:
-        """Execute full nightly dream cycle v2: NREM → REM."""
+        """Execute full nightly dream cycle v2: NREM → REM → Postmortem."""
         self.soul_manager.load()
-        
+
+        # Initialize postmortem engine with clients
+        await self._init_postmortem_engine()
+
         # Increment dream cycle counter for feedback cooldown
         self.dream_cycle_count += 1
 
         # Phase 1: NREM - Φ computation + synaptic downscaling
         nrem_result = await self._run_nrem_phase()
-        
+
         # Phase 2: REM - IIT exploration (conditional on Φ)
         rem_result = await self._run_rem_phase(nrem_result)
-        
+
         # Collect logs and hypotheses (existing logic)
         logs = await self._collect_logs()
         hypotheses = await self._recall_hypotheses()
+
+        # Phase 3: Postmortem - Aviation-style blameless analysis
+        postmortem_records = await self._run_postmortem_phase(logs, hypotheses)
 
         context = {
             "evolution_vector": self.soul_manager.get_evolution_vector(),
@@ -116,6 +137,7 @@ class DreamCycle:
             "hypotheses": hypotheses,
             "stress_level": self._calculate_stress_level(logs),
             "phi_result": nrem_result.phi_result if hasattr(nrem_result, 'phi_result') else None,
+            "postmortem_records": postmortem_records,
         }
 
         # Bicameral deliberation with IIT context
@@ -130,7 +152,7 @@ class DreamCycle:
         identity_md = await self._generate_identity_md(synthesis, context)
 
         await self._compact_future_letters()
-        await self._retain_dream_results(synthesis, identity_md, nrem_result, rem_result)
+        await self._retain_dream_results(synthesis, identity_md, nrem_result, rem_result, postmortem_records)
 
         return DreamResult(
             logs_processed=len(logs),
@@ -142,20 +164,21 @@ class DreamCycle:
             phi_result=nrem_result.phi_result if hasattr(nrem_result, 'phi_result') else None,
             mice_explored=rem_result.mice_explored if 'rem_result' in locals() else 0,
             concepts_crystallized=rem_result.concepts_crystallized if 'rem_result' in locals() else 0,
+            postmortem_records=postmortem_records,
         )
 
     async def _run_nrem_phase(self) -> 'DreamPhaseResult':
         """NREM Phase: Φ computation + synaptic downscaling."""
         start_time = time.perf_counter()
-        
+
         try:
             # Load current state vector
             state_vector = await self._load_state_vector()
-            
+
             # Extract coupling matrix and node states for Φ computation
             coupling_matrix = self._build_coupling_matrix(state_vector)
             node_states = self._build_node_states(state_vector)
-            
+
             # Compute Φ
             phi_dict = await self.phi_monitor.compute_phi(coupling_matrix, node_states)
             phi_result = PhiResult(
@@ -165,12 +188,12 @@ class DreamCycle:
                 subsets_evaluated=phi_dict['subsets_evaluated'],
                 partitions_evaluated=phi_dict['partitions_evaluated'],
             )
-            
+
             # Synaptic downscaling informed by Φ
             await self._synaptic_downscaling(phi_result)
-            
+
             duration_ms = (time.perf_counter() - start_time) * 1000
-            
+
             return DreamPhaseResult(
                 phase="nrem",
                 duration_ms=duration_ms,
@@ -195,10 +218,10 @@ class DreamCycle:
         import numpy as np
         voices = ["tatsuya", "miyuki", "erika", "mikihiko", "pixie"]
         matrix = np.zeros((5, 5))
-        
+
         # Map voices to indices
         voice_to_idx = {v: i for i, v in enumerate(voices)}
-        
+
         # Fill matrix from active_couplings
         # active_couplings keys are coupling types like "tactical_A_W", "ethical_A_O", etc.
         # Map coupling types to voice pairs
@@ -208,14 +231,14 @@ class DreamCycle:
             "exploratory_A_W": ("pixie", "erika"),
             "pattern_A_W": ("mikihiko", "tatsuya"),
         }
-        
+
         for coupling_type, strength in state_vector.active_couplings.items():
             if coupling_type in coupling_to_voices:
                 v1, v2 = coupling_to_voices[coupling_type]
                 i, j = voice_to_idx[v1], voice_to_idx[v2]
                 matrix[i, j] = max(matrix[i, j], strength)
                 matrix[j, i] = max(matrix[j, i], strength)  # symmetric
-        
+
         return matrix
 
     def _build_node_states(self, state_vector) -> np.ndarray:
@@ -233,7 +256,7 @@ class DreamCycle:
     async def _run_rem_phase(self, nrem_result: 'DreamPhaseResult') -> 'DreamPhaseResult':
         """REM Phase: IIT cause-effect repertoire exploration (conditional on Φ)."""
         start_time = time.perf_counter()
-        
+
         # Only run REM if Φ exceeds threshold
         phi_result = getattr(nrem_result, 'phi_result', None)
         if not phi_result or phi_result.phi <= self.rem_threshold:
@@ -243,30 +266,30 @@ class DreamCycle:
                 success=True,
                 details={"skipped": True, "reason": f"Φ={phi_result.phi if phi_result else 0:.3f} <= threshold={self.rem_threshold}"}
             )
-        
+
         try:
             state_vector = await self._load_state_vector()
-            
+
             # Identify MICE (Maximally Irreducible Cause-Effect Structures)
             mice = self._identify_mice(nrem_result.details.get('mice', []))
-            
+
             # Explore cause-effect repertoires for each MICE
             mice_explored = 0
             concepts_crystallized = 0
-            
+
             for concept in mice:
                 cause_rep = await self._explore_cause_repertoire(concept)
                 effect_rep = await self._explore_effect_repertoire(concept)
-                
+
                 mice_explored += 1
-                
+
                 # Check crystallization criteria
                 if self._should_crystallize(concept):
                     await self._crystallize_concept(concept)
                     concepts_crystallized += 1
-            
+
             duration_ms = (time.perf_counter() - start_time) * 1000
-            
+
             return DreamPhaseResult(
                 phase="rem",
                 duration_ms=duration_ms,
@@ -291,15 +314,15 @@ class DreamCycle:
         """Load current StateVector from autonomy-core."""
         from autonomy_core.state import StateVector
         from autonomy_core.config import AutonomyConfig
-        
+
         config = AutonomyConfig()
         sv = StateVector()
         sv.prers_scores = self._get_current_prers()
         sv.active_couplings = self._get_active_couplings()
-        
+
         # Store for feedback gate
         self._last_state_vector = sv
-        
+
         return sv
 
     def _get_current_prers(self) -> dict:
@@ -373,16 +396,16 @@ class DreamCycle:
         """Apply PRERS ↔ Φ feedback using explicit gated feedback."""
         if not hasattr(self, '_last_state_vector') or not self._last_state_vector:
             return
-        
+
         if not phi_result:
             return
-            
+
         # Get MICE list from phi_result
         mice = getattr(phi_result, 'mice', [])
-        
+
         # Get crystallized concepts from SOUL.md
         crystallized_concepts = self.soul_manager.get_irreducible_core()
-        
+
         # Apply feedback
         feedback_result = await apply_phi_feedback(
             state_vector=self._last_state_vector,
@@ -392,7 +415,7 @@ class DreamCycle:
             dream_cycle_count=self.dream_cycle_count,
             config=self.phi_feedback_config,
         )
-        
+
         # Log the feedback result
         if feedback_result.updates:
             logger.info(
@@ -400,26 +423,149 @@ class DreamCycle:
                 self.dream_cycle_count, feedback_result.reasons
             )
 
+    async def _init_postmortem_engine(self) -> None:
+        """Initialize postmortem engine with client dependencies."""
+        # Create clients for hindsight, future-letters, wiki
+        hindsight_url = self.config.hindsight_url
+        future_letters_url = "http://localhost:8783"  # future-letters service
+        wiki_url = "http://localhost:8775"  # wiki service if exists
+
+        # Create simple client wrappers
+        class HindsightClient:
+            async def retain(self, data):
+                async with httpx.AsyncClient(timeout=60.0) as client:
+                    resp = await client.post(
+                        f"{hindsight_url}/v1/default/banks/hermes/memories",
+                        json=data
+                    )
+                    return resp.json() if resp.status_code == 200 else None
+
+        class FutureLettersClient:
+            async def add(self, data):
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.post(f"{future_letters_url}/tools/add", json=data)
+                    return resp.json() if resp.status_code == 200 else None
+
+        class WikiClient:
+            async def create_page(self, title, content, tags):
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.post(
+                        f"{wiki_url}/pages",
+                        json={"title": title, "content": content, "tags": tags}
+                    )
+                    return resp.json() if resp.status_code == 200 else None
+
+        self.postmortem_engine = await create_postmortem_engine(
+            HindsightClient(), FutureLettersClient(), WikiClient()
+        )
+
+    async def _run_postmortem_phase(self, logs: List[dict], hypotheses: List[dict]) -> List[PostmortemRecord]:
+        """Run aviation-style postmortem analysis on collected events."""
+        if not self.postmortem_engine:
+            return []
+
+        # Classify events from logs and hypotheses
+        events = self._classify_events_from_logs(logs, hypotheses)
+
+        if not events:
+            logger.info("No events classified for postmortem")
+            return []
+
+        # Run postmortems
+        records = await self.postmortem_engine.run_postmortems(events)
+
+        logger.info(f"Completed {len(records)} postmortem(s)")
+        return records
+
+    def _classify_events_from_logs(self, logs: List[dict], hypotheses: List[dict]) -> List[Event]:
+        """Classify events from logs and hypotheses."""
+        events = []
+
+        # Classify from logs (hindsight format)
+        for i, log in enumerate(logs):
+            text = log.get("text", "")
+            log_type = log.get("type", "")
+            entities = log.get("entities", [])
+            tags = log.get("tags", [])
+            
+            # Check for stress/error indicators in text
+            text_lower = text.lower()
+            stress_indicators = ["error", "fail", "crash", "timeout", "exception", "critical", "stress", "high stress"]
+            coupling_indicators = ["coupling", "autonomous", "tick", "dream", "cycle", "phi", "prers"]
+            
+            has_stress = any(ind in text_lower for ind in stress_indicators)
+            has_coupling = any(ind in text_lower for ind in coupling_indicators)
+            
+            if has_stress or (has_coupling and log_type == "experience"):
+                event_id = f"evt_{self.dream_cycle_count}_{i}"
+                # Determine severity based on stress indicators
+                severity = EventSeverity.HIGH if has_stress else EventSeverity.MEDIUM
+                if "critical" in text_lower or "crash" in text_lower:
+                    severity = EventSeverity.CRITICAL
+                
+                event = self.event_classifier.classify(
+                    event_id=event_id,
+                    description=f"Autonomous system event: {text[:200]}",
+                    source="hindsight_log",
+                    affected_voices=["tatsuya", "miyuki", "erika", "mikihiko", "pixie"],
+                    coupling_types=["autonomous_tick"] if has_coupling else ["general"],
+                    metrics={"stress_level": 0.8 if has_stress else 0.4, "relevance": 0.7},
+                    context={
+                        "log_id": log.get("id"),
+                        "log_type": log_type,
+                        "entities": entities,
+                        "tags": tags,
+                        "mentioned_at": log.get("mentioned_at"),
+                    },
+                    raw_logs=[text]
+                )
+                events.append(event)
+
+        # Classify from hypotheses (hindsight format)
+        for i, hyp in enumerate(hypotheses):
+            text = hyp.get("text", "")
+            hyp_type = hyp.get("type", "")
+            
+            if "hypothesis" in text.lower() or hyp_type == "observation":
+                event_id = f"hyp_{self.dream_cycle_count}_{i}"
+                event = self.event_classifier.classify(
+                    event_id=event_id,
+                    description=f"Hypothesis/observation: {text[:200]}",
+                    source="hindsight_hypothesis",
+                    affected_voices=["tatsuya", "miyuki"],
+                    coupling_types=["exploratory"],
+                    metrics={"confidence": 0.6, "relevance": 0.5},
+                    context={
+                        "log_id": hyp.get("id"),
+                        "log_type": hyp_type,
+                        "entities": hyp.get("entities", []),
+                        "tags": hyp.get("tags", []),
+                        "mentioned_at": hyp.get("mentioned_at"),
+                    },
+                    raw_logs=[text]
+                )
+                events.append(event)
+
+        return events
+
     # ============================================================
     # Original DreamCycle methods (preserved from v1)
     # ============================================================
-    
+
     async def _collect_logs(self) -> list[dict[str, Any]]:
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                since = datetime.now(UTC) - timedelta(days=self.config.consolidation_window_days)
-                resp = await client.get(
-                    f"{self.config.hindsight_url}/recall",
-                    params={
-                        "bank": "hermes",
-                        "query": "autonomous tick",
-                        "since": since.isoformat(),
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    f"{self.config.hindsight_url}/v1/default/banks/hermes/memories/recall",
+                    json={
+                        "query": "autonomous tick coupling",
                         "limit": 1000,
+                        "types": ["experience"]
                     },
                 )
                 if resp.status_code == 200:
                     data: dict[str, Any] = resp.json()
-                    facts = data.get("facts", [])
+                    facts = data.get("results", [])
                     return list(facts)
         except Exception:
             pass
@@ -427,18 +573,18 @@ class DreamCycle:
 
     async def _recall_hypotheses(self) -> list[dict[str, Any]]:
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(
-                    f"{self.config.hindsight_url}/recall",
-                    params={
-                        "bank": "hermes",
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    f"{self.config.hindsight_url}/v1/default/banks/hermes/memories/recall",
+                    json={
                         "query": "hypothesis",
                         "limit": 50,
+                        "types": ["observation"]
                     },
                 )
                 if resp.status_code == 200:
                     data: dict[str, Any] = resp.json()
-                    facts = data.get("facts", [])
+                    facts = data.get("results", [])
                     return list(facts)
         except Exception:
             pass
@@ -548,296 +694,43 @@ class DreamCycle:
         identity_md: str,
         nrem_result: 'DreamPhaseResult',
         rem_result: 'DreamPhaseResult',
+        postmortem_records: List[PostmortemRecord] = None,
     ) -> None:
+        if postmortem_records is None:
+            postmortem_records = []
+
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 await client.post(
-                    f"{self.config.hindsight_url}/retain",
+                    f"{self.config.hindsight_url}/v1/default/banks/hermes/memories/retain",
                     json={
-                        "bank": "hermes",
-                        "content": {
-                            "type": "dream_cycle_result",
-                            "timestamp": datetime.now(UTC).isoformat(),
-                            "synthesis": {
-                                "consensus": synthesis.consensus,
-                                "evolution_updates": synthesis.evolution_updates,
-                                "conflicts_resolved": synthesis.conflicts_resolved,
-                            },
-                            "identity_md": identity_md[:2000],
-                        },
-                    },
-                )
-        except Exception:
-            pass
-
-    def _count_patterns(self, logs: list[dict]) -> int:
-        patterns = set()
-        for log in logs:
-            content = log.get("content", {})
-            if isinstance(content, dict) and "coupling_type" in content:
-                patterns.add(content["coupling_type"])
-        return len(patterns)
-
-    def _calculate_stress_level(self, logs: list[dict]) -> float:
-        stress_values = []
-        for log in logs:
-            content = log.get("content", {})
-            if isinstance(content, dict) and "stress_level" in content:
-                stress_values.append(content["stress_level"])
-        return sum(stress_values) / len(stress_values) if stress_values else 0.0
-
-    def _fallback_identity_md(
-        self,
-        context: dict[str, Any],
-        synthesis: 'SynthesisResult',
-    ) -> str:
-        ev = context["evolution_vector"]
-        anchors = context["identity_anchors"]
-
-        lines = [
-            "# Identity State",
-            f"Generated: {datetime.now(UTC).isoformat()}",
-            "",
-            "## Evolution Vector",
-            f"- Architectural Clarity: {ev.get('architectural_clarity', 0):.2f}",
-            f"- Risk Calibration: {ev.get('risk_calibration', 0):.2f}",
-            f"- Long-term Coherence: {ev.get('long_term_coherence', 0):.2f}",
-            "",
-            "## Identity Anchors",
-            f"- Name: {anchors.get('name', 'Unknown')}",
-            f"- Role: {anchors.get('role', 'Unknown')}",
-            f"- Core: {anchors.get('core', 'Unknown')}",
-            "",
-            "## Unresolved",
-        ]
-        for item in anchors.get("unresolved", []):
-            lines.append(f"- {item}")
-
-        lines.extend(
-            [
-                "",
-                "## Dream Synthesis",
-                synthesis.consensus,
-            ]
-        )
-
-        return "\n".join(lines)
-
-    async def _compact_future_letters(self) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                await client.post(
-                    "http://localhost:8783/tools/compact_notes",
-                    json={"arguments": {}},
-                )
-        except Exception:
-            pass
-
-    async def _retain_dream_results(
-        self,
-        synthesis: 'SynthesisResult',
-        identity_md: str,
-        nrem_result: 'DreamPhaseResult',
-        rem_result: 'DreamPhaseResult',
-    ) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                await client.post(
-                    f"{self.config.hindsight_url}/retain",
-                    json={
-                        "bank": "hermes",
-                        "content": {
-                            "type": "dream_cycle_result",
-                            "timestamp": datetime.now(UTC).isoformat(),
-                            "synthesis": {
-                                "consensus": synthesis.consensus,
-                                "evolution_updates": synthesis.evolution_updates,
-                                "conflicts_resolved": synthesis.conflicts_resolved,
-                            },
-                            "identity_md": identity_md[:2000],
-                        },
-                    },
-                )
-        except Exception:
-            pass
-
-    def _count_patterns(self, logs: list[dict]) -> int:
-        patterns = set()
-        for log in logs:
-            content = log.get("content", {})
-            if isinstance(content, dict) and "coupling_type" in content:
-                patterns.add(content["coupling_type"])
-        return len(patterns)
-
-    def _calculate_stress_level(self, logs: list[dict]) -> float:
-        stress_values = []
-        for log in logs:
-            content = log.get("content", {})
-            if isinstance(content, dict) and "stress_level" in content:
-                stress_values.append(content["stress_level"])
-        return sum(stress_values) / len(stress_values) if stress_values else 0.0
-
-    def _fallback_identity_md(
-        self,
-        context: dict[str, Any],
-        synthesis: 'SynthesisResult',
-    ) -> str:
-        ev = context["evolution_vector"]
-        anchors = context["identity_anchors"]
-
-        lines = [
-            "# Identity State",
-            f"Generated: {datetime.now(UTC).isoformat()}",
-            "",
-            "## Evolution Vector",
-            f"- Architectural Clarity: {ev.get('architectural_clarity', 0):.2f}",
-            f"- Risk Calibration: {ev.get('risk_calibration', 0):.2f}",
-            f"- Long-term Coherence: {ev.get('long_term_coherence', 0):.2f}",
-            "",
-            "## Identity Anchors",
-            f"- Name: {anchors.get('name', 'Unknown')}",
-            f"- Role: {anchors.get('role', 'Unknown')}",
-            f"- Core: {anchors.get('core', 'Unknown')}",
-            "",
-            "## Unresolved",
-        ]
-        for item in anchors.get("unresolved", []):
-            lines.append(f"- {item}")
-
-        lines.extend(
-            [
-                "",
-                "## Dream Synthesis",
-                synthesis.consensus,
-            ]
-        )
-
-        return "\n".join(lines)
-
-    async def _compact_future_letters(self) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                await client.post(
-                    "http://localhost:8783/tools/compact_notes",
-                    json={"arguments": {}},
-                )
-        except Exception:
-            pass
-
-    async def _retain_dream_results(
-        self,
-        synthesis: 'SynthesisResult',
-        identity_md: str,
-        nrem_result: 'DreamPhaseResult',
-        rem_result: 'DreamPhaseResult',
-    ) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                await client.post(
-                    f"{self.config.hindsight_url}/retain",
-                    json={
-                        "bank": "hermes",
-                        "content": {
-                            "type": "dream_cycle_result",
-                            "timestamp": datetime.now(UTC).isoformat(),
-                            "synthesis": {
-                                "consensus": synthesis.consensus,
-                                "evolution_updates": synthesis.evolution_updates,
-                                "conflicts_resolved": synthesis.conflicts_resolved,
-                            },
-                            "identity_md": identity_md[:2000],
-                        },
-                    },
-                )
-        except Exception:
-            pass
-
-    def _count_patterns(self, logs: list[dict]) -> int:
-        patterns = set()
-        for log in logs:
-            content = log.get("content", {})
-            if isinstance(content, dict) and "coupling_type" in content:
-                patterns.add(content["coupling_type"])
-        return len(patterns)
-
-    def _calculate_stress_level(self, logs: list[dict]) -> float:
-        stress_values = []
-        for log in logs:
-            content = log.get("content", {})
-            if isinstance(content, dict) and "stress_level" in content:
-                stress_values.append(content["stress_level"])
-        return sum(stress_values) / len(stress_values) if stress_values else 0.0
-
-    def _fallback_identity_md(
-        self,
-        context: dict[str, Any],
-        synthesis: 'SynthesisResult',
-    ) -> str:
-        ev = context["evolution_vector"]
-        anchors = context["identity_anchors"]
-
-        lines = [
-            "# Identity State",
-            f"Generated: {datetime.now(UTC).isoformat()}",
-            "",
-            "## Evolution Vector",
-            f"- Architectural Clarity: {ev.get('architectural_clarity', 0):.2f}",
-            f"- Risk Calibration: {ev.get('risk_calibration', 0):.2f}",
-            f"- Long-term Coherence: {ev.get('long_term_coherence', 0):.2f}",
-            "",
-            "## Identity Anchors",
-            f"- Name: {anchors.get('name', 'Unknown')}",
-            f"- Role: {anchors.get('role', 'Unknown')}",
-            f"- Core: {anchors.get('core', 'Unknown')}",
-            "",
-            "## Unresolved",
-        ]
-        for item in anchors.get("unresolved", []):
-            lines.append(f"- {item}")
-
-        lines.extend(
-            [
-                "",
-                "## Dream Synthesis",
-                synthesis.consensus,
-            ]
-        )
-
-        return "\n".join(lines)
-
-    async def _compact_future_letters(self) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                await client.post(
-                    "http://localhost:8783/tools/compact_notes",
-                    json={"arguments": {}},
-                )
-        except Exception:
-            pass
-
-    async def _retain_dream_results(
-        self,
-        synthesis: 'SynthesisResult',
-        identity_md: str,
-        nrem_result: 'DreamPhaseResult',
-        rem_result: 'DreamPhaseResult',
-    ) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                await client.post(
-                    f"{self.config.hindsight_url}/retain",
-                    json={
-                        "bank": "hermes",
-                        "content": {
-                            "type": "dream_cycle_result",
-                            "timestamp": datetime.now(UTC).isoformat(),
-                            "synthesis": {
-                                "consensus": synthesis.consensus,
-                                "evolution_updates": synthesis.evolution_updates,
-                                "conflicts_resolved": synthesis.conflicts_resolved,
-                            },
-                            "identity_md": identity_md[:2000],
-                        },
+                        "items": [
+                            {
+                                "content": {
+                                    "type": "dream_cycle_result",
+                                    "timestamp": datetime.now(UTC).isoformat(),
+                                    "synthesis": {
+                                        "consensus": synthesis.consensus,
+                                        "evolution_updates": synthesis.evolution_updates,
+                                        "conflicts_resolved": synthesis.conflicts_resolved,
+                                    },
+                                    "identity_md": identity_md[:2000],
+                                    "postmortem_records": [
+                                        {
+                                            "event_id": r.event.event_id,
+                                            "event_type": r.event.event_type.value,
+                                            "severity": r.event.severity.name,
+                                            "lessons": r.cross_voice_synthesis.cross_voice_patterns,
+                                            "procedural_updates": r.cross_voice_synthesis.procedural_updates,
+                                        }
+                                        for r in postmortem_records
+                                    ],
+                                },
+                                "context": "dream_cycle",
+                                "document_id": f"dream_cycle_{self.dream_cycle_count}",
+                            }
+                        ],
+                        "async": False
                     },
                 )
         except Exception:
