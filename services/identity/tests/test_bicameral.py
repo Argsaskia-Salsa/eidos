@@ -82,11 +82,14 @@ class TestBicameralOrchestrator:
     def test_synthesize_averages_evolution_updates(
         self, orchestrator: BicameralOrchestrator, sample_deliberations: list
     ) -> None:
-        """Test that evolution updates are averaged."""
+        """Test that evolution updates are weighted-averaged by voice confidence."""
         result = orchestrator.synthesize(sample_deliberations)
 
-        assert result.evolution_updates["architectural_clarity"] == 0.7
+        # Weighted average: (0.8*0.8 + 0.6*0.9) / (0.8 + 0.9) = 1.18 / 1.7 ≈ 0.694118
+        assert result.evolution_updates["architectural_clarity"] == pytest.approx(0.694118, rel=1e-6)
+        # Weighted average: (0.7*0.8) / 0.8 = 0.7 (only tatsuya has risk_calibration)
         assert result.evolution_updates["risk_calibration"] == 0.7
+        # Weighted average: (0.8*0.9) / 0.9 = 0.8 (only miyuki has long_term_coherence)
         assert result.evolution_updates["long_term_coherence"] == 0.8
 
     def test_synthesize_empty(self, orchestrator: BicameralOrchestrator) -> None:

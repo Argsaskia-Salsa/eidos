@@ -118,11 +118,11 @@ class BicameralOrchestrator:
             total_weight = sum(w for _, w in values_weights)
             if total_weight > 0:
                 weighted_sum = sum(v * w for v, w in values_weights)
-                final_evolution[key] = weighted_sum / total_weight
+                final_evolution[key] = round(weighted_sum / total_weight, 6)
             else:
                 # Fallback to simple average if all weights are zero
                 values = [v for v, _ in values_weights]
-                final_evolution[key] = sum(values) / len(values) if values else 0.0
+                final_evolution[key] = round(sum(values) / len(values), 6) if values else 0.0
 
         conflicts = self._detect_conflicts(deliberations)
         resolved_conflicts = self._resolve_conflicts(conflicts, deliberations)
