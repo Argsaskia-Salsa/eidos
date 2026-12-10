@@ -1,5 +1,5 @@
 [Unit]
-Description=Run Dream Cycle
+Description=Run Dream Cycle v2 (NREM → REM → Postmortem → Mental Model Audit)
 Documentation=https://github.com/eidos/eidos
 Requires=identity.service
 After=identity.service
@@ -7,7 +7,7 @@ After=identity.service
 [Service]
 Type=oneshot
 WorkingDirectory=%h/projects/eidos/services/identity
-ExecStart=%h/projects/eidos/.venv/bin/python -m identity.mcp_server --tool run_dream_cycle
+ExecStart=%h/projects/eidos/.venv/bin/python scripts/run_dream_cycle.py
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=dream-cycle
@@ -29,6 +29,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 ProtectProc=invisible
 ProcSubset=pid
+# Capabilities for network access to hindsight/llm-gateway
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 

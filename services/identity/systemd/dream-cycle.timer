@@ -1,9 +1,11 @@
 [Unit]
-Description=Nightly Dream Cycle (05:00 UTC)
+Description=Nightly Dream Cycle v2 (05:00 local with randomization)
+Documentation=https://github.com/eidos/eidos
 
 [Timer]
-OnCalendar=05:00 UTC
+OnCalendar=05:00
 AccuracySec=1m
+RandomizedDelaySec=15m
 Persistent=true
 
 [Install]

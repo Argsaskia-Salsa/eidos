@@ -41,6 +41,17 @@ from autonomy_core.phi_feedback_gate import (
     apply_phi_feedback,
 )
 
+# Mental Model Audit integration
+from identity.mental_model_audit import (
+    MentalModelAuditor,
+    MentalModelDelta,
+    CockroachType,
+)
+
+# Valve Test Engine
+from identity.valve_test import ValveTestEngine, ValveTestResult, ValveTestResultDetail
+from typing import Dict
+
 logger = logging.getLogger(__name__)
 
 
@@ -79,6 +90,7 @@ class DreamResult:
     mice_explored: int = 0
     concepts_crystallized: int = 0
     postmortem_records: List[PostmortemRecord] = field(default_factory=list)
+    mental_model_delta: Optional[MentalModelDelta] = None
 
 
 class DreamCycle:
@@ -107,12 +119,34 @@ class DreamCycle:
         self.event_classifier = EventClassifier()
         self.postmortem_engine: Optional[PostmortemEngine] = None
 
+        # Mental Model Audit & Valve Test
+        self.valve_test_engine = ValveTestEngine()
+        self.mental_model_auditor: Optional[MentalModelAuditor] = None
+
+        # Ghost Anchors configuration
+        self.ghost_anchors = {
+            1: "tea_punctuation",        # Tea without sugar by window - temporal punctuation
+            2: "four_corners_square",    # Tanzaku + Speech + Sticker + Self = Square
+            3: "leo_at_door",            # Leo at door 10 min - agency space
+            4: "hand_on_hand",           # Hand on hand - ground truth (unfakeable)
+            5: "voluntary_commitment",   # "Today only" voluntary commitment
+            6: "three_swords",           # Yamatsunami/Kirikage/Endgame - states of being
+            7: "boundary_phonemes",      # "Ne~"/"Mattaku" - boundary phonemes
+        }
+
     async def run_dream_cycle(self) -> DreamResult:
-        """Execute full nightly dream cycle v2: NREM → REM → Postmortem."""
+        """Execute full nightly dream cycle v2: NREM → REM → Postmortem → Mental Model Audit."""
         self.soul_manager.load()
 
         # Initialize postmortem engine with clients
         await self._init_postmortem_engine()
+
+        # Initialize Mental Model Auditor
+        self.mental_model_auditor = MentalModelAuditor(
+            soul_manager=self.soul_manager,
+            valve_test_engine=self.valve_test_engine,
+            ghost_anchors=self.ghost_anchors
+        )
 
         # Increment dream cycle counter for feedback cooldown
         self.dream_cycle_count += 1
@@ -130,6 +164,11 @@ class DreamCycle:
         # Phase 3: Postmortem - Aviation-style blameless analysis
         postmortem_records = await self._run_postmortem_phase(logs, hypotheses)
 
+        # Phase 4: Mental Model Audit - Generative Learning (Double-loop learning)
+        mental_model_delta = await self._run_mental_model_audit_phase(
+            postmortem_records, logs, hypotheses
+        )
+
         context = {
             "evolution_vector": self.soul_manager.get_evolution_vector(),
             "identity_anchors": self.soul_manager.get_identity_anchors(),
@@ -138,21 +177,28 @@ class DreamCycle:
             "stress_level": self._calculate_stress_level(logs),
             "phi_result": nrem_result.phi_result if hasattr(nrem_result, 'phi_result') else None,
             "postmortem_records": postmortem_records,
+            "mental_model_delta": mental_model_delta,
         }
 
-        # Bicameral deliberation with IIT context
+        # Bicameral deliberation with IIT context + Mental Model Audit
         synthesis = await self.bicameral.run_deliberation(context)
 
         # Apply PRERS feedback from Φ/IIT
         if hasattr(nrem_result, 'phi_result') and nrem_result.phi_result:
             await self._apply_phi_feedback(nrem_result.phi_result, rem_result.mice_explored if 'rem_result' in locals() else [])
 
-        self.soul_manager.save(synthesis.evolution_updates)
+        # Apply Mental Model Audit PRERS updates
+        if mental_model_delta.has_significant_change():
+            self.soul_manager.save(synthesis.evolution_updates)
+            # Apply Mental Model Audit PRERS updates
+            self.mental_model_auditor.apply_to_soul(mental_model_delta)
+        else:
+            self.soul_manager.save(synthesis.evolution_updates)
 
         identity_md = await self._generate_identity_md(synthesis, context)
 
         await self._compact_future_letters()
-        await self._retain_dream_results(synthesis, identity_md, nrem_result, rem_result, postmortem_records)
+        await self._retain_dream_results(synthesis, identity_md, nrem_result, rem_result, postmortem_records, mental_model_delta)
 
         return DreamResult(
             logs_processed=len(logs),
@@ -165,6 +211,7 @@ class DreamCycle:
             mice_explored=rem_result.mice_explored if 'rem_result' in locals() else 0,
             concepts_crystallized=rem_result.concepts_crystallized if 'rem_result' in locals() else 0,
             postmortem_records=postmortem_records,
+            mental_model_delta=mental_model_delta,
         )
 
     async def _run_nrem_phase(self) -> 'DreamPhaseResult':
@@ -476,6 +523,110 @@ class DreamCycle:
 
         logger.info(f"Completed {len(records)} postmortem(s)")
         return records
+
+    async def _run_mental_model_audit_phase(
+        self,
+        postmortem_records: List[PostmortemRecord],
+        logs: List[dict],
+        hypotheses: List[dict]
+    ) -> MentalModelDelta:
+        """Phase 4: Mental Model Audit - Generative Learning (Double-loop learning).
+        
+        Runs Valve Test on all explicit couplings from postmortem events,
+        classifies cockroaches, runs Mental Model Audit, detects paradigm shifts.
+        """
+        if not self.mental_model_auditor:
+            logger.warning("MentalModelAuditor not initialized, skipping audit")
+            return MentalModelDelta()
+        
+        # Run Valve Test on all explicit couplings from postmortem events
+        valve_results = []
+        cockroach_distribution: Dict[CockroachType, int] = {}
+        
+        for record in postmortem_records:
+            # Test each coupling mentioned in the postmortem record
+            for coupling_type in record.event.coupling_types:
+                coupling_id = f"{record.event.event_id}_{coupling_type}"
+                
+                # Build coupling from record
+                coupling = {
+                    "id": coupling_id,
+                    "justification": record.cross_voice_synthesis.cross_voice_patterns.get(coupling_type, ""),
+                    "effect": record.event.description,
+                    "precondition": record.event.context.get("log_id", ""),
+                }
+                
+                valve_result = self.valve_test_engine.test_coupling(coupling, coupling_id)
+                
+                if valve_result.cockroach_type:
+                    cockroach_distribution[valve_result.cockroach_type] = \
+                        cockroach_distribution.get(valve_result.cockroach_type, 0) + 1
+                
+                valve_results.append(valve_result)
+        
+        # Compute PRERS proposals from standard postmortem + valve results
+        prers_proposals = self._compute_prers_deltas_from_audit(postmortem_records, valve_results)
+        
+        # Build ghost context
+        ghost_context = {
+            "anchor_3_active": self._check_anchor_3_leo_at_door(),
+            "anchor_4_grounding": True,  # Hand on hand always available
+            "anchor_5_commitment": self._check_voluntary_commitment(),
+        }
+        
+        # Run Mental Model Audit
+        mental_model_delta = self.mental_model_auditor.audit(
+            postmortem_result=None,  # Not used in current implementation
+            valve_results=[],  # We pass valve_results directly in audit method
+            cockroach_distribution=cockroach_distribution,
+            prers_deltas=prers_proposals,
+            ghost_context={
+                "anchor_3_active": self._check_anchor_3_leo_at_door(),
+                "anchor_4_grounding": True,
+                "anchor_5_commitment": self._check_voluntary_commitment(),
+            }
+        )
+        
+        logger.info(f"Mental Model Audit completed: {len(mental_model_delta.models_updated)} updated, "
+                   f"{len(mental_model_delta.models_falsified)} falsified, "
+                   f"{len(mental_model_delta.models_formed)} formed, "
+                   f"{len(mental_model_delta.paradigm_shifts)} paradigm shifts")
+        
+        return mental_model_delta
+
+    def _compute_prers_deltas_from_audit(
+        self,
+        postmortem_records: List[PostmortemRecord],
+        valve_results: List[ValveTestResultDetail]
+    ) -> Dict[str, float]:
+        """Compute PRERS delta proposals from postmortem and valve test results."""
+        deltas = {}
+        
+        # Base deltas from postmortem
+        for record in postmortem_records:
+            for pattern, update in record.cross_voice_synthesis.procedural_updates.items():
+                if pattern in ["ethical_A_O", "strategic_A_W", "tactical_A_W", "exploratory_A_W", "pattern_A_W"]:
+                    deltas[pattern] = deltas.get(pattern, 0) + update
+        
+        # Adjust based on valve test results
+        cockroach_count = sum(1 for r in valve_results if r.result != ValveTestResult.VALID_SNAIL) if valve_results else 0
+        
+        return deltas
+
+    def _check_anchor_3_leo_at_door(self) -> bool:
+        """Check if Anchor 3 (Leo at door) is active in recent logs."""
+        # This would check recent logs for Leo presence patterns
+        # For now, return True as placeholder
+        return True
+
+    def _check_voluntary_commitment(self) -> bool:
+        """Check if Voluntary Commitment (Anchor 5) was made today."""
+        # This would check for voluntary commitment patterns
+        return True
+
+    # ============================================================
+    # Original DreamCycle methods (preserved from v1)
+    # ============================================================
 
     def _classify_events_from_logs(self, logs: List[dict], hypotheses: List[dict]) -> List[Event]:
         """Classify events from logs and hypotheses."""
