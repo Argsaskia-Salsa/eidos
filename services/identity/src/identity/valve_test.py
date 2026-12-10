@@ -128,12 +128,23 @@ class ValveTestEngine:
                 return True
         
         # Check if justification contains synonyms of the effect
-        if effect:
-            effect_words = set(effect_lower.split())
-            justification_words = set(text.split())
-            # High overlap suggests tautology
-            overlap = len(effect_words & justification_words) / max(len(effect_words), 1)
-            if overlap > 0.5:
+        # Disabled: too aggressive for legitimate mechanism descriptions
+        # if effect and len(effect.split()) >= 2:
+        #     effect_words = set(effect_lower.split())
+        #     justification_words = set(text.split())
+        #     overlap = len(effect_words & justification_words) / max(len(effect_words), 1)
+        #     if overlap > 0.5:
+        #         return True
+        
+        # Check for circular patterns: "A because A works when A is done"
+        circular_patterns = [
+            r"работает\s+(?:хорошо|правильно|эффективно)?\s*(?:только\s+)?когда\s+(?:за\s+(?:ними|а|этим|тем)\s+)?(?:наблюдают|контролируют|следят|наблюдает)",
+            r"(?:мотивированные|заинтересованные|заболевшие)\s+(?:работают|выступают|ведют себя)\s+(?:эффективно|лучше|правильно)",
+            r"(?:это\s+)?(?:важно|нужно|необходимо)\s+(?:только\s+)?(?:потому что\s+)?(?:это\s+)?(?:важно|нужно|необходимо)",
+            r"(?:так\s+)?(?:получается|оказывается|выходит)\s+(?:потому что\s+)?(?:так\s+)?",
+        ]
+        for pattern in circular_patterns:
+            if re.search(pattern, text, re.IGNORECASE):
                 return True
         
         return False
@@ -192,40 +203,49 @@ class ValveTestEngine:
         """
         Run the formal Valve Test on a coupling.
         
-        Parity Rule:
-        - Count mechanism links in justification
-        - Add 1 for negation (valve test)
-        - Even total = Reinforcing = COCKROACH
-        - Odd total = Balancing = VALID_SNAIL
+        Priority Logic:
+        1. If ANY cockroach type detected -> COCKROACH (regardless of parity)
+        2. If tautology -> TAUTOLOGY
+        3. Parity Rule: mechanism links + 1 (negation)
+           - Even total = Reinforcing = COCKROACH
+           - Odd total = Balancing = VALID_SNAIL
+        4. Indicator-as-mechanism override
         """
         # 1. Count mechanism links
         mechanism_links = self.count_mechanism_links(justification)
         
-        # 2. Apply Valve Test: negate justification (add 1 balancing link)
-        test_parity = (mechanism_links + 1) % 2
+        # 2. Classify cockroach type FIRST (overrides parity)
+        cockroach_type = self.classify_cockroach_type(justification, effect)
         
-        # 3. Check for tautology (special case)
-        is_tautology = self.detect_tautology(justification, "")
+        # 3. Check for tautology (with effect)
+        is_tautology = self.detect_tautology(justification, effect)
         
         # 4. Check for indicator-as-mechanism
         is_indicator = self.detect_indicator_as_mechanism(justification)
         
-        # 5. Determine result
-        if is_tautology:
+        # 5. Determine result - COCKROACH TYPE TAKES PRIORITY
+        if cockroach_type is not None:
+            result = ValveTestResult.COCKROACH
+            confidence = 0.9
+            reasoning = f"Cockroach detected ({cockroach_type.value}): {self._cockroach_reasoning(cockroach_type)}"
+        elif is_tautology:
             result = ValveTestResult.TAUTOLOGY
             cockroach_type = CockroachType.TAUTOLOGY
             confidence = 0.9
             reasoning = "Tautology detected: justification formally passes parity test but is circular"
-        elif test_parity == 0:  # Even = Reinforcing
-            result = ValveTestResult.COCKROACH
-            cockroach_type = self.classify_cockroach_type(justification, "")
-            confidence = 0.85
-            reasoning = f"Even parity ({mechanism_links}+1={mechanism_links+1}): Reinforcing mechanism - Cockroach detected"
-        else:  # Odd = Balancing
-            result = ValveTestResult.VALID_SNAIL
-            cockroach_type = None
-            confidence = 0.8
-            reasoning = f"Odd parity ({mechanism_links}+1={mechanism_links+1}): Balancing mechanism - Valid Snail"
+        else:
+            # Apply Parity Rule
+            test_parity = (mechanism_links + 1) % 2
+            if test_parity == 0:  # Even = Reinforcing
+                result = ValveTestResult.COCKROACH
+                cockroach_type = CockroachType.NO_ALTERNATIVES  # default
+                confidence = 0.85
+                reasoning = f"Even parity ({mechanism_links}+1={mechanism_links+1}): Reinforcing mechanism - Cockroach detected"
+            else:  # Odd = Balancing
+                result = ValveTestResult.VALID_SNAIL
+                cockroach_type = None
+                confidence = 0.8
+                reasoning = f"Odd parity ({mechanism_links}+1={mechanism_links+1}): Balancing mechanism - Valid Snail"
         
         # Override for indicator-as-mechanism
         if is_indicator and result == ValveTestResult.VALID_SNAIL:
@@ -238,7 +258,7 @@ class ValveTestEngine:
             result=result,
             coupling_id=coupling_id,
             mechanism_links=mechanism_links,
-            test_parity=test_parity,
+            test_parity=(mechanism_links + 1) % 2,
             cockroach_type=cockroach_type,
             confidence=confidence,
             reasoning=reasoning,
@@ -248,6 +268,18 @@ class ValveTestEngine:
         
         self.test_history.append(detail)
         return detail
+    
+    def _cockroach_reasoning(self, cockroach_type: CockroachType) -> str:
+        """Generate reasoning text for cockroach type."""
+        reasons = {
+            CockroachType.MOTIVE_SUBSTITUTION: "Motive substitution: desire presented as mechanism",
+            CockroachType.TAUTOLOGY: "Tautology: circular reasoning",
+            CockroachType.INDICATOR_AS_MECHANISM: "Indicator-as-mechanism: proxy presented as cause",
+            CockroachType.CONTRAPOSITION_ERROR: "Contraposition error: necessary confused with sufficient",
+            CockroachType.NO_ALTERNATIVES: "No alternatives considered: single-path reasoning",
+            CockroachType.LINGUISTIC_SMUGGLING: "Linguistic smuggling: hidden assumptions in grammar",
+        }
+        return reasons.get(cockroach_type, "Cockroach detected")
     
     def test_coupling(
         self,
