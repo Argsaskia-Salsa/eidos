@@ -52,6 +52,9 @@ from identity.mental_model_audit import (
 from identity.valve_test import ValveTestEngine, ValveTestResult, ValveTestResultDetail
 from typing import Dict
 
+# PRERS Baseline Collector integration
+from autonomy_core.prers_baseline_collector import PRERSBaselineCollector, PRERSBaselineConfig
+
 logger = logging.getLogger(__name__)
 
 
@@ -123,6 +126,9 @@ class DreamCycle:
         self.valve_test_engine = ValveTestEngine()
         self.mental_model_auditor: Optional[MentalModelAuditor] = None
 
+        # PRERS Baseline Collector
+        self.prers_collector = PRERSBaselineCollector(PRERSBaselineConfig())
+
         # Ghost Anchors configuration
         self.ghost_anchors = {
             1: "tea_punctuation",        # Tea without sugar by window - temporal punctuation
@@ -147,6 +153,12 @@ class DreamCycle:
             valve_test_engine=self.valve_test_engine,
             ghost_anchors=self.ghost_anchors
         )
+
+        # Initialize PRERS Baseline Collector
+        await self.prers_collector.start()
+
+        # Collect PRERS sample at start of dream cycle
+        await self.prers_collector.collect_dream_cycle_sample(self.dream_cycle_count)
 
         # Increment dream cycle counter for feedback cooldown
         self.dream_cycle_count += 1
@@ -199,6 +211,9 @@ class DreamCycle:
 
         await self._compact_future_letters()
         await self._retain_dream_results(synthesis, identity_md, nrem_result, rem_result, postmortem_records, mental_model_delta)
+
+        # Stop PRERS Baseline Collector
+        await self.prers_collector.stop()
 
         return DreamResult(
             logs_processed=len(logs),
