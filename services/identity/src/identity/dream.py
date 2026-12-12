@@ -861,6 +861,7 @@ class DreamCycle:
         nrem_result: 'DreamPhaseResult',
         rem_result: 'DreamPhaseResult',
         postmortem_records: List[PostmortemRecord] = None,
+        mental_model_delta: 'Optional[MentalModelDelta]' = None,
     ) -> None:
         if postmortem_records is None:
             postmortem_records = []

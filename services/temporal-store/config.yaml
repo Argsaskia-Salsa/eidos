@@ -1,6 +1,25 @@
 db_path: /home/erika/.config/eidos/temporal.db
 reconcile_interval_hours: 6
-tag_batches: 100
+tag_batches:
+  - "clan"
+  - "leo"
+  - "speech"
+  - "training"
+  - "meeting"
+  - "deadline"
+  - "future-letter"
+  - "bicameral"
+  - "dream"
+  - "user"
+  - "agent"
+  - "prediction"
+  - "forward_model"
+  - "autonomous_tick"
+  - "error"
+  - "decision"
+  - "commitment"
+  - "promise"
+  - "schedule"
 alert_tags:
 - error
 - critical
