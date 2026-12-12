@@ -1,0 +1,25 @@
+# Time Service Configuration
+ntp:
+  servers:
+    - "pool.ntp.org"
+    - "time.google.com"
+    - "time.cloudflare.com"
+  timeout: 5.0
+  retry_attempts: 3
+  retry_delay: 2.0
+  sync_interval_hours: 24
+
+update:
+  interval_seconds: 60  # Every minute
+
+state:
+  file: "/home/erika/.hermes/state/time_state.json"
+
+timezone: "EET"
+
+fallback:
+  use_system_time: true
+
+logging:
+  level: "INFO"
+  file: "/home/erika/.local/share/time-service/collector.log"

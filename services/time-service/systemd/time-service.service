@@ -36,7 +36,7 @@ CPUQuota=50%
 # ProcSubset=pid
 
 # Environment
-Environment=PYTHONPATH=%h/projects/eidos/services/time-service
+Environment=PYTHONPATH=%h/projects/eidos/services/time-service/src
 Environment=PYTHONUNBUFFERED=1
 Environment=TOKENIZERS_PARALLELISM=false
 
