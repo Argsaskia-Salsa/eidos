@@ -28,8 +28,8 @@
 | [agent-channel](#agent-channel)                           | SSE Server      | Agent communication channel                                  | —    | ✅ Active       |
 | [apperception](#apperception)                             | MCP Server      | Apperception/consciousness processing                        | —    | ✅ Active       |
 | [predict-learn](#predict-learn)                           | MCP Server      | Predictive learning, hindsight integration                   | —    | ✅ Active       |
-| [prers-service](#prers-service)                           | MCP Server      | Psychometric evaluation (PRERS framework)                    | —    | ⚠️ Not Running  |
-| [generative-fs](#generative-fs)                           | Daemon          | AI-powered generative file system                            | —    | ⚠️ Not Running  |
+|| [prers-service](#prers-service)                           | MCP Server      | Psychometric evaluation (PRERS framework)                    | 8795 | ✅ Active       |
+|| [generative-fs](#generative-fs)                           | Daemon          | AI-powered generative file system                            | 8797 | ✅ Active       |
 | [time-service](#time-service)                             | Daemon          | Internal clock, NTP sync, StateVector updates                | —    | ✅ Active       |
 || [eidos-monitors](#eidos-monitors)                         | Monitor         | Aggregated monitoring dashboard                              | —    | ✅ Active       |
 | [coupling-daemon](#coupling-daemon)                       | Daemon          | Coupling Architecture v2 runtime                             | —    | ⚠️ Not Running  |
@@ -108,11 +108,9 @@
 | **jedi-club-evening.timer** | Timer for jedi-club-evening      |
 
 ### Experimental / Not Currently Running
-|| Service               | Description                                       ||
+|| Service             | Description                                       ||
 |-----------------------|---------------------------------------------------|
-| **generative-fs**     | AI-powered generative file system                 ||
 | **coupling-daemon**   | Full Coupling Architecture runtime                ||
-| **prers-service**     | PRERS evaluation service                          ||
 
 ---
 
@@ -281,14 +279,16 @@
 **File:** `services/prers-service/systemd/prers-service.service`  
 **Module:** `prers_service.main`  
 **Purpose:** Psychometric Evaluation of Recursive Reasoning Systems (PRERS framework)  
-**Status:** Not currently running
+**Port:** 8795 (MCP streamable-http)  
+**Status:** ✅ Active (fixed MCP 1.x compat by pinning mcp<2)
 
 ### generative-fs
 **Type:** Daemon (user service, symlinked)  
 **File:** `services/generative-fs/systemd/generative-fs.service`  
 **Module:** `generative_fs.main`  
 **Purpose:** AI-powered generative file system with AI file operations  
-**Status:** Not currently running
+**Port:** 8797 (MCP streamable-http)  
+**Status:** ✅ Active (fixed MCP 1.x compat by pinning mcp<2)
 
 ### time-service
 **Type:** Daemon (user service, direct)  

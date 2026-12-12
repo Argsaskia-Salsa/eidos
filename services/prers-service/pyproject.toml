@@ -10,6 +10,7 @@ dependencies = [
     "pydantic-settings>=2.0",
     "pyyaml>=6.0",
     "numpy>=1.24",
+    "mcp<2",
 ]
 
 [build-system]

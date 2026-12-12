@@ -9,7 +9,7 @@ dependencies = [
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "pyyaml>=6.0",
-    "fastmcp>=4.0",
+    "mcp<2",
 ]
 
 [build-system]
