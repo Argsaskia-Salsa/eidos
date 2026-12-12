@@ -283,3 +283,9 @@ uv run python scripts/migrate_data.py    # ✅ Runs, validation step works
 - [x] No `sys.path` hacks, no global `CONFIG` dict (eidos_shared)
 - [x] Cross-platform file locking works (portalocker in future-letters)
 - [x] Config/Data migration scripts work on first run (validated)
+
+---
+
+## Migration Map Reference
+
+**See also:** [`MIGRATION_MAP.md`](./MIGRATION_MAP.md) — detailed module-by-module migration plan with Cognitive Primitives vs Eidos Services distinction, 11 module categories, 8-phase priority matrix, and 5 decision points requiring human input.
