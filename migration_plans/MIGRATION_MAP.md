@@ -234,6 +234,7 @@ coupling-architecture (cognitive primitives)
 - **Reality Grounding Tests Plan:** [`migration_plans/REALITY_GROUNDING_TESTS_PLAN.md`](./migration_plans/REALITY_GROUNDING_TESTS_PLAN.md) — comprehensive test plan for Phase 4 (785 tests: 105 Apperception, 115 RealityTest, 80 Social, 85 SOUL, 90 Coupling, 125 Stress, 65 FreeEnergy, 50 Rumination, 70 Counterfactual)
 - **Dream Cycle Tests Plan:** [`migration_plans/DREAM_CYCLE_TESTS_PLAN.md`](./migration_plans/DREAM_CYCLE_TESTS_PLAN.md) — comprehensive test plan for Phase 5 (830 tests: 145 Core, 75 VoiceIdentity, 60 Safety, 60 Rewiring, 70 Counterfactual, 65 Psychometric, 55 Crystallization, 75 Snapshot, 145 Lifecycle, 80 Integration)
 - **PRERS & Psychometrics Tests Plan:** [`migration_plans/PRERS_PSYCHOMETRICS_TESTS_PLAN.md`](./migration_plans/PRERS_PSYCHOMETRICS_TESTS_PLAN.md) — comprehensive test plan for Phase 6 (815 tests: 130 Core, 70 Adapter, 85 IRT, 95 Reliability, 75 Battery, 65 Dashboard, 85 ItemBank, 60 Uways, 85 Validation, 65 Integration)
+- **Migration Task Board:** [`migration_plans/MIGRATION_TASK_BOARD.md`](./migration_plans/MIGRATION_TASK_BOARD.md) — comprehensive inventory & gap analysis of all coupling-architecture files vs migration plan, with prioritized action items for missing scripts, harness2, reward model, and 30+ core modules
 
 ### Phase 1: Cognitive Primitives (Week 1-2)
 **Goal:** Bring core subjectivity into autonomy-core
