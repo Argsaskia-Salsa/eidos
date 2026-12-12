@@ -13,7 +13,7 @@
 | [dream-cycle](#dream-cycle)                               | Oneshot (Timer) | Nightly consciousness cycle (NREM→REM→Postmortem)            | —    | ✅ Timer Active |
 | [autonomy-core-simple](#autonomy-core-simple)             | Daemon          | Autonomy tick loop, intent queue, curiosity integration      | —    | ✅ Active       |
 | [curiosity-daemon](#curiosity-daemon)                     | Daemon          | SEEKING drive, autonomous exploration, hypothesis generation | —    | ✅ Active       |
-| [curiosity-monitor](#curiosity-monitor)                   | HTTP Monitor    | Debug UI, MCP proxy for curiosity daemon                     | 8791 | ⚠️ Not Running  |
+|| [curiosity-monitor](#curiosity-monitor)                   | HTTP Monitor    | Debug UI, MCP proxy for curiosity daemon                     | 8791 | ✅ Active       |
 | [eidos-gateway](#eidos-gateway)                           | MCP Server      | LLM Gateway with circuit breakers, provider routing          | 8768 | ✅ Active       |
 | [future-letters](#future-letters)                         | MCP Server      | Future-self letters, cron delivery, desire tracking          | 8786 | ✅ Active       |
 | [future-letters-monitor](#future-letters-monitor)         | HTTP Monitor    | Debug UI, cron management for future-letters                 | 8786 | ✅ Active       |
@@ -31,7 +31,7 @@
 | [prers-service](#prers-service)                           | MCP Server      | Psychometric evaluation (PRERS framework)                    | —    | ⚠️ Not Running  |
 | [generative-fs](#generative-fs)                           | Daemon          | AI-powered generative file system                            | —    | ⚠️ Not Running  |
 | [time-service](#time-service)                             | Daemon          | Internal clock, NTP sync, StateVector updates                | —    | ✅ Active       |
-| [eidos-monitors](#eidos-monitors)                         | Monitor         | Aggregated monitoring dashboard                              | —    | ⚠️ Not Running  |
+|| [eidos-monitors](#eidos-monitors)                         | Monitor         | Aggregated monitoring dashboard                              | —    | ✅ Active       |
 | [coupling-daemon](#coupling-daemon)                       | Daemon          | Coupling Architecture v2 runtime                             | —    | ⚠️ Not Running  |
 | [jedi-club-evening](#jedi-club-evening)                   | Oneshot (Timer) | Daily Jedi Club scraper at 21:00                             | —    | ✅ Timer Active |
 | [hermes-gateway](#hermes-gateway)                         | Gateway         | Hermes Agent messaging platform integration                  | —    | ✅ Active       |
@@ -93,13 +93,13 @@
 | **temporal-reconcile.timer** | Timer for temporal-reconcile                               |
 
 ### Communication & Monitoring
-| Service             | Description                                              |
+|| Service             | Description                                              ||
 |---------------------|----------------------------------------------------------|
-| **agent-channel**   | SSE server for agent communication                       |
-| **eidos-gateway**   | LLM Gateway MCP server                                   |
-| **eidos-monitors**  | Aggregated monitoring (not currently running)            |
-| **coupling-daemon** | Coupling Architecture v2 runtime (not currently running) |
-| **hermes-gateway**  | Hermes Agent messaging platform integration              |
+| **agent-channel**   | SSE server for agent communication                       ||
+| **eidos-gateway**   | LLM Gateway MCP server                                   ||
+| **eidos-monitors**  | Aggregated monitoring dashboard                          ||
+| **coupling-daemon** | Coupling Architecture v2 runtime (not currently running) ||
+| **hermes-gateway**  | Hermes Agent messaging platform integration              ||
 
 ### External Integrations
 | Service                     | Description                      |
@@ -108,13 +108,11 @@
 | **jedi-club-evening.timer** | Timer for jedi-club-evening      |
 
 ### Experimental / Not Currently Running
-| Service               | Description                                       |
+|| Service               | Description                                       ||
 |-----------------------|---------------------------------------------------|
-| **generative-fs**     | AI-powered generative file system                 |
-| **curiosity-monitor** | Debug UI for curiosity (installed but not active) |
-| **eidos-monitors**    | Aggregated monitoring dashboard                   |
-| **coupling-daemon**   | Full Coupling Architecture runtime                |
-| **prers-service**     | PRERS evaluation service                          |
+| **generative-fs**     | AI-powered generative file system                 ||
+| **coupling-daemon**   | Full Coupling Architecture runtime                ||
+| **prers-service**     | PRERS evaluation service                          ||
 
 ---
 
@@ -305,7 +303,7 @@
 **Type:** Monitor (user service, direct)  
 **File:** `~/.config/systemd/user/eidos-monitors.service`  
 **Purpose:** Aggregated monitoring dashboard  
-**Status:** Not currently running
+**Status:** ✅ Active (oneshot, launches debug dashboards for reflexd/identity/future-letters)
 
 ### coupling-daemon
 **Type:** Daemon (user service, direct)  
