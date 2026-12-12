@@ -1,0 +1,397 @@
+# Eidos Services Catalog
+
+**Complete list of all Eidos services with descriptions, types, and deployment status.**
+
+---
+
+## 📊 Quick Reference Table
+
+| Service                                                   | Type            | Purpose                                                      | Port | Status          |
+|-----------------------------------------------------------|-----------------|--------------------------------------------------------------|------|-----------------|
+| [identity](#identity-service)                             | MCP Server      | Core identity, bicameral deliberation, evolution vector      | —    | ✅ Active       |
+| [identity-monitor](#identity-monitor)                     | HTTP Monitor    | Debug UI, REST API for identity service                      | 8776 | ✅ Active       |
+| [dream-cycle](#dream-cycle)                               | Oneshot (Timer) | Nightly consciousness cycle (NREM→REM→Postmortem)            | —    | ✅ Timer Active |
+| [autonomy-core-simple](#autonomy-core-simple)             | Daemon          | Autonomy tick loop, intent queue, curiosity integration      | —    | ✅ Active       |
+| [curiosity-daemon](#curiosity-daemon)                     | Daemon          | SEEKING drive, autonomous exploration, hypothesis generation | —    | ✅ Active       |
+| [curiosity-monitor](#curiosity-monitor)                   | HTTP Monitor    | Debug UI, MCP proxy for curiosity daemon                     | 8791 | ⚠️ Not Running  |
+| [eidos-gateway](#eidos-gateway)                           | MCP Server      | LLM Gateway with circuit breakers, provider routing          | 8768 | ✅ Active       |
+| [future-letters](#future-letters)                         | MCP Server      | Future-self letters, cron delivery, desire tracking          | 8786 | ✅ Active       |
+| [future-letters-monitor](#future-letters-monitor)         | HTTP Monitor    | Debug UI, cron management for future-letters                 | 8786 | ✅ Active       |
+| [future-letters-cron](#future-letters-cron)               | Oneshot (Timer) | Delivers letters at 08:00, 14:00, 20:00 UTC                  | —    | ✅ Timer Active |
+| [future-letters-pre-session](#future-letters-pre-session) | Oneshot         | Pre-session check via MCP tool                               | —    | Manual          |
+| [temporal-store](#temporal-store)                         | MCP Server      | Temporal event store, SQLite index, dual-write sync          | 8888 | ✅ Active       |
+| [temporal-reconcile](#temporal-reconcile)                 | Oneshot (Timer) | Reconciliation every 6 hours                                 | —    | ✅ Timer Active |
+| [reflexd](#reflexd)                                       | Daemon          | Three-tier robot architecture, sim, reflexd                  | —    | ✅ Active       |
+| [eidos-pose-stream](#eidos-pose-stream)                   | Stream Server   | Robot pose streaming                                         | —    | ✅ Active       |
+| [eidos-led-stream](#eidos-led-stream)                     | Stream Server   | Robot LED streaming                                          | —    | ✅ Active       |
+| [stackchan-gateway](#stackchan-gateway)                   | MCP Gateway     | StackChan MCP gateway, connects to robot                     | —    | ✅ Active       |
+| [agent-channel](#agent-channel)                           | SSE Server      | Agent communication channel                                  | —    | ✅ Active       |
+| [apperception](#apperception)                             | MCP Server      | Apperception/consciousness processing                        | —    | ✅ Active       |
+| [predict-learn](#predict-learn)                           | MCP Server      | Predictive learning, hindsight integration                   | —    | ✅ Active       |
+| [prers-service](#prers-service)                           | MCP Server      | Psychometric evaluation (PRERS framework)                    | —    | ⚠️ Not Running  |
+| [generative-fs](#generative-fs)                           | Daemon          | AI-powered generative file system                            | —    | ⚠️ Not Running  |
+| [time-service](#time-service)                             | Daemon          | Internal clock, NTP sync, StateVector updates                | —    | ✅ Active       |
+| [eidos-monitors](#eidos-monitors)                         | Monitor         | Aggregated monitoring dashboard                              | —    | ⚠️ Not Running  |
+| [coupling-daemon](#coupling-daemon)                       | Daemon          | Coupling Architecture v2 runtime                             | —    | ⚠️ Not Running  |
+| [jedi-club-evening](#jedi-club-evening)                   | Oneshot (Timer) | Daily Jedi Club scraper at 21:00                             | —    | ✅ Timer Active |
+| [hermes-gateway](#hermes-gateway)                         | Gateway         | Hermes Agent messaging platform integration                  | —    | ✅ Active       |
+
+---
+
+## 🏷️ Service Categories
+
+### Core Infrastructure (Always Running)
+| Service                  | Description                                                                   |
+|--------------------------|-------------------------------------------------------------------------------|
+| **identity**             | Central identity service, bicameral deliberation, evolution vector management |
+| **identity-monitor**     | HTTP API + debug UI for identity service                                      |
+| **eidos-gateway**        | LLM Gateway with multi-provider routing, circuit breakers                     |
+| **temporal-store**       | Temporal event store with SQLite index and dual-write sync                    |
+| **autonomy-core-simple** | Simplified autonomy core: tick loop, intent queue, curiosity integration      |
+
+### Curiosity & SEEKING Drive
+| Service               | Description                                                      |
+|-----------------------|------------------------------------------------------------------|
+| **curiosity-daemon**  | Autonomous SEEKING drive: observe/hypothesize/verify/consolidate |
+| **curiosity-monitor** | Debug UI + MCP proxy for curiosity daemon                        |
+
+### Future Letters & Desires
+| Service                        | Description                                                |
+|--------------------------------|------------------------------------------------------------|
+| **future-letters**             | MCP server for future-self letters, cron delivery          |
+| **future-letters-monitor**     | HTTP monitor for future-letters                            |
+| **future-letters-cron**        | Timer: delivers letters 3x daily (08:00, 14:00, 20:00 UTC) |
+| **future-letters-pre-session** | Pre-session check via MCP tool                             |
+
+### Dream Cycle & Consciousness
+| Service               | Description                                                                              |
+|-----------------------|------------------------------------------------------------------------------------------|
+| **dream-cycle**       | Nightly consciousness cycle (05:00 + 15m random): NREM→REM→Postmortem→Mental Model Audit |
+| **dream-cycle.timer** | Timer for dream-cycle                                                                    |
+
+### Robot Integration (reflexd stack)
+| Service               | Description                                      |
+|-----------------------|--------------------------------------------------|
+| **reflexd**           | Three-tier architecture: planner → sim → reflexd |
+| **eidos-pose-stream** | Pose streaming for robot                         |
+| **eidos-led-stream**  | LED streaming for robot                          |
+| **stackchan-gateway** | StackChan MCP gateway service                    |
+
+### Learning & Prediction
+| Service           | Description                                    |
+|-------------------|------------------------------------------------|
+| **predict-learn** | Predictive learning with hindsight integration |
+| **apperception**  | Apperception/consciousness processing          |
+| **prers-service** | Psychometric evaluation (PRERS framework)      |
+
+### Time & Scheduling
+| Service                      | Description                                                |
+|------------------------------|------------------------------------------------------------|
+| **time-service**             | Internal clock, NTP sync, updates StateVector every minute |
+| **time-service.timer**       | Hourly trigger with randomized delay                       |
+| **temporal-reconcile**       | Temporal reconciliation every 6 hours                      |
+| **temporal-reconcile.timer** | Timer for temporal-reconcile                               |
+
+### Communication & Monitoring
+| Service             | Description                                              |
+|---------------------|----------------------------------------------------------|
+| **agent-channel**   | SSE server for agent communication                       |
+| **eidos-gateway**   | LLM Gateway MCP server                                   |
+| **eidos-monitors**  | Aggregated monitoring (not currently running)            |
+| **coupling-daemon** | Coupling Architecture v2 runtime (not currently running) |
+| **hermes-gateway**  | Hermes Agent messaging platform integration              |
+
+### External Integrations
+| Service                     | Description                      |
+|-----------------------------|----------------------------------|
+| **jedi-club-evening**       | Daily Jedi Club scraper at 21:00 |
+| **jedi-club-evening.timer** | Timer for jedi-club-evening      |
+
+### Experimental / Not Currently Running
+| Service               | Description                                       |
+|-----------------------|---------------------------------------------------|
+| **generative-fs**     | AI-powered generative file system                 |
+| **curiosity-monitor** | Debug UI for curiosity (installed but not active) |
+| **eidos-monitors**    | Aggregated monitoring dashboard                   |
+| **coupling-daemon**   | Full Coupling Architecture runtime                |
+| **prers-service**     | PRERS evaluation service                          |
+
+---
+
+## 📋 Detailed Service Descriptions
+
+### identity-service
+**Type:** MCP Server (user service)  
+**File:** `services/identity/systemd/identity.service` (symlinked)  
+**Module:** `identity.mcp_server`  
+**Purpose:** Core identity service managing bicameral deliberation with 5 voices (Tatsuya, Miyuki, Erika, Mikihiko, Pixie), evolution vector (PRERS dimensions), SOUL.md persistence, and deliberation history.  
+**Dependencies:** None (foundational)  
+**Ports:** None (MCP stdio)  
+**State:** `~/.config/eidos/identity/SOUL.md`, `~/.config/eidos/identity/deliberation_history.jsonl`
+
+### identity-monitor
+**Type:** HTTP Monitor (user service)  
+**File:** `~/.config/systemd/user/identity-monitor.service` (direct)  
+**Module:** `identity.http_monitor`  
+**Purpose:** REST API (`/health`, `/api/identity`, `/api/voices`, `/api/deliberate`, `/api/deliberate/stream` SSE, `/api/deliberate/history`, `/api/dream/status`, `/api/dream/run`, `/api/soul`) + debug UI at `/debug/identity_monitor.html`  
+**Port:** 8776  
+**Dependencies:** identity.service
+
+### dream-cycle
+**Type:** Oneshot + Timer (user service, symlinked)  
+**Files:** `services/identity/systemd/dream-cycle.service`, `dream-cycle.timer`  
+**Script:** `services/identity/scripts/run_dream_cycle.py`  
+**Purpose:** Nightly consciousness cycle v2:
+- **NREM:** Φ computation (IIT 3.0) + downscaling
+- **REM:** MICE exploration if Φ > 0.1
+- **Postmortem:** Aviation-style: EventClassifier → 5 voice postmortems → Mayumi cross-voice synthesis → persist to hindsight/wiki/future-letters/SOUL
+**Schedule:** Daily 05:00 local + 15m randomized delay  
+**Dependencies:** identity.service
+
+### autonomy-core-simple
+**Type:** Daemon (user service)  
+**File:** `~/.config/systemd/user/autonomy-core-simple.service`  
+**Module:** `autonomy_core` (simplified)  
+**Purpose:** Single-writer tick loop + intent queue consumer. Calls `curiosity_tick` every 60s (every 2 ticks). Modulations: LLM temp +0.5, pixie weight +0.3, goal threshold -0.4. Safety gate at stress>0.7 or coherence<0.3.  
+**Dependencies:** apperception.service, predict-learn.service, reflexd.service, temporal-store.service
+
+### curiosity-daemon
+**Type:** Daemon (system service — **exception**)  
+**File:** `~/.config/systemd/user/curiosity-daemon.service` (direct, but system-style)  
+**Module:** `curiosity.daemon`  
+**Purpose:** Autonomous SEEKING drive for Coupling Architecture. Tools: observe, hypothesize, verify, consolidate, curiosity_tick. LLM via `eidos_shared.llm_gateway_client` → LiteLLM proxy (port 4000) → Nemotron-3-Ultra. Voice-specific prompts for 5 voices.  
+**Note:** Runs as system service with `User=erika`, `ReadWritePaths` for `.hermes`, `.config/eidos/curiosity`. MemoryMax=2G, CPUQuota=200%.  
+**Port:** 8790 (MCP)  
+**Dependencies:** eidos-gateway.service, temporal-store.service, identity-monitor.service
+
+### curiosity-monitor
+**Type:** HTTP Monitor (system service — **exception**)  
+**File:** `~/.config/systemd/user/curiosity-monitor.service` (direct, but system-style)  
+**Module:** `curiosity.monitor`  
+**Purpose:** Debug UI + MCP proxy on port 8791. Session retry logic for MCP connections.  
+**Port:** 8791  
+**Dependencies:** curiosity-daemon.service
+
+### eidos-gateway
+**Type:** MCP Server (user service)  
+**File:** `~/.config/systemd/user/eidos-gateway.service`  
+**Module:** `eidos_gateway` (or similar)  
+**Purpose:** LLM Gateway with circuit breakers, provider routing (reasoning/coding/analysis/planning/creative → openrouter; simple/litellm → litellm). LiteLLM proxy on port 4000.  
+**Port:** 8768 (MCP)  
+**Dependencies:** None
+
+### future-letters
+**Type:** MCP Server (user service, symlinked)  
+**File:** `services/future-letters/systemd/future-letters.service`  
+**Module:** `future_letters.mcp_server`  
+**Purpose:** Future-self letters management: add/read/process/review/clear/heartbeat. Review supports prioritize/link desire/delete/merge. Links to SOUL.md desires (PRERS deltas). MCP endpoint at `/mcp` with SSE.  
+**Port:** 8786 (streamable-http)  
+**Dependencies:** autonomy-core.service
+
+### future-letters-monitor
+**Type:** HTTP Monitor (user service, direct)  
+**File:** `~/.config/systemd/user/future-letters-monitor.service`  
+**Module:** `future_letters.http_monitor`  
+**Purpose:** HTTP monitor for future-letters service  
+**Port:** 8786 (same as MCP)  
+**Dependencies:** future-letters.service
+
+### future-letters-cron
+**Type:** Oneshot + Timer (user service, symlinked)  
+**Files:** `services/future-letters/systemd/future-letters-cron.service`, `future-letters-cron.timer`  
+**Script:** `services/future-letters/src/future_letters/cron_deliver.py`  
+**Schedule:** Daily at 08:00, 14:00, 20:00 UTC  
+**Purpose:** Delivers pending future letters  
+**Dependencies:** future-letters.service
+
+### future-letters-pre-session
+**Type:** Oneshot (user service, symlinked)  
+**File:** `services/future-letters/systemd/future-letters-pre-session.service`  
+**Purpose:** Pre-session check via MCP tool `pre_session_check`  
+**Trigger:** Manual or via autonomy-core
+
+### temporal-store
+**Type:** MCP Server (user service, symlinked)  
+**File:** `services/temporal-store/systemd/temporal-store.service`  
+**Module:** `temporal_store.mcp_server`  
+**Purpose:** Temporal event store with SQLite index for Hindsight. Dual-write sync.  
+**API v1:** `recall` (POST /v1/default/banks/{bank_id}/memories/recall), `retain` (POST /v1/default/banks/{bank_id}/memories)  
+**Port:** 8888  
+**Dependencies:** None
+
+### temporal-reconcile
+**Type:** Oneshot + Timer (user service, direct)  
+**Files:** `~/.config/systemd/user/temporal-reconcile.service`, `temporal-reconcile.timer`  
+**Module:** `temporal_store.reconcile`  
+**Schedule:** Every 6 hours (`*:0/6`)  
+**Purpose:** Reconciles temporal store state  
+**Dependencies:** temporal-store.service
+
+### reflexd
+**Type:** Daemon (user service, direct)  
+**File:** `~/.config/systemd/user/reflexd.service`  
+**Module:** `reflexd.main`  
+**Purpose:** Three-tier robot architecture (planner → sim → reflexd). Loads `.env` from service dir.  
+**Dependencies:** stackchan-gateway.service
+
+### eidos-pose-stream
+**Type:** Stream Server (user service, direct)  
+**File:** `~/.config/systemd/user/eidos-pose-stream.service`  
+**Module:** `reflexd.streams.pose`  
+**Purpose:** Robot pose streaming  
+**Dependencies:** stackchan-gateway.service
+
+### eidos-led-stream
+**Type:** Stream Server (user service, direct)  
+**File:** `~/.config/systemd/user/eidos-led-stream.service`  
+**Module:** `reflexd.streams.led`  
+**Purpose:** Robot LED streaming  
+**Dependencies:** stackchan-gateway.service
+
+### stackchan-gateway
+**Type:** MCP Gateway (user service, direct)  
+**File:** `~/.config/systemd/user/stackchan-gateway.service`  
+**Module:** `stackchan_mcp`  
+**Purpose:** StackChan MCP gateway service. Uses service-specific `.venv` and `.env`. Runs `connect_led_stream.py` on start.  
+**Port:** MCP streamable-http  
+**Dependencies:** None
+
+### agent-channel
+**Type:** SSE Server (user service, direct)  
+**File:** `~/.config/systemd/user/agent-channel.service`  
+**Module:** `agent_channel.server`  
+**Purpose:** Agent communication channel via SSE  
+**Port:** TBD  
+**Dependencies:** None
+
+### apperception
+**Type:** MCP Server (user service, direct)  
+**File:** `~/.config/systemd/user/apperception.service`  
+**Module:** `apperception.mcp_server`  
+**Purpose:** Apperception/consciousness processing  
+**Dependencies:** None
+
+### predict-learn
+**Type:** MCP Server (user service, direct)  
+**File:** `~/.config/systemd/user/predict-learn.service`  
+**Module:** `predict_learn.mcp_server`  
+**Purpose:** Predictive learning with hindsight integration. Configures `PREDICT_LEARN_HINDSIGHT_URL=http://localhost:8888`, `PREDICT_LEARN_HINDSIGHT_BANK=hermes`  
+**Dependencies:** None
+
+### prers-service
+**Type:** MCP Server (user service, symlinked)  
+**File:** `services/prers-service/systemd/prers-service.service`  
+**Module:** `prers_service.main`  
+**Purpose:** Psychometric Evaluation of Recursive Reasoning Systems (PRERS framework)  
+**Status:** Not currently running
+
+### generative-fs
+**Type:** Daemon (user service, symlinked)  
+**File:** `services/generative-fs/systemd/generative-fs.service`  
+**Module:** `generative_fs.main`  
+**Purpose:** AI-powered generative file system with AI file operations  
+**Status:** Not currently running
+
+### time-service
+**Type:** Daemon (user service, direct)  
+**File:** `~/.config/systemd/user/time-service.service`  
+**Module:** `time_service`  
+**Purpose:** Internal clock for agent. NTP sync on startup + daily. Updates StateVector every minute. Maintains time without subprocess calls.  
+**Timer:** `time-service.timer` (hourly + 5m random)  
+**State:** `/home/erika/.hermes/state/time_state.json`, `/home/erika/.hermes/state/system_state.json`  
+**Dependencies:** None
+
+### eidos-monitors
+**Type:** Monitor (user service, direct)  
+**File:** `~/.config/systemd/user/eidos-monitors.service`  
+**Purpose:** Aggregated monitoring dashboard  
+**Status:** Not currently running
+
+### coupling-daemon
+**Type:** Daemon (user service, direct)  
+**File:** `~/.config/systemd/user/coupling-daemon.service`  
+**Purpose:** Coupling Architecture v2 runtime daemon (single-writer tick loop + intent queue consumer)  
+**Status:** Not currently running (autonomy-core-simple used instead)
+
+### jedi-club-evening
+**Type:** Oneshot + Timer (user service, direct)  
+**Files:** `~/.config/systemd/user/jedi-club-evening.service`, `jedi-club-evening.timer`  
+**Schedule:** Daily at 21:00  
+**Purpose:** Jedi Club article scraper → wiki migration  
+**Status:** Timer active
+
+### hermes-gateway
+**Type:** Gateway (user service, direct)  
+**File:** `~/.config/systemd/user/hermes-gateway.service`  
+**Purpose:** Hermes Agent messaging platform integration  
+**Status:** Active
+
+---
+
+## ⚠️ Service Type Notes
+
+### User Services (Standard)
+Most services are **user services** (`systemctl --user`), installed in `~/.config/systemd/user/`. They use:
+- `%h` paths (not `/home/erika`)
+- Project `.venv` python (`%h/projects/eidos/.venv/bin/python`)
+- `WantedBy=default.target`
+- Security hardening **commented out** (see service_creation_guide.md)
+
+### System-Style User Services (Exceptions)
+**curiosity-daemon** and **curiosity-monitor** are installed in `~/.config/systemd/user/` but use system-service patterns:
+- `User=erika`, `Group=erika`
+- Absolute paths (`/home/erika/...`)
+- `WantedBy=multi-user.target`
+- Full security hardening with `ReadWritePaths` for `.hermes`, `.config/eidos/curiosity`
+- Higher resource limits (MemoryMax=2G, CPUQuota=200%)
+
+**Reason:** They need access to `.hermes` internals and run heavier workloads.
+
+### Symlinked vs Direct
+| Pattern                               | Services                                                                                                                                                                                 |
+|---------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Symlinked from project**            | identity, identity-monitor, dream-cycle, future-letters*, temporal-store, temporal-reconcile, prers-service, stackchan-gateway                                                           |
+| **Direct in ~/.config/systemd/user/** | autonomy-core-simple, curiosity-*, eidos-gateway, reflexd*, agent-channel, apperception, predict-learn, time-service, eidos-monitors, coupling-daemon, jedi-club-evening, hermes-gateway |
+
+---
+
+## 🔧 Management Commands
+
+```bash
+# List all active Eidos services
+systemctl --user list-units --type=service --state=active | grep -E '(eidos|identity|curiosity|future|autonomy|reflexd|temporal|stackchan|agent|apperception|predict|time|dream|hermes|jedi)'
+
+# List all timers
+systemctl --user list-timers | grep -E '(eidos|identity|curiosity|future|temporal|time|dream|jedi)'
+
+# View logs for any service
+journalctl --user -u <service-name> -f
+
+# Restart a service
+systemctl --user restart <service-name>
+
+# Enable/start a new service
+systemctl --user enable --now <service-name>.service
+systemctl --user enable --now <service-name>.timer  # if timer
+
+# Daemon reload after changes
+systemctl --user daemon-reload
+```
+
+---
+
+## 📝 Adding New Services
+
+See [service_creation_guide.md](service_creation_guide.md) for complete template and rules.
+
+**Key rules:**
+1. User service only (`~/.config/systemd/user/`)
+2. Use `%h` paths
+3. Use project `.venv` python
+4. Comment out security hardening
+5. `WantedBy=default.target`
+6. No `User=`/`Group=` lines
+
+---
+
+*Last updated: December 2024. Update when services are added/removed.*
