@@ -27,14 +27,13 @@
 | [stackchan-gateway](#stackchan-gateway)                   | MCP Gateway     | StackChan MCP gateway, connects to robot                     | —    | ✅ Active       |
 | [agent-channel](#agent-channel)                           | SSE Server      | Agent communication channel                                  | —    | ✅ Active       |
 | [apperception](#apperception)                             | MCP Server      | Apperception/consciousness processing                        | —    | ✅ Active       |
-| [predict-learn](#predict-learn)                           | MCP Server      | Predictive learning, hindsight integration                   | —    | ✅ Active       |
+|| [predict-learn](#predict-learn)                           | MCP Server      | Predictive learning, hindsight integration                   | —    | ✅ Active       |
 || [prers-service](#prers-service)                           | MCP Server      | Psychometric evaluation (PRERS framework)                    | 8795 | ✅ Active       |
 || [generative-fs](#generative-fs)                           | Daemon          | AI-powered generative file system                            | 8797 | ✅ Active       |
-| [time-service](#time-service)                             | Daemon          | Internal clock, NTP sync, StateVector updates                | —    | ✅ Active       |
+|| [time-service](#time-service)                             | Daemon          | Internal clock, NTP sync, StateVector updates                | —    | ✅ Active       |
 || [eidos-monitors](#eidos-monitors)                         | Monitor         | Aggregated monitoring dashboard                              | —    | ✅ Active       |
-| [coupling-daemon](#coupling-daemon)                       | Daemon          | Coupling Architecture v2 runtime                             | —    | ⚠️ Not Running  |
-| [jedi-club-evening](#jedi-club-evening)                   | Oneshot (Timer) | Daily Jedi Club scraper at 21:00                             | —    | ✅ Timer Active |
-| [hermes-gateway](#hermes-gateway)                         | Gateway         | Hermes Agent messaging platform integration                  | —    | ✅ Active       |
+|| [jedi-club-evening](#jedi-club-evening)                   | Oneshot (Timer) | Daily Jedi Club scraper at 21:00                             | —    | ✅ Timer Active |
+|| [hermes-gateway](#hermes-gateway)                         | Gateway         | Hermes Agent messaging platform integration                  | —    | ✅ Active       |
 
 ---
 
@@ -98,7 +97,6 @@
 | **agent-channel**   | SSE server for agent communication                       ||
 | **eidos-gateway**   | LLM Gateway MCP server                                   ||
 | **eidos-monitors**  | Aggregated monitoring dashboard                          ||
-| **coupling-daemon** | Coupling Architecture v2 runtime (not currently running) ||
 | **hermes-gateway**  | Hermes Agent messaging platform integration              ||
 
 ### External Integrations
@@ -110,7 +108,6 @@
 ### Experimental / Not Currently Running
 || Service             | Description                                       ||
 |-----------------------|---------------------------------------------------|
-| **coupling-daemon**   | Full Coupling Architecture runtime                ||
 
 ---
 
@@ -305,12 +302,6 @@
 **Purpose:** Aggregated monitoring dashboard  
 **Status:** ✅ Active (oneshot, launches debug dashboards for reflexd/identity/future-letters)
 
-### coupling-daemon
-**Type:** Daemon (user service, direct)  
-**File:** `~/.config/systemd/user/coupling-daemon.service`  
-**Purpose:** Coupling Architecture v2 runtime daemon (single-writer tick loop + intent queue consumer)  
-**Status:** Not currently running (autonomy-core-simple used instead)
-
 ### jedi-club-evening
 **Type:** Oneshot + Timer (user service, direct)  
 **Files:** `~/.config/systemd/user/jedi-club-evening.service`, `jedi-club-evening.timer`  
@@ -346,10 +337,10 @@ Most services are **user services** (`systemctl --user`), installed in `~/.confi
 **Reason:** They need access to `.hermes` internals and run heavier workloads.
 
 ### Symlinked vs Direct
-| Pattern                               | Services                                                                                                                                                                                 |
+|| Pattern                               | Services                                                                                                                                                                                 ||
 |---------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Symlinked from project**            | identity, identity-monitor, dream-cycle, future-letters*, temporal-store, temporal-reconcile, prers-service, stackchan-gateway                                                           |
-| **Direct in ~/.config/systemd/user/** | autonomy-core-simple, curiosity-*, eidos-gateway, reflexd*, agent-channel, apperception, predict-learn, time-service, eidos-monitors, coupling-daemon, jedi-club-evening, hermes-gateway |
+| **Symlinked from project**            | identity, identity-monitor, dream-cycle, future-letters*, temporal-store, temporal-reconcile, prers-service, stackchan-gateway                                                           ||
+| **Direct in ~/.config/systemd/user/** | autonomy-core-simple, curiosity-*, eidos-gateway, reflexd*, agent-channel, apperception, predict-learn, time-service, eidos-monitors, jedi-club-evening, hermes-gateway ||
 
 ---
 
