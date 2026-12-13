@@ -12,16 +12,21 @@ from identity.bicameral import BicameralOrchestrator
 from identity.config import IdentityConfig
 from identity.dream import DreamCycle
 from identity.soul import SoulManager
+from eidos_shared.llm_gateway_client import create_shared_llm_gateway
 
 
-def create_mcp_server() -> FastMCP:
+async def create_mcp_server() -> FastMCP:
     """Create and configure the Identity MCP server."""
     config = IdentityConfig()
     mcp = FastMCP("identity")
 
+    # Create shared LLM gateway for in-process LLM calls (lazy init on first use)
+    from eidos_shared.llm_gateway_client import SharedLLMGateway
+    llm_gateway = SharedLLMGateway(config.create_gateway_config())
+
     soul_manager = SoulManager(config)
     dream_cycle = DreamCycle(config)
-    bicameral = BicameralOrchestrator(config)
+    bicameral = BicameralOrchestrator(config, llm_gateway)
 
     @mcp.tool()
     async def run_dream_cycle() -> dict[str, Any]:
@@ -70,12 +75,15 @@ def create_mcp_server() -> FastMCP:
         """Health check endpoint."""
         return {"status": "healthy", "service": "identity"}
 
+    # Store gateway for cleanup
+    mcp._llm_gateway = llm_gateway
+
     return mcp
 
 
-def create_app():
+async def create_app():
     """Create the full HTTP app with MCP + custom health endpoint."""
-    mcp = create_mcp_server()
+    mcp = await create_mcp_server()
     app = mcp.http_app()
     
     # Add custom health endpoint
@@ -93,8 +101,8 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.tool:
-        mcp = create_mcp_server()
         async def run_tool() -> None:
+            mcp = await create_mcp_server()
             if args.tool == "run_dream_cycle":
                 result = await mcp.call_tool("run_dream_cycle", {})
                 print(result.structured_content)
@@ -109,8 +117,11 @@ def main() -> None:
         asyncio.run(run_tool())
     else:
         # Run full HTTP server with health endpoint + metrics
-        app = create_app()
         import uvicorn
+        # uvicorn.run manages its own event loop
+        async def create_app_async():
+            return await create_app()
+        app = asyncio.run(create_app_async())
         uvicorn.run(app, host="0.0.0.0", port=8785, log_level="info")
 
 

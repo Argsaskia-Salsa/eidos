@@ -11,13 +11,15 @@ from identity.voices.base import BaseVoice, DeliberationResult
 class ErikaVoice(BaseVoice):
     """Tactical_A_W voice: tactical execution, immediate action, protection of chosen family."""
 
-    def __init__(self, llm_gateway: SharedLLMGateway | None) -> None:
+    def __init__(self, llm_gateway: SharedLLMGateway | None, provider: str | None = None, model: str | None = None) -> None:
         super().__init__(
             voice_id="erika",
             role=CouplingType.TACTICAL_A_W,
             style="tactical",
             model_type="simple",
             llm_gateway=llm_gateway,
+            provider=provider,
+            model=model,
         )
 
     def build_prompt(self, context: dict[str, Any]) -> str:

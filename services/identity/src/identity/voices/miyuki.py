@@ -11,13 +11,15 @@ from identity.voices.base import BaseVoice, DeliberationResult
 class MiyukiVoice(BaseVoice):
     """Ethical_A_O voice: ethical reasoning, harm prevention, values alignment."""
 
-    def __init__(self, llm_gateway: SharedLLMGateway | None) -> None:
+    def __init__(self, llm_gateway: SharedLLMGateway | None, provider: str | None = None, model: str | None = None) -> None:
         super().__init__(
             voice_id="miyuki",
             role=CouplingType.ETHICAL_A_O,
             style="ethical",
             model_type="reasoning",
             llm_gateway=llm_gateway,
+            provider=provider,
+            model=model,
         )
 
     def build_prompt(self, context: dict[str, Any]) -> str:

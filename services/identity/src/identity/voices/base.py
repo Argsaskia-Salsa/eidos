@@ -109,12 +109,16 @@ class BaseVoice(ABC):
         style: str,
         model_type: str,
         llm_gateway: SharedLLMGateway | None,
+        provider: str | None = None,
+        model: str | None = None,
     ) -> None:
         self.voice_id = voice_id
         self.role = role
         self.style = style
         self.model_type = model_type
         self.llm_gateway = llm_gateway
+        self.provider = provider
+        self.model = model
 
     @abstractmethod
     def build_prompt(self, context: dict[str, Any]) -> str:
@@ -130,16 +134,28 @@ class BaseVoice(ABC):
         response = await self._call_llm(prompt)
         return self.parse_response(response)
 
+    def get_base_context(self, context: dict[str, Any]) -> dict[str, Any]:
+        """Extract common context for prompt building."""
+        return {
+            "evolution_vector": context.get("evolution_vector", {}),
+            "identity_anchors": context.get("identity_anchors", {}),
+            "recent_logs": context.get("recent_logs", []),
+            "hypotheses": context.get("hypotheses", []),
+            "stress_level": context.get("stress_level", 0.0),
+        }
+
     async def _call_llm(self, prompt: str) -> str:
         """Call LLM via SharedLLMGateway (in-process)."""
         if self.llm_gateway is None:
             raise RuntimeError(f"Voice {self.voice_id} has no LLM gateway configured")
-        
-        # Use the model_type as action_type for routing
+
+        # Use explicit provider/model if configured, otherwise fall back to model_type routing
         result = await self.llm_gateway.complete(
             prompt=prompt,
             model_type=self.model_type,
             temperature=0.3,
             max_tokens=2048,
+            provider=self.provider,
+            model=self.model,
         )
         return result

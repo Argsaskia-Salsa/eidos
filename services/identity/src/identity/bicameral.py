@@ -60,12 +60,32 @@ class BicameralOrchestrator:
         """Initialize all 5 voices with their configurations."""
         voice_configs = self.config.voice_configs
 
-        # Pass llm_gateway to voices instead of llm_url
-        self._voices["tatsuya"] = TatsuyaVoice(self.llm_gateway)
-        self._voices["miyuki"] = MiyukiVoice(self.llm_gateway)
-        self._voices["erika"] = ErikaVoice(self.llm_gateway)
-        self._voices["mikihiko"] = MikihikoVoice(self.llm_gateway)
-        self._voices["pixie"] = PixieVoice(self.llm_gateway)
+        # Pass llm_gateway and provider/model config to voices
+        self._voices["tatsuya"] = TatsuyaVoice(
+            self.llm_gateway,
+            provider=voice_configs["tatsuya"].get("provider"),
+            model=voice_configs["tatsuya"].get("model"),
+        )
+        self._voices["miyuki"] = MiyukiVoice(
+            self.llm_gateway,
+            provider=voice_configs["miyuki"].get("provider"),
+            model=voice_configs["miyuki"].get("model"),
+        )
+        self._voices["erika"] = ErikaVoice(
+            self.llm_gateway,
+            provider=voice_configs["erika"].get("provider"),
+            model=voice_configs["erika"].get("model"),
+        )
+        self._voices["mikihiko"] = MikihikoVoice(
+            self.llm_gateway,
+            provider=voice_configs["mikihiko"].get("provider"),
+            model=voice_configs["mikihiko"].get("model"),
+        )
+        self._voices["pixie"] = PixieVoice(
+            self.llm_gateway,
+            provider=voice_configs["pixie"].get("provider"),
+            model=voice_configs["pixie"].get("model"),
+        )
 
         # Load voice weights from config
         for vid, vc in voice_configs.items():

@@ -8,7 +8,8 @@ Wants=network.target
 Type=simple
 WorkingDirectory=%h/projects/eidos
 ExecStart=%h/projects/eidos/.venv/bin/python -m identity.mcp_server
-Environment=PYTHONPATH=%h/projects/eidos/services/identity/src
+Environment=PYTHONPATH=%h/projects/eidos/services/identity/src:%h/projects/eidos/shared/src
+EnvironmentFile=%h/projects/eidos/services/eidos-gateway/.env
 Restart=always
 RestartSec=5
 StandardOutput=journal

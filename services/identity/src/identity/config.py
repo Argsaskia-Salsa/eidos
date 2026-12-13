@@ -34,11 +34,11 @@ class IdentityConfig(BaseServiceSettings):
     )
     voice_configs: dict[str, dict[str, Any]] = Field(
         default_factory=lambda: {
-            "tatsuya": {"role": "Strategic_A_W", "style": "analytical", "model": "reasoning"},
-            "miyuki": {"role": "Ethical_A_O", "style": "ethical", "model": "reasoning"},
-            "erika": {"role": "Tactical_A_W", "style": "tactical", "model": "simple"},
-            "mikihiko": {"role": "Pattern_A_W", "style": "intuitive", "model": "reasoning"},
-            "pixie": {"role": "Exploratory_A_W", "style": "exploratory", "model": "creative"},
+            "tatsuya": {"role": "Strategic_A_W", "style": "analytical", "model_type": "simple", "provider": "litellm", "model": "litellm/harness:free"},
+            "miyuki": {"role": "Ethical_A_O", "style": "ethical", "model_type": "simple", "provider": "litellm", "model": "litellm/harness:free"},
+            "erika": {"role": "Tactical_A_W", "style": "tactical", "model_type": "simple", "provider": "litellm", "model": "litellm/harness:free"},
+            "mikihiko": {"role": "Pattern_A_W", "style": "intuitive", "model_type": "simple", "provider": "litellm", "model": "litellm/harness:free"},
+            "pixie": {"role": "Exploratory_A_W", "style": "exploratory", "model_type": "creative", "provider": "strata", "model": "qwen4-35b-a3b-ud-iq4_xs"},
         },
         description="Configuration for each voice",
     )

@@ -179,6 +179,11 @@ class LocalLLMProvider(LLMProvider):
             return str(response)
 
 
+class StrataProvider(OpenRouterProvider):
+    """Strata provider - OpenAI-compatible endpoint for vision models."""
+    pass
+
+
 class LLMGateway:
     def __init__(self, config: GatewayConfig):
         self.config = config
@@ -212,6 +217,20 @@ class LLMGateway:
                 model=self.config.litellm_model,
             )
             self.circuit_breakers["litellm"] = CircuitBreaker(
+                failure_threshold=self.config.circuit_breaker_failure_threshold,
+                recovery_timeout=self.config.circuit_breaker_recovery_timeout,
+            )
+
+        # Initialize Strata provider (OpenAI-compatible, for vision models)
+        if self.config.strata_api_key:
+            self.providers["strata"] = StrataProvider(
+                name="strata",
+                api_url=self.config.strata_base_url,
+                api_key=self.config.strata_api_key,
+                timeout=self.config.request_timeout,
+                model=self.config.strata_model,
+            )
+            self.circuit_breakers["strata"] = CircuitBreaker(
                 failure_threshold=self.config.circuit_breaker_failure_threshold,
                 recovery_timeout=self.config.circuit_breaker_recovery_timeout,
             )

@@ -25,15 +25,20 @@ class GatewayConfig(BaseSettings):
     litellm_model: str = "gpt-3.5-turbo"
     litellm_base_url: str = "http://localhost:4000/v1"
 
+    # Strata settings (OpenAI-compatible, for vision models like qwen4-35b)
+    strata_api_key: str = ""
+    strata_model: str = "qwen4-35b-a3b-ud-iq4_xs"
+    strata_base_url: str = "http://192.168.2.16:47832/v1"
+
     # Local LLM (Ollama)
     local_llm_url: str = "http://localhost:11434"
 
-    # Provider selection: "openrouter", "litellm", "local"
+    # Provider selection: "openrouter", "litellm", "strata", "local"
     default_provider: str = "openrouter"
 
     # Action routing: JSON mapping action_type -> provider
-    # Default: reasoning/coding/analysis/planning/creative -> openrouter; simple/litellm -> litellm
-    action_routing: str = '{"reasoning":"openrouter","coding":"openrouter","analysis":"openrouter","planning":"openrouter","creative":"openrouter","simple":"litellm","litellm":"litellm"}'
+    # Default: reasoning/coding/analysis/planning -> openrouter; creative -> strata; simple/litellm -> litellm
+    action_routing: str = '{"reasoning":"openrouter","coding":"openrouter","analysis":"openrouter","planning":"openrouter","creative":"strata","simple":"litellm","litellm":"litellm"}'
 
     circuit_breaker_failure_threshold: int = 5
     circuit_breaker_recovery_timeout: float = 60.0

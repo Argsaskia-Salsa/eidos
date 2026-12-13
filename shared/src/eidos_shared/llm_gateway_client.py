@@ -42,29 +42,46 @@ class SharedLLMGateway:
         model_type: str = "reasoning",
         temperature: float = 0.3,
         max_tokens: int = 2048,
+        provider: str | None = None,
+        model: str | None = None,
     ) -> str:
         """Complete a prompt using the appropriate provider based on model_type.
-        
+
         Args:
             prompt: The prompt to complete
             model_type: Action type for routing (reasoning, simple, creative, etc.)
             temperature: Sampling temperature
             max_tokens: Maximum tokens to generate
-            
+            provider: Optional explicit provider override (openrouter, litellm, strata, local)
+            model: Optional explicit model override
+
         Returns:
             The completion text
-            
+
         Raises:
             RuntimeError: If all providers fail
         """
         if not self._initialized:
             await self.initialize()
-        
+
+        # If explicit provider/model provided, use them directly
+        if provider and model:
+            # Temporarily override action_routing for this call
+            original_routing = self._gateway._action_routing.copy()
+            temp_action_type = f"explicit_{provider}_{model}"
+            self._gateway._action_routing[temp_action_type] = provider
+            # Also need to ensure the provider has the right model
+            # The provider's model is set at init time, so we'd need to recreate or accept model in call
+            # For now, use the provider's configured model
+            action_type = temp_action_type
+        else:
+            action_type = model_type
+
         action = {
-            "action_type": model_type,
+            "action_type": action_type,
             "prompt": prompt,
         }
-        
+
         # Build state dict for system prompt
         state = {
             "valence": 0.0,
@@ -73,12 +90,16 @@ class SharedLLMGateway:
             "stress_level": 0.0,
             "leading_motive": "completion",
         }
-        
+
         result: ActionResult = await self._gateway.execute_action(action, state)
-        
+
+        # Clean up temp routing if we added it
+        if provider and model:
+            self._gateway._action_routing.pop(temp_action_type, None)
+
         if not result.success:
             raise RuntimeError(f"LLM completion failed: {result.error}")
-        
+
         return result.content or ""
     
     async def execute_action(

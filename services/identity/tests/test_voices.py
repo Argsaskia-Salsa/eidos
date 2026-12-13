@@ -71,7 +71,7 @@ EVOLUTION_UPDATES:
         mock_llm_response: str,
     ) -> None:
         """Test TatsuyaVoice deliberate method."""
-        voice = TatsuyaVoice(config.llm_gateway_url)
+        voice = TatsuyaVoice(None)
 
         with patch.object(voice, "_call_llm", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = mock_llm_response
@@ -93,7 +93,7 @@ EVOLUTION_UPDATES:
         mock_llm_response: str,
     ) -> None:
         """Test MiyukiVoice deliberate method."""
-        voice = MiyukiVoice(config.llm_gateway_url)
+        voice = MiyukiVoice(None)
 
         with patch.object(voice, "_call_llm", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = mock_llm_response
@@ -111,7 +111,7 @@ EVOLUTION_UPDATES:
         mock_llm_response: str,
     ) -> None:
         """Test ErikaVoice deliberate method."""
-        voice = ErikaVoice(config.llm_gateway_url)
+        voice = ErikaVoice(None)
 
         with patch.object(voice, "_call_llm", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = mock_llm_response
@@ -129,7 +129,7 @@ EVOLUTION_UPDATES:
         mock_llm_response: str,
     ) -> None:
         """Test MikihikoVoice deliberate method."""
-        voice = MikihikoVoice(config.llm_gateway_url)
+        voice = MikihikoVoice(None)
 
         with patch.object(voice, "_call_llm", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = mock_llm_response
@@ -147,7 +147,7 @@ EVOLUTION_UPDATES:
         mock_llm_response: str,
     ) -> None:
         """Test PixieVoice deliberate method."""
-        voice = PixieVoice(config.llm_gateway_url)
+        voice = PixieVoice(None)
 
         with patch.object(voice, "_call_llm", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = mock_llm_response
@@ -164,7 +164,7 @@ EVOLUTION_UPDATES:
         context: dict,
     ) -> None:
         """Test that confidence is clamped to [0, 1]."""
-        voice = TatsuyaVoice(config.llm_gateway_url)
+        voice = TatsuyaVoice(None)
 
         high_confidence_response = """PERSPECTIVE: Test
 RECOMMENDATIONS:
@@ -186,7 +186,7 @@ EVOLUTION_UPDATES:
         context: dict,
     ) -> None:
         """Test that evolution updates are clamped to [0, 1]."""
-        voice = TatsuyaVoice(config.llm_gateway_url)
+        voice = TatsuyaVoice(None)
 
         clamped_response = """PERSPECTIVE: Test
 RECOMMENDATIONS:
@@ -206,11 +206,11 @@ EVOLUTION_UPDATES:
     def test_voice_properties(self, config: IdentityConfig) -> None:
         """Test voice properties are correctly set."""
         voices = {
-            "tatsuya": TatsuyaVoice(config.llm_gateway_url),
-            "miyuki": MiyukiVoice(config.llm_gateway_url),
-            "erika": ErikaVoice(config.llm_gateway_url),
-            "mikihiko": MikihikoVoice(config.llm_gateway_url),
-            "pixie": PixieVoice(config.llm_gateway_url),
+            "tatsuya": TatsuyaVoice(None),
+            "miyuki": MiyukiVoice(None),
+            "erika": ErikaVoice(None),
+            "mikihiko": MikihikoVoice(None),
+            "pixie": PixieVoice(None),
         }
 
         assert voices["tatsuya"].style == "analytical"
