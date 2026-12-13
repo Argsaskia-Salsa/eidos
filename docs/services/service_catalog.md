@@ -96,7 +96,6 @@
 | Service                      | Description                                                |
 |------------------------------|------------------------------------------------------------|
 | **time-service**             | Internal clock, NTP sync, updates StateVector every minute |
-| **time-service.timer**       | Hourly trigger with randomized delay                       |
 | **temporal-reconcile**       | Temporal reconciliation every 6 hours                      |
 | **temporal-reconcile.timer** | Timer for temporal-reconcile                               |
 
@@ -323,7 +322,6 @@ Validates via `PRERSValidator` (CTT/IRA reliability, IRT calibration, DIF analys
 **File:** `~/.config/systemd/user/time-service.service`  
 **Module:** `time_service`  
 **Purpose:** Internal clock for agent. NTP sync on startup + daily. Updates StateVector every minute. Maintains time without subprocess calls.  
-**Timer:** `time-service.timer` (hourly + 5m random)  
 **State:** `/home/erika/.hermes/state/time_state.json`, `/home/erika/.hermes/state/system_state.json`  
 **Dependencies:** None
 
