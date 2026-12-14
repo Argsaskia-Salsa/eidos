@@ -18,6 +18,7 @@ ENV/
 
 # Distribution / packaging
 build/
+!docs/build/
 dist/
 eggs/
 *.egg-info/
