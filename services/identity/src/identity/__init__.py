@@ -3,6 +3,14 @@
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
 from identity.dream import DreamCycle, DreamResult
+from identity.rewiring import (
+    RewireProposal,
+    RewireResult,
+    RewiringMetrics,
+    get_metrics,
+    export_metrics,
+    import_metrics,
+)
 from identity.soul import SoulManager
 from identity.voices.base import BaseVoice, DeliberationResult
 
@@ -13,6 +21,12 @@ __all__ = [
     "DreamCycle",
     "DreamResult",
     "IdentityConfig",
+    "RewireProposal",
+    "RewireResult",
+    "RewiringMetrics",
+    "get_metrics",
+    "export_metrics",
+    "import_metrics",
     "SoulManager",
     "SynthesisResult",
 ]
