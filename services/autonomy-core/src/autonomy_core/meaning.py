@@ -132,9 +132,9 @@ def extract_meaning_from_episode(episode: Episode) -> Meaning | None:
     )
 
 
-def _compute_valence_change(first: dict, last: dict, motive: str) -> float:
+def _compute_valence_change(first: dict[str, float], last: dict[str, float], motive: str) -> float:
     """Compute valence change for motive"""
-    valence_map = {
+    valence_map: dict[str, str] = {
         "strategic_A_W": "strategic_A_W_valence",
         "ethical_A_O": "ethical_A_O_valence",
         "adaptive_A_A": "adaptive_A_A_valence",
@@ -147,14 +147,14 @@ def _compute_valence_change(first: dict, last: dict, motive: str) -> float:
     return 0.0
 
 
-def _compute_prediction_error_change(first: dict, last: dict, source: str) -> float:
+def _compute_prediction_error_change(first: dict[str, float], last: dict[str, float], source: str) -> float:
     """Compute prediction error change relevant to goal source"""
     if source in ("atrophy", "error_pressure"):
-        return last.get("A_W_prediction_error", 0) - first.get("A_W_prediction_error", 0)
+        return last.get("A_W_prediction_error", 0.0) - first.get("A_W_prediction_error", 0.0)
     if source == "ethical_idle":
-        return last.get("A_O_prediction_error", 0) - first.get("A_O_prediction_error", 0)
+        return last.get("A_O_prediction_error", 0.0) - first.get("A_O_prediction_error", 0.0)
     if source == "valence":
-        return last.get("A_A_signature_drift", 0) - first.get("A_A_signature_drift", 0)
+        return last.get("A_A_signature_drift", 0.0) - first.get("A_A_signature_drift", 0.0)
     return 0.0
 
 
@@ -485,7 +485,7 @@ class MeaningGenerationEngine:
     def get_meaning_stats(self) -> dict:
         """Statistics on meaning store"""
         all_meanings = self.meaning_store + self.generalized_meanings
-        type_counts = defaultdict(int)
+        type_counts: dict[str, int] = defaultdict(int)
         for m in all_meanings:
             type_counts[m.type.value] += 1
 
@@ -608,7 +608,7 @@ def synthesize_cross_source(meanings: list[Meaning]) -> list[Meaning]:
         return []
 
     # Check for ethical vs strategic tension
-    motives = set()
+    motives: set[str] = set()
     for m in meanings:
         motives.update(m.valence_impact.keys())
 
@@ -851,13 +851,13 @@ if __name__ == "__main__":  # pragma: no cover — manual smoke test
         final_progress=1.0,
         success_criteria_met=True,
     )
-    meaning = extract_meaning_from_episode(ep)
-    if meaning:
-        print(f"  ✓ Extracted: {meaning.type.value} - {meaning.description}")
-        print(f"    Confidence: {meaning.confidence:.2f}")
-        print(f"    Valence impact: {meaning.valence_impact}")
-        print(f"    PRERS dims: {meaning.prers_dimensions}")
-        print(f"    Contexts: {meaning.applicable_contexts}")
+    meaning2: Meaning | None = extract_meaning_from_episode(ep)
+    if meaning2:
+        print(f"  ✓ Extracted: {meaning2.type.value} - {meaning2.description}")
+        print(f"    Confidence: {meaning2.confidence:.2f}")
+        print(f"    Valence impact: {meaning2.valence_impact}")
+        print(f"    PRERS dims: {meaning2.prers_dimensions}")
+        print(f"    Contexts: {meaning2.applicable_contexts}")
     else:
         print("  ✗ Failed to extract meaning")
 

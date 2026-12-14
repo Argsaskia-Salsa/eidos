@@ -85,7 +85,7 @@ class IntrinsicDesireEngine:
     ):
         self.config = config or AutonomyConfig()
         self.generation_history: list[dict] = []
-        self._meaning_engine = None  # Lazy init for MeaningGenerationEngine
+        self._meaning_engine: MeaningGenerationEngine | None = None  # Lazy init for MeaningGenerationEngine
         # Trigger hash idempotency: track seen triggers across desire cycles
         self._seen_triggers: set[str] = set()
         self._triggers_path = triggers_path or (
@@ -684,7 +684,7 @@ class IntrinsicDesireEngine:
             return {}
 
         total = sum(h["desires_generated"] for h in self.generation_history)
-        type_counts = {}
+        type_counts: dict[str, int] = {}
         for h in self.generation_history:
             for t in h["types"]:
                 type_counts[t] = type_counts.get(t, 0) + 1
