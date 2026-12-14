@@ -51,6 +51,26 @@ class FilterResult:
 
 
 @dataclass
+class FilterResultLegacy:
+    """Legacy FilterResult for backward compatibility.
+
+    Moved here from ``governance.engine`` (integration lane, Phase 2) so the
+    legacy ``check()`` adapters in the filter modules can reference it at
+    module level — previously the annotation resolved only under deferred
+    evaluation and broke eager ``get_type_hints()`` / mypy.
+    """
+
+    passed: bool
+    filter_name: str
+    reason: str
+    details: dict[str, Any] | None = None
+
+    def __post_init__(self):
+        if self.details is None:
+            self.details = {}
+
+
+@dataclass
 class ThreeFilterResult:
     """Combined result of all three filters."""
 
@@ -386,6 +406,10 @@ class ComponentContract:
     lifecycle: dict[str, str] = field(default_factory=dict)
     version: str = "1.0"
     source: str = "contracts"
+    #: ``active`` — instantiated in this service and fully validated at
+    #: startup; ``deferred`` — owned by another service or a future phase,
+    #: contract-graph validated only (integration lane, Phase 2 §13.2).
+    status: str = "active"
 
     def get_required_methods(self) -> list[str]:
         return self.interface.methods + self.interface.attributes
@@ -421,6 +445,9 @@ class ValidationResult:
     component_results: dict[str, ComponentValidationResult] = field(default_factory=dict)
     missing_dependencies: list[str] = field(default_factory=list)
     circular_dependencies: list[list[str]] = field(default_factory=list)
+    #: Contracts marked ``status: deferred`` that had no instance registered
+    #: in this process (graph-validated only).
+    deferred_components: list[str] = field(default_factory=list)
     validated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @property
@@ -500,6 +527,7 @@ class ComponentContractRegistry:
                 lifecycle=data.get("lifecycle", {}),
                 version=data.get("version", "1.0"),
                 source="contracts",
+                status=data.get("status", "active"),
             )
         except Exception as e:
             logger.error(f"Failed to parse component contract: {e}")
@@ -551,20 +579,43 @@ class ComponentContractValidator:
         """
         results: dict[str, ComponentValidationResult] = {}
         all_dependencies: dict[str, list[str]] = {}
+        deferred: list[str] = []
 
         # Phase 1: Check each component
         for contract in self.registry.list_contracts():
+            # Collect the full declared dependency graph (used for cycle checks)
+            all_dependencies[contract.component_name] = contract.dependencies
+
+            # Deferred contracts without a registered instance are validated as
+            # a graph only: they are owned by another service or a future phase
+            # and cannot be instantiated in this process (Phase 2 §13.2).
+            if (
+                contract.status == "deferred"
+                and contract.component_name not in self.component_instances
+            ):
+                deferred.append(contract.component_name)
+                results[contract.component_name] = ComponentValidationResult(
+                    component_name=contract.component_name,
+                    passed=True,
+                    warnings=[
+                        "deferred: component not instantiated in this service; "
+                        "contract graph validated only"
+                    ],
+                )
+                continue
+
             result = self._validate_component(contract)
             results[contract.component_name] = result
 
-            # Collect dependencies
-            all_dependencies[contract.component_name] = contract.dependencies
-
-        # Phase 2: Check circular dependencies
+        # Phase 2: Check circular dependencies (full declared graph)
         circular = self._find_circular_dependencies(all_dependencies)
 
-        # Phase 3: Check missing dependencies
-        missing_deps = self._check_missing_dependencies(all_dependencies)
+        # Phase 3: Check missing dependencies (instance-validated components
+        # only — deferred contracts' dependencies are not required here)
+        validated_names = [name for name in results if name not in deferred]
+        missing_deps = self._check_missing_dependencies(
+            {name: all_dependencies[name] for name in validated_names}
+        )
 
         # Determine overall status
         all_passed = all(r.passed for r in results.values())
@@ -575,6 +626,7 @@ class ComponentContractValidator:
             component_results=results,
             missing_dependencies=missing_deps,
             circular_dependencies=circular,
+            deferred_components=deferred,
         )
 
         # Log results
@@ -582,6 +634,10 @@ class ComponentContractValidator:
             logger.info(
                 f"Component contract validation PASSED: {overall.passed_count}/{overall.total_components} components"
             )
+            if deferred:
+                logger.info(
+                    f"  deferred (graph-only): {', '.join(deferred)}"
+                )
         else:
             logger.error(
                 f"Component contract validation FAILED: {overall.failed_count}/{overall.total_components} components failed"
@@ -634,8 +690,14 @@ class ComponentContractValidator:
         if missing_methods:
             errors.append(f"Missing required methods/attributes: {missing_methods}")
 
-        # Check dependencies
-        missing_deps = [dep for dep in contract.dependencies if dep not in self.component_instances]
+        # Check dependencies — a dependency is available if it is a registered
+        # instance OR a declared component in the registry (deferred components
+        # count as declared system components; this mirrors the global
+        # _check_missing_dependencies semantics).
+        available = (
+            set(self.component_instances.keys()) | set(self.registry.get_all_names())
+        )
+        missing_deps = [dep for dep in contract.dependencies if dep not in available]
         if missing_deps:
             errors.append(f"Missing dependencies: {missing_deps}")
 

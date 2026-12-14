@@ -1,5 +1,8 @@
 components:
 - component_name: HindsightIntegration
+  # Deferred: long-term memory lives in the external hindsight HTTP service;
+  # autonomy-core does not instantiate this component in-process.
+  status: deferred
   description: Long-term memory integration with Hindsight temporal store
   interface:
     methods:
@@ -26,6 +29,10 @@ components:
     shutdown: close
   version: '1.0'
 - component_name: ForwardModel
+  # Deferred: predictive forward model is owned by the predict-learn service
+  # (services/predict-learn/src/predict_learn/forward_model.py); autonomy-core
+  # accesses it via the PredictLearn MCP client.
+  status: deferred
   description: Predictive forward model for action outcome prediction
   interface:
     methods:
@@ -50,6 +57,10 @@ components:
     shutdown: save_checkpoint
   version: '1.0'
 - component_name: CouplingMonitor
+  # Deferred: no in-process implementation yet in eidos; MotiveHierarchy
+  # currently runs with coupling_monitor=None (Phase 1 port). Contract kept
+  # for the dependency graph and future implementation.
+  status: deferred
   description: Monitors coupling topology and valence gradients
   interface:
     methods:
@@ -78,6 +89,10 @@ components:
     tick: update
   version: '1.0'
 - component_name: ApperceptionLayer
+  # Deferred: the apperception layer is owned by the apperception service
+  # (services/apperception/src/apperception/layer.py); autonomy-core accesses
+  # it via the Apperception MCP client.
+  status: deferred
   description: Apperception layer for thought vector generation and consciousness metrics
   interface:
     methods:
@@ -105,17 +120,19 @@ components:
     tick: process
   version: '1.0'
 - component_name: MotiveHierarchy
+  # Active: instantiated in autonomy-core (tick.create_core) and fully
+  # validated at startup. Interface reflects the Phase 1 port API
+  # (services/autonomy-core/src/autonomy_core/motive.py).
+  status: active
   description: Hierarchical motive system with ethical_A_O as highest priority
   interface:
     methods:
-    - get_leading_motive
-    - update_motive
-    - get_signatures
-    - step
+    - refresh_signatures
+    - select_leading
+    - reconfigure_on_error
+    - get_hierarchy_state
     attributes:
     - signatures
-    - leading_motive
-    - priority_hierarchy
   dependencies:
   - CouplingMonitor
   - StateVector
@@ -132,6 +149,9 @@ components:
     tick: step
   version: '1.0'
 - component_name: EffectGateway
+  # Deferred: single execution path for effects is Phase 4 scope; not yet
+  # implemented in eidos. Contract kept for the dependency graph.
+  status: deferred
   description: Single execution path for all effects with resource budgeting
   interface:
     methods:

@@ -51,6 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Phase 2B: Metacognition** ✅ COMPLETE — Monitoring, Feeling of Knowing, Agency, Error Monitoring
 - **Phase 2C: Affective Neuroscience** ✅ COMPLETE — Panksepp's 7 Systems (SEEKING, RAGE, FEAR, LUST, CARE, PANIC/GRIEF, PLAY), Interoception, Allostasis
 
+### Coupling Architecture Migration — Phase 2 Governance Layer (Integration Lane)
+- **Governance package integration** ✅ COMPLETE — Three-Filter Protocol (Carroll → Sheckley-1 → Sheckley-2) with A07 gate cache, GovernanceEngine (bool + detailed tuple APIs), ToolRegistry (config/policies/tools.yaml), component contracts (config/contracts/components.yaml), InvariantRegistry/Enforcer with tick wiring, MAAT integration
+- **Deferred component support** ✅ COMPLETE — `status: deferred` in component contracts (HindsightIntegration, ForwardModel, CouplingMonitor, ApperceptionLayer, EffectGateway): graph-only startup validation; fail-closed validation applies to active components (MotiveHierarchy)
+- **Startup contract-validation wiring** ✅ COMPLETE — `tick.create_core` registers the real component instances (MotiveHierarchy, StateVector, ToolRegistry, ContractValidator, ThreeFilter, EthicsGate, InvariantEnforcer); "Component contract validation PASSED" logged at startup; config-driven governance paths (`AUTONOMY_TOOL_POLICY_PATH`, `AUTONOMY_CONTRACTS_DIR`)
+- **Voice-contract rewire gate** ✅ COMPLETE — `IdentityVoiceContractRegistry.validate_rewire_proposal`: ethical_A_O preservation checked BEFORE `apply_rewire` (fail-closed defense-in-depth over the ARC-AGI ethics gate); new `contract_rejected` stage replaces the vacuous post-apply check in the dream-cycle path
+- **Config/env alignment** ✅ COMPLETE — `.env.example` documents the `AUTONOMY_` env prefix (previous bare names were inert); `metrics_port` config field (default 9090; 0 = ephemeral for tests); `config.yaml` deduplicated
+- **Build/deployment wiring** ✅ COMPLETE — identity declares the `autonomy-core` workspace dependency (voice_contract.py imports it at module level); CI runs the autonomy-core suite and surfaces the identity suite (continue-on-error; 12 pre-existing env/API-drift failures); `health_check.py` checks autonomy-core `/health` (port 8789); systemd template grants `ReadWritePaths=%h/.config/eidos` for state-vector persistence under `ProtectHome=read-only`
+- **Cleanup** ✅ COMPLETE — removed the shadowed `governance.py` shim and the orphan `governance/voice_contract.py` copy (dead code; compatibility preserved through package re-exports); `FilterResultLegacy` moved to `types.py` so eager `typing.get_type_hints()` resolves
+
 ### Planned
 - PRERS service (optional, feature flag) ✅ COMPLETE
 - Generative FS service (optional, feature flag) ✅ COMPLETE

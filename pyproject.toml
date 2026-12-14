@@ -12,6 +12,7 @@ members = [
 
 [tool.uv.sources]
 eidos-shared = { workspace = true }
+autonomy-core = { workspace = true }
 
 [tool.ruff]
 line-length = 100

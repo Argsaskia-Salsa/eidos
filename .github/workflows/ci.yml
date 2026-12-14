@@ -16,3 +16,11 @@ jobs:
         run: uv run pytest tests/ -v --cov=services --cov-report=term-missing
       - name: Run integration tests
         run: uv run pytest tests/integration/ -v --tb=short
+      - name: Run autonomy-core tests (Phase 2 governance migration)
+        run: uv run pytest services/autonomy-core/tests -q
+      # identity has 12 pre-existing failures (fastmcp API drift in
+      # test_mcp_server, hindsight-service connection tests, config drift)
+      # tracked outside this workflow — surfaced, not blocking.
+      - name: Run identity tests (known pre-existing failures)
+        continue-on-error: true
+        run: uv run pytest services/identity/tests -q

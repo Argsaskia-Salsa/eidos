@@ -32,21 +32,13 @@ from autonomy_core.governance import (
     reset_contract_validator,
     reset_three_filter,
 )
-from autonomy_core.governance.types import ActionPlan, ActionType, Effect, EffectType
-
-
-@dataclass
-class FilterResultLegacy:
-    """Legacy FilterResult for backward compatibility."""
-
-    passed: bool
-    filter_name: str
-    reason: str
-    details: dict[str, Any] | None = None
-
-    def __post_init__(self):
-        if self.details is None:
-            self.details = {}
+from autonomy_core.governance.types import (
+    ActionPlan,
+    ActionType,
+    Effect,
+    EffectType,
+    FilterResultLegacy,  # re-export: moved to types.py (integration lane, Phase 2)
+)
 
 
 @dataclass

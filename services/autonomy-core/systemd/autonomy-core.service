@@ -26,6 +26,9 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=read-only
+# State vector persistence writes under ~/.config/eidos (state_vector_path);
+# ProtectHome=read-only would block it — grant write access to that subtree.
+ReadWritePaths=%h/.config/eidos
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

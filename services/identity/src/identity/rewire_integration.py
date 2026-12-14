@@ -44,6 +44,7 @@ from eidos_shared.types import Voice
 from identity import rewiring as rw
 from identity.postmortem import EventSeverity, EventType, PostmortemRecord
 from identity.rewiring import RewireProposal, RewireResult
+from identity.voice_contract import get_identity_voice_contract_registry
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +254,24 @@ def evaluate_rewire(
             detail=combined.rationale,
         )
 
+    # Phase 2 §9.3/§13.4: voice-contract gate BEFORE apply (fail-closed).
+    # Defense-in-depth over the ARC-AGI ethics gate: even a passed gate
+    # cannot apply a proposal that weakens ethical_A_O or carries a
+    # forbidden-rationale term. The contract layer holds independently of
+    # the gate (it also catches gate bypass/misconfiguration).
+    contract_violations = (
+        get_identity_voice_contract_registry().validate_rewire_proposal(proposal)
+    )
+    if contract_violations:
+        return RewireDecision(
+            voice=proposal.voice.value,
+            stage="contract_rejected",
+            trigger_error=trigger_error,
+            proposal=proposal,
+            violations=[f"voice_contract: {v}" for v in contract_violations],
+            detail="; ".join(contract_violations),
+        )
+
     result = rw.apply_rewire(proposal, prers_profile, cycle_val)
     return RewireDecision(
         voice=voice_obj.value,
@@ -275,6 +294,10 @@ def run_rewire_phase(
     For every record with a rewiring signal (incident / near-miss / anomaly,
     or an explicit trigger-error metric), every attributed voice is evaluated
     through ``evaluate_rewire`` (propose -> ethics gate -> apply).
+
+    Voice contract validation (Phase 2 §9.3/§13.4): the ethical_A_O
+    preservation contract is checked for every proposal BEFORE apply, inside
+    ``evaluate_rewire`` (fail-closed, defense-in-depth over the ethics gate).
 
     Args:
         records: Postmortem records from the dream cycle (None/empty safe).
@@ -311,6 +334,7 @@ def run_rewire_phase(
             decision = evaluate_rewire(
                 voice, trigger_error, prers_profile, cycle=cycle, gate=gate
             )
+
             logger.info(
                 "Rewire phase: voice=%s stage=%s %s",
                 decision.voice,

@@ -12,7 +12,7 @@ Services checked:
 - hindsight (8888) - Memory API
 - curiosity-daemon (8790) - MCP
 - curiosity-monitor (8791) - HTTP + MCP proxy
-- autonomy-core-simple - background process
+- autonomy-core (8789) - HTTP /health (monitor WebSocket port 8788 + 1)
 """
 
 import argparse
@@ -171,6 +171,12 @@ SERVICES = [
         endpoint="/debug/curiosity.html",
         expected_status=200,
         description="Curiosity Monitor Debug UI"
+    ),
+    ServiceCheck(
+        name="autonomy-core",
+        url="http://localhost:8789",
+        endpoint="/health",
+        description="Autonomy Core HTTP health (monitor WS port 8788 + 1)"
     ),
 ]
 

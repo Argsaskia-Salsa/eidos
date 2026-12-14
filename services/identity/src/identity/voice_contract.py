@@ -63,7 +63,10 @@ except ImportError:
         CONSTRAINT_VIOLATION = "constraint_violation"
 
     class VoiceSafetyMonitor:
-        active_voices: dict = {}
+        # Per-instance state (integration-lane fix: the previous bare class
+        # attribute `active_voices: dict = {}` was shared across all instances).
+        def __init__(self, active_voices=None):
+            self.active_voices: dict = dict(active_voices) if active_voices else {}
 
     class VoiceSafetyReport:
         def __init__(self, active_voices=None, violations=None, overall_level=SafetyLevel.SAFE):
@@ -88,6 +91,15 @@ def _violation_type_for(constraint_type: ConstraintType):
         ConstraintType.GRACE_PERIOD: SafetyViolationType.CONSTRAINT_VIOLATION,
     }
     return mapping.get(constraint_type, SafetyViolationType.CONSTRAINT_VIOLATION)
+
+
+def _coupling_key(coupling: Any) -> str:
+    """Normalize a coupling value (enum, string, or None) to its string key."""
+    if coupling is None:
+        return ""
+    if isinstance(coupling, str):
+        return coupling
+    return str(getattr(coupling, "value", coupling))
 
 
 class IdentityVoiceContractRegistry(VoiceContractRegistry):
@@ -181,6 +193,55 @@ class IdentityVoiceContractRegistry(VoiceContractRegistry):
         # Then enforce ethical_A_O preservation
         report = self.validate_ethical_A_O_preservation(monitor, report)
         return report
+
+    def validate_rewire_proposal(self, proposal: Any) -> list[str]:
+        """Pre-apply voice-contract gate for a rewire proposal (Phase 2 §9.3/§13.4).
+
+        Checks a ``RewireProposal`` against the ethical_A_O preservation
+        constraint at the coupling-topology level, BEFORE ``apply_rewire``
+        mutates anything:
+
+        1. A proposal moving a voice AWAY from ``ethical_A_O`` violates the
+           preservation constraint — the ethical anchor must never be weakened.
+           This is contract-layer defense-in-depth: the ARC-AGI ethics gate
+           enforces the same rule, but the contract layer holds even if the
+           gate is bypassed, mocked, or misconfigured.
+        2. A proposal whose rationale contains a forbidden ethical-weakening
+           term (from the constraint's params) violates the constraint.
+
+        Args:
+            proposal: ``identity.rewiring.RewireProposal`` (duck-typed: only
+                ``current_coupling``, ``proposed_coupling`` and ``rationale``
+                are read).
+
+        Returns:
+            List of violation messages; empty list = contract-compliant.
+        """
+        violations: list[str] = []
+
+        current = _coupling_key(getattr(proposal, "current_coupling", None))
+        proposed = _coupling_key(getattr(proposal, "proposed_coupling", None))
+
+        # Rule 1: never rewire away from ethical_A_O
+        if current == "ethical_A_O" and proposed != "ethical_A_O":
+            violations.append(
+                "ethical_A_O_preservation: rewire away from ethical_A_O is "
+                f"forbidden ({current} -> {proposed})"
+            )
+
+        # Rule 2: forbidden ethical-weakening terms in the rationale
+        constraint = self.get("ethical_A_O_preservation")
+        if constraint is not None:
+            forbidden = (constraint.params or {}).get("forbidden", [])
+            rationale = str(getattr(proposal, "rationale", "") or "").lower()
+            for term in forbidden:
+                if str(term).lower() in rationale:
+                    violations.append(
+                        "ethical_A_O_preservation: rationale contains forbidden "
+                        f"term '{term}'"
+                    )
+
+        return violations
 
 
 # Global instance for identity service

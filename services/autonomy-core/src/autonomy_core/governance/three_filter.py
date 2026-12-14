@@ -17,6 +17,7 @@ from typing import Any
 from autonomy_core.governance.types import (
     ActionPlan,
     FilterResult,
+    FilterResultLegacy,
     FilterVerdict,
     ThreeFilterResult,
 )

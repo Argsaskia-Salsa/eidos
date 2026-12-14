@@ -1435,6 +1435,7 @@ version = "0.1.0"
 source = { editable = "services/identity" }
 dependencies = [
     { name = "aiohttp" },
+    { name = "autonomy-core" },
     { name = "eidos-shared" },
     { name = "fastmcp" },
     { name = "httpx" },
@@ -1455,6 +1456,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiohttp" },
+    { name = "autonomy-core", editable = "services/autonomy-core" },
     { name = "eidos-shared", editable = "shared" },
     { name = "fastmcp" },
     { name = "httpx" },

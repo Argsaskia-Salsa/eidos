@@ -101,6 +101,28 @@ class AutonomyConfig(BaseServiceSettings):
         description="Path to stress_detector.yaml configuration file",
     )
 
+    # Phase 2 governance / deployment wiring (integration lane)
+    metrics_port: int = Field(
+        default=9090,
+        ge=0,
+        le=65535,
+        description="Prometheus metrics HTTP port (0 = OS-assigned ephemeral port, for tests)",
+    )
+    tool_policy_path: Path | None = Field(
+        default=None,
+        description=(
+            "Override for the tool policy YAML. None = ToolRegistry default "
+            "(config/policies/tools.yaml, resolved relative to the package)."
+        ),
+    )
+    contracts_dir: Path | None = Field(
+        default=None,
+        description=(
+            "Override for the component contracts directory. None = default "
+            "(config/contracts, resolved relative to the service root)."
+        ),
+    )
+
     # Cached loaded configs
     _thresholds_cache: dict[str, Any] | None = None
     _stress_detector_cache: dict[str, Any] | None = None

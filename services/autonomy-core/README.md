@@ -13,6 +13,18 @@ Main tick loop for the Eidos autonomous agent. Runs every 30 seconds as a system
 - **StateVector**: Persistent agent state with atomic writes and backup rotation
 - **MCP Clients**: Typed clients for Apperception, Predict-Learn, and Reflexd services
 
+## Governance Infrastructure (Phase 2)
+
+The `autonomy_core.governance` package ports the coupling-architecture
+governance layer: Three-Filter pipeline with A07 gate cache, tool policy
+registry (`config/policies/tools.yaml`), component/subsystem contracts,
+system invariants, voice contracts, and MAAT integration. Legacy callers keep
+working through compatibility adapters (`check(dict, state)` alongside the new
+`evaluate(ActionPlan)` API).
+
+- Interface reference: [docs/governance_infrastructure.md](docs/governance_infrastructure.md)
+- Tests: `tests/test_governance_types.py`, `tests/test_governance.py`, `tests/test_governance_compat.py`
+
 ## Installation
 
 ```bash

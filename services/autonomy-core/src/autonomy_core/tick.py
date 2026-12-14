@@ -18,7 +18,13 @@ from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.core import AutonomousCore, TickResult
 from autonomy_core.desire import IntrinsicDesireEngine
-from autonomy_core.governance import GovernanceEngine
+from autonomy_core.governance import (
+    ComponentContractRegistry,
+    ComponentContractValidator,
+    GovernanceEngine,
+    get_invariant_enforcer,
+    get_tool_registry,
+)
 from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
@@ -87,7 +93,12 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
     agenda = AgendaEngine(config)
     desire_engine = IntrinsicDesireEngine(config)
     motive_hierarchy = MotiveHierarchy(soul_manager=None, coupling_monitor=None)
-    governance = GovernanceEngine(config)
+
+    # Initialize tool registry for governance (config-driven policy path;
+    # None = package default config/policies/tools.yaml)
+    tool_registry = get_tool_registry(config.tool_policy_path)
+
+    governance = GovernanceEngine(config, tool_registry=tool_registry)
     stress_detector = StressDetector(config)
 
     apperception_client = ApperceptionClient(
@@ -131,6 +142,46 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         temporal_store_client=temporal_store_client,
         curiosity_client=curiosity_client,
     )
+
+    # Phase 2 §13.2: component contract validation at startup.
+    # Register the component instances this service actually owns so the
+    # fail-closed validator checks real wiring; contracts marked
+    # `status: deferred` in components.yaml (owned by external services or
+    # future phases) are contract-graph validated only.
+    component_instances: dict[str, Any] = {
+        "MotiveHierarchy": motive_hierarchy,
+        "StateVector": state,
+        "ToolRegistry": tool_registry,
+        "ContractValidator": governance.contract_validator,
+        "ThreeFilter": governance.three_filter,
+        "EthicsGate": governance.ethics_gate,
+        "InvariantEnforcer": get_invariant_enforcer(),
+    }
+    try:
+        contract_registry = ComponentContractRegistry(config.contracts_dir)
+        validator = ComponentContractValidator(contract_registry, component_instances)
+        validation_result = validator.validate_all()
+        if not validation_result.all_passed:
+            logger.error(
+                f"Component contract validation FAILED: "
+                f"{validation_result.failed_count}/{validation_result.total_components} "
+                f"components failed "
+                f"(per-action governance remains fail-closed)"
+            )
+            for name, result in validation_result.component_results.items():
+                if not result.passed:
+                    logger.error(f"  {name}: {result.errors}")
+        else:
+            logger.info(
+                f"Component contract validation PASSED: "
+                f"{validation_result.passed_count}/{validation_result.total_components} components "
+                f"(deferred, graph-only: "
+                f"{', '.join(validation_result.deferred_components) or 'none'})"
+            )
+    except Exception as e:
+        logger.error(
+            f"Component contract validation error: {e} (per-action governance remains fail-closed)"
+        )
 
     return core
 
@@ -225,9 +276,9 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
 
     core = await create_core(config)
 
-    # Start Prometheus metrics server on port 9090
-    metrics_server = await start_metrics_server(9090)
-    logger.info("prometheus_metrics_server_started", port=9090)
+    # Start Prometheus metrics server (config-driven port; integration lane)
+    metrics_server = await start_metrics_server(config.metrics_port)
+    logger.info("prometheus_metrics_server_started", port=config.metrics_port)
 
     # Create Starlette app for HTTP endpoints (debug UI + health + metrics)
     from starlette.responses import JSONResponse
