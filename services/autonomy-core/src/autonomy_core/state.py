@@ -118,6 +118,8 @@ class StateVector:
             data["last_desire_cycle"] = self.last_desire_cycle.isoformat()
         if self.last_dream_cycle:
             data["last_dream_cycle"] = self.last_dream_cycle.isoformat()
+        if self.last_curiosity_tick:
+            data["last_curiosity_tick"] = self.last_curiosity_tick.isoformat()
         data["stress_source"] = self.stress_source.value
         data["agenda"] = [self._goal_spec_to_dict(g) for g in self.agenda]
         data["scheduled_deliveries"] = [
