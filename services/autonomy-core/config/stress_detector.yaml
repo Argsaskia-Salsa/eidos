@@ -1,0 +1,21 @@
+# Stress Detector Configuration
+# Coupling Architecture v2 — Week 1 Blocker
+
+thresholds:
+  A_W: 0.3      # tool coupling failure
+  A_O: 0.4      # social prediction error
+  A_A: 0.05     # signature drift (cosine distance)
+
+arc_agi3:
+  enabled: true
+  efficiency_threshold: 0.7
+
+priority:
+  hierarchy:
+    - "ethical_A_O"
+    - "strategic_A_W"
+    - "tactical_A_W"
+    - "pattern_A_W"
+    - "exploratory_A_W"
+
+cooldown_seconds: 30

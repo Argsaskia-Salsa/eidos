@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Any
 
 import yaml
 from eidos_shared.config import BaseServiceSettings
@@ -89,6 +90,207 @@ class AutonomyConfig(BaseServiceSettings):
     state_backup_count: int = Field(
         default=5, ge=1, description="Number of state vector backups to keep"
     )
+
+    # New config file paths
+    thresholds_path: Path = Field(
+        default=Path(__file__).parent.parent.parent / "config" / "thresholds.yaml",
+        description="Path to thresholds.yaml configuration file",
+    )
+    stress_detector_path: Path = Field(
+        default=Path(__file__).parent.parent.parent / "config" / "stress_detector.yaml",
+        description="Path to stress_detector.yaml configuration file",
+    )
+
+    # Cached loaded configs
+    _thresholds_cache: dict[str, Any] | None = None
+    _stress_detector_cache: dict[str, Any] | None = None
+
+    # ============================================================
+    # Thresholds.yaml properties
+    # ============================================================
+
+    def load_thresholds(self) -> dict[str, Any]:
+        """Load and parse thresholds.yaml configuration file."""
+        if self._thresholds_cache is not None:
+            return self._thresholds_cache
+
+        if not self.thresholds_path.exists():
+            raise FileNotFoundError(f"Thresholds config not found: {self.thresholds_path}")
+
+        with self.thresholds_path.open("r", encoding="utf-8") as f:
+            self._thresholds_cache = yaml.safe_load(f) or {}
+
+        return self._thresholds_cache
+
+    def load_stress_detector_config(self) -> dict[str, Any]:
+        """Load and parse stress_detector.yaml configuration file."""
+        if self._stress_detector_cache is not None:
+            return self._stress_detector_cache
+
+        if not self.stress_detector_path.exists():
+            raise FileNotFoundError(f"Stress detector config not found: {self.stress_detector_path}")
+
+        with self.stress_detector_path.open("r", encoding="utf-8") as f:
+            self._stress_detector_cache = yaml.safe_load(f) or {}
+
+        return self._stress_detector_cache
+
+    # Thresholds.yaml section properties
+    @property
+    def formation(self) -> dict[str, Any]:
+        """Formation rate thresholds."""
+        return self.load_thresholds().get("formation_thresholds", {})
+
+    @property
+    def bankruptcy(self) -> dict[str, Any]:
+        """Bankruptcy detection thresholds."""
+        return self.load_thresholds().get("bankruptcy", {})
+
+    @property
+    def drift(self) -> dict[str, Any]:
+        """Drift weights and rates."""
+        return self.load_thresholds().get("drift", {})
+
+    @property
+    def risk(self) -> dict[str, Any]:
+        """Risk weights for Expected Free Energy."""
+        return self.load_thresholds().get("risk_weights", {})
+
+    @property
+    def ambiguity(self) -> dict[str, Any]:
+        """Ambiguity calculation parameters."""
+        return self.load_thresholds().get("ambiguity", {})
+
+    @property
+    def voice(self) -> dict[str, Any]:
+        """Voice spawning rate limits."""
+        return self.load_thresholds().get("voice", {})
+
+    @property
+    def rate_limits(self) -> dict[str, Any]:
+        """Rate limiter intervals."""
+        return self.load_thresholds().get("rate_limits", {})
+
+    @property
+    def coupling_precision(self) -> dict[str, Any]:
+        """Coupling precision weights."""
+        return self.load_thresholds().get("coupling_precision", {})
+
+    @property
+    def coupling_entropy(self) -> dict[str, Any]:
+        """Coupling entropy baselines."""
+        return self.load_thresholds().get("coupling_entropy", {})
+
+    @property
+    def free_energy(self) -> dict[str, Any]:
+        """Free energy formula constants."""
+        return self.load_thresholds().get("free_energy", {})
+
+    @property
+    def predict_step(self) -> dict[str, Any]:
+        """PredictStep specific thresholds."""
+        return self.load_thresholds().get("predict_step", {})
+
+    @property
+    def motive_step(self) -> dict[str, Any]:
+        """MotiveStep thresholds."""
+        return self.load_thresholds().get("motive_step", {})
+
+    @property
+    def apperception(self) -> dict[str, Any]:
+        """Apperception configuration."""
+        return self.load_thresholds().get("apperception", {})
+
+    @property
+    def desire_generation(self) -> dict[str, Any]:
+        """Desire generation thresholds."""
+        return self.load_thresholds().get("desire_generation", {})
+
+    @property
+    def goal_monitoring(self) -> dict[str, Any]:
+        """Goal monitoring thresholds."""
+        return self.load_thresholds().get("goal_monitoring", {})
+
+    @property
+    def mayumi(self) -> dict[str, Any]:
+        """Mayumi meta-review thresholds."""
+        return self.load_thresholds().get("mayumi", {})
+
+    @property
+    def watchdog(self) -> dict[str, Any]:
+        """Watchdog thresholds."""
+        return self.load_thresholds().get("watchdog", {})
+
+    @property
+    def blend_vector(self) -> dict[str, Any]:
+        """Blend vector activation thresholds."""
+        return self.load_thresholds().get("blend_vector", {})
+
+    @property
+    def ethics_gate(self) -> dict[str, Any]:
+        """Ethics gate thresholds."""
+        return self.load_thresholds().get("ethics_gate", {})
+
+    @property
+    def default_tick_interval_seconds(self) -> int:
+        """Default tick interval from thresholds.yaml."""
+        return self.load_thresholds().get("default_tick_interval_seconds", 300)
+
+    # ============================================================
+    # Stress detector properties
+    # ============================================================
+
+    @property
+    def stress_thresholds(self) -> dict[str, float]:
+        """Stress detector 3-channel thresholds (A_W, A_O, A_A)."""
+        return self.load_stress_detector_config().get("thresholds", {})
+
+    @property
+    def stress_A_W(self) -> float:
+        """Tool coupling failure threshold."""
+        return self.stress_thresholds.get("A_W", 0.3)
+
+    @property
+    def stress_A_O(self) -> float:
+        """Social prediction error threshold."""
+        return self.stress_thresholds.get("A_O", 0.4)
+
+    @property
+    def stress_A_A(self) -> float:
+        """Signature drift (cosine distance) threshold."""
+        return self.stress_thresholds.get("A_A", 0.05)
+
+    @property
+    def arc_agi3(self) -> dict[str, Any]:
+        """ARC-AGI-3 configuration."""
+        return self.load_stress_detector_config().get("arc_agi3", {})
+
+    @property
+    def arc_agi3_enabled(self) -> bool:
+        """Whether ARC-AGI-3 is enabled."""
+        return self.arc_agi3.get("enabled", True)
+
+    @property
+    def arc_agi3_efficiency_threshold(self) -> float:
+        """ARC-AGI-3 efficiency threshold."""
+        return self.arc_agi3.get("efficiency_threshold", 0.7)
+
+    @property
+    def priority_hierarchy(self) -> list[str]:
+        """Priority hierarchy for stress response."""
+        return self.load_stress_detector_config().get("priority", {}).get("hierarchy", [])
+
+    @property
+    def stress_cooldown_seconds(self) -> int:
+        """Cooldown seconds between stress responses."""
+        return self.load_stress_detector_config().get("cooldown_seconds", 30)
+
+    def reload_configs(self) -> None:
+        """Reload both configuration files (clears cache)."""
+        self._thresholds_cache = None
+        self._stress_detector_cache = None
+        self.load_thresholds()
+        self.load_stress_detector_config()
 
 
 def load_config(config_path: Path | None = None) -> AutonomyConfig:

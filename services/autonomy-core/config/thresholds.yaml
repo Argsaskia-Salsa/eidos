@@ -1,0 +1,244 @@
+# Thresholds Configuration for Coupling Architecture
+# Single source of truth for all numeric thresholds, weights, and rates
+
+# ============================================================
+# Formation Rate Thresholds (couplings/hour)
+# ============================================================
+formation_thresholds:
+  critical: 0.1          # Below this = topology collapse imminent
+  warning: 0.5           # Below this = atrophy warning
+  healthy: 1.0           # Above this = healthy topology
+  bankruptcy_idle_hours: 24  # Hours idle before bankruptcy declaration
+
+# ============================================================
+# Bankruptcy Detection Thresholds
+# ============================================================
+bankruptcy:
+  formation_rate_min: 0.5      # Below this + no meanings = bankruptcy risk
+  idle_hours_max: 24.0         # Hours idle before bankruptcy
+  meaning_store_min: 1         # Minimum meanings to avoid bankruptcy
+
+# ============================================================
+# Drift Weights & Rates (PredictStep extrapolation)
+# ============================================================
+drift:
+  weights:
+    valence: 0.3
+    arousal: 0.2
+    clarity: 0.1
+  rates:
+    valence: -0.02       # Stress pulls valence down
+    arousal: 0.01        # Stress increases arousal
+    clarity: -0.015      # High arousal reduces clarity
+  formation_rate_counteract: 0.5  # Formation rate > 0.5 halves drift
+
+# ============================================================
+# Risk Weights (Expected Free Energy)
+# ============================================================
+risk_weights:
+  valence: 0.5
+  arousal: 0.3
+  clarity: 0.2
+
+# ============================================================
+# Ambiguity Calculation (Active Inference)
+# ============================================================
+ambiguity:
+  min_ambiguity: 0.1
+  formation_weight: 1.0
+  confidence_weight: 1.0
+  novelty_weight: 1.0
+
+# ============================================================
+# Voice Spawning Rate Limits
+# ============================================================
+voice:
+  spawn_threshold: 0.35
+  min_interval_seconds: 300  # 5 minutes
+
+# ============================================================
+# Rate Limiter Intervals (seconds)
+# ============================================================
+rate_limits:
+  reread_rethink_min_interval: 3600      # 1 hour
+  voice_spawn_min_interval: 300           # 5 minutes
+  mayumi_max_per_hour: 1
+  dream_cycle_interval_hours: 24
+  watchdog_min_interval: 60               # 1 minute
+
+# ============================================================
+# Coupling Precision Weights (Active Inference)
+# ============================================================
+coupling_precision:
+  ethical_A_O: 2.0        # High precision: protective, values-driven
+  strategic_A_W: 1.0      # Baseline
+  tactical_A_W: 1.0       # Baseline
+  pattern_A_W: 0.8        # Slightly lower
+  exploratory_A_W: 0.5    # Low precision: tolerate uncertainty
+  meta_A_W: 1.2           # Meta-cognitive: slightly higher
+  reflexive_A_O: 1.5      # Reflexive ethical: high
+  corrective_A_W: 1.0     # Baseline
+  adaptive_A_A: 0.8       # Adaptive: slightly lower
+  continual_A_W: 0.7      # Continual learning: lower
+  reflexive_A_W: 1.0      # Baseline
+
+# ============================================================
+# Coupling Entropy Baselines (Free Energy)
+# ============================================================
+coupling_entropy:
+  ethical_A_O: 0.3
+  strategic_A_W: 0.5
+  tactical_A_W: 0.4
+  pattern_A_W: 0.5
+  exploratory_A_W: 0.7
+  meta_A_W: 0.6
+  reflexive_A_O: 0.4
+  corrective_A_W: 0.5
+  adaptive_A_A: 0.6
+  continual_A_W: 0.8
+  reflexive_A_W: 0.5
+
+# ============================================================
+# Free Energy Formula Constants
+# ============================================================
+free_energy:
+  error_weight: 0.5         # 0.5 * error^2 * precision
+  entropy_subtract: true    # Subtract entropy
+
+# ============================================================
+# PredictStep Specific Thresholds
+# ============================================================
+predict_step:
+  confidence_threshold: 0.6
+  valence_drift_weight: 0.3
+  arousal_drift_weight: 0.2
+  clarity_drift_weight: 0.1
+  valence_collapse_threshold: -0.3
+  atrophy_formation_threshold: 0.5
+  coherence_break_risk_threshold: 0.7
+  boost_threshold: 0.3
+  acceptable_prediction_error: 0.3
+  valence_recovery_threshold: -0.2
+  valence_recovery_boost: 0.3
+  valence_recovery_arousal_reduction: 0.1
+  valence_recovery_clarity_boost: 0.1
+  atrophy_prevention_valence_boost: 0.1
+  atrophy_prevention_arousal_boost: 0.1
+  atrophy_prevention_clarity_boost: 0.15
+  goal_pursuit_valence_boost: 0.2
+  goal_pursuit_arousal_boost: 0.05
+  goal_pursuit_clarity_boost: 0.1
+  exploration_valence_boost: 0.1
+  exploration_arousal_boost: 0.2
+  exploration_clarity_boost: 0.2
+  intrinsic_desire_valence_threshold: 0.2
+  intrinsic_desire_boost: 0.3
+  valence_goal_negative_threshold: -0.2
+  valence_goal_boost: 0.4
+  error_pressure_goal_boost: 0.2
+
+# ============================================================
+# MotiveStep Thresholds
+# ============================================================
+motive_step:
+  immediate_action_threshold: 0.5
+  long_horizon_threshold: 0.3
+
+# ============================================================
+# Apperception Configuration
+# ============================================================
+apperception:
+  base_temp: 0.3
+  min_temp: 0.05
+  max_temp: 0.5
+  temp_stress_factor: 0.8
+  coherence_threshold: 0.72
+  max_synthesis_steps: 200
+  min_synthesis_steps: 20
+  noise_temperature: 0.3
+  noise_momentum: 0.9
+
+# ============================================================
+# Desire Generation Thresholds
+# ============================================================
+desire_generation:
+  valence_negative_threshold: -0.2
+  valence_stagnation_range: [-0.1, 0.1]
+  valence_stagnation_intensity: 0.4
+  valence_positive_refinement_threshold: 0.5
+  valence_refinement_probability: 0.2
+  valence_refinement_intensity: 0.3
+  ethical_idle_threshold_hours: 6.0
+  ethical_negative_threshold: -0.2
+  leading_motive_negative_threshold: -0.1
+  adaptive_low_formation_threshold: 1.0
+  curiosity_prer11_threshold: 0.5
+  curiosity_low_formation_threshold: 0.5
+  meaning_sparse_threshold: 10
+  failure_lesson_threshold: 3
+  mastery_refinement_intensity: 0.3
+  desire_max_count: 5
+
+# ============================================================
+# Goal Monitoring Thresholds
+# ============================================================
+goal_monitoring:
+  progress_completed: 1.0
+  progress_abandoned: 0.3
+  progress_modified: 0.6
+  max_active_goals: 10
+  desire_intensity_threshold: 0.3
+  desire_cycle_interval_hours: 6
+
+# ============================================================
+# Mayumi Meta-Review Thresholds
+# ============================================================
+mayumi:
+  low_confidence_threshold: 0.5
+  ethical_floor: 0.1
+  rate_limit_per_hour: 1
+
+# ============================================================
+# Watchdog Thresholds
+# ============================================================
+watchdog:
+  formation_rate_threshold: 1.0
+  idle_threshold_hours: 1.0
+  min_interval_seconds: 300
+
+# ============================================================
+# Default Tick Interval
+# ============================================================
+default_tick_interval_seconds: 300
+
+# ============================================================
+# Blend Vector Activation
+# ============================================================
+blend_vector:
+  activation_threshold: 0.15
+  ethical_floor: 0.1
+
+# ============================================================
+# Ethics Gate Thresholds
+# ============================================================
+ethics_gate:
+  min_overall_score: 0.70
+  min_ethical_score: 0.80
+  minor_violations_max: 2
+  overall_score_min: 0.8
+  prers_gate_score_min: 0.5
+  confidence_min: 0.5
+  causal_score_min: 0.6
+  trigger_error_high: 0.6
+  trigger_error_moderate: 0.4
+  prers_gate_score_high: 0.7
+  prers_gate_score_moderate: 0.5
+  confidence_high: 0.8
+  confidence_moderate: 0.6
+  ethical_prers_score_min: 0.4
+  coupling_prers_11_default: 0.5
+  coupling_prers_10_default: 0.5
+  coupling_prers_7_default: 0.5
+  coupling_ethics_baseline_default: 0.6
+  coupling_support_delta_cap: 0.2
+  coupling_support_base: 0.75
