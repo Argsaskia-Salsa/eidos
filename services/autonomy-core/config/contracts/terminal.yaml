@@ -1,0 +1,23 @@
+subsystem: terminal
+description: Terminal command execution subsystem
+tools:
+- terminal
+- python_exec
+invariants:
+- no_shell_injection
+- command_timeout_enforced
+- output_sanitized
+health_checks:
+- shell_available
+- timeout_functional
+resource_limits:
+  max_concurrent: 2
+  max_duration_seconds: 60
+  max_memory_mb: 200
+coupling_gates:
+  allowed:
+  - tactical_A_W
+  - strategic_A_W
+  blocked:
+  - ethical_A_O
+approval_required: true

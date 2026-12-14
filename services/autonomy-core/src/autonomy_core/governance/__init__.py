@@ -1,0 +1,158 @@
+"""
+Governance Module — Coupling Architecture v2 ported to eidos autonomy-core
+
+Exports:
+- ThreeFilter: Carroll → Sheckley-1 → Sheckley-2 governance
+- ContractValidator: Fail-closed contract validation
+- ComponentContract: Component-level contracts with validation
+- InvariantRegistry/InvariantEnforcer: Invariant execution with snapshots
+- ToolRegistry: Tool specifications with coupling gates
+- VoiceContract: Voice-level constraints with DSL
+- MAAT: Governance stack integration
+- GovernanceEngine: Main governance engine
+"""
+
+from .types import (
+    # ThreeFilter types
+    FilterVerdict,
+    FilterResult,
+    ThreeFilterResult,
+    # Tool Registry types
+    EffectType,
+    Effect,
+    ResourceCost,
+    ReversibilityLevel,
+    ReversibilitySpec,
+    SandboxMode,
+    SandboxSpec,
+    ActionPlan,
+    ToolSpec,
+    # Contract Validator types
+    CheckStatus,
+    CheckResult,
+    ContractValidationResult,
+    ContractViolationError,
+    # Component Contract types
+    ComponentInterface,
+    ComponentContract,
+    ComponentValidationResult,
+    ValidationResult,
+    # Invariant types
+    InvariantStatus,
+    InvariantResult,
+    SystemSnapshot,
+    # Voice Contract types
+    ConstraintType,
+    ConstraintScope,
+    VoiceConstraint,
+    VoiceContractRegistry,
+    get_voice_contract_registry,
+    reset_voice_contract_registry,
+    validate_voice_constraints,
+    cleanup_dead_voice_constraints,
+    parse_voice_contracts_from_file,
+    write_voice_contracts_to_file,
+)
+from .invariants import InvariantCheck, InvariantRegistry, InvariantEnforcer
+
+from .carroll_filter import CarrollFilter
+from .sheckley1_filter import Sheckley1Filter
+from .sheckley2_filter import Sheckley2Filter
+from .three_filter import ThreeFilter, get_three_filter, reset_three_filter
+from .contract_validator import ContractValidator, get_contract_validator, reset_contract_validator
+from .component_contract import (
+    ComponentContractRegistry,
+    ComponentContractValidator,
+    get_component_registry,
+    get_component_validator,
+    reset_component_registry,
+    validate_all_components,
+)
+from .invariants import (
+    InvariantRegistry,
+    InvariantEnforcer,
+    get_invariant_registry,
+    get_invariant_enforcer,
+    reset_invariant_registry,
+)
+from .tool_registry import ToolRegistry, get_tool_registry, reset_tool_registry, validate_params
+from .maat import MaatGovernance, GovernanceConfig, get_maat_governance, setup_governance_in_core
+from .engine import GovernanceEngine, EthicsGate, EthicsResult, FilterResultLegacy, ThreeFilterLegacy
+
+__all__ = [
+    # ThreeFilter
+    "FilterVerdict",
+    "FilterResult",
+    "ThreeFilterResult",
+    "CarrollFilter",
+    "Sheckley1Filter",
+    "Sheckley2Filter",
+    "ThreeFilter",
+    "get_three_filter",
+    "reset_three_filter",
+    # Contract Validator
+    "CheckStatus",
+    "CheckResult",
+    "ContractValidationResult",
+    "ContractViolationError",
+    "ContractValidator",
+    "get_contract_validator",
+    "reset_contract_validator",
+    # Component Contract
+    "ComponentInterface",
+    "ComponentContract",
+    "ComponentValidationResult",
+    "ValidationResult",
+    "ComponentContractRegistry",
+    "ComponentContractValidator",
+    "get_component_registry",
+    "get_component_validator",
+    "reset_component_registry",
+    "validate_all_components",
+    # Invariants
+    "InvariantStatus",
+    "InvariantResult",
+    "SystemSnapshot",
+    "InvariantCheck",
+    "InvariantRegistry",
+    "InvariantEnforcer",
+    "get_invariant_registry",
+    "get_invariant_enforcer",
+    "reset_invariant_registry",
+    # Tool Registry
+    "EffectType",
+    "Effect",
+    "ResourceCost",
+    "ReversibilityLevel",
+    "ReversibilitySpec",
+    "SandboxMode",
+    "SandboxSpec",
+    "ActionPlan",
+    "ToolSpec",
+    "ToolRegistry",
+    "get_tool_registry",
+    "reset_tool_registry",
+    "validate_params",
+    # Voice Contract
+    "ConstraintType",
+    "ConstraintScope",
+    "VoiceConstraint",
+    "VoiceContractRegistry",
+    "get_voice_contract_registry",
+    "reset_voice_contract_registry",
+    "validate_voice_constraints",
+    "cleanup_dead_voice_constraints",
+    "parse_voice_contracts_from_file",
+    "write_voice_contracts_to_file",
+    # MAAT Integration
+    "MaatGovernance",
+    "GovernanceConfig",
+    "get_maat_governance",
+    "setup_governance_in_core",
+    # Governance Engine
+    "GovernanceEngine",
+    "EthicsGate",
+    "EthicsResult",
+    "FilterResultLegacy",
+    "ThreeFilterLegacy",
+]

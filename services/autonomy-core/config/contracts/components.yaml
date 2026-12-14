@@ -1,0 +1,167 @@
+components:
+- component_name: HindsightIntegration
+  description: Long-term memory integration with Hindsight temporal store
+  interface:
+    methods:
+    - store
+    - recall
+    - reflect
+    - retain
+    - search
+    attributes:
+    - bank
+    - budget
+  dependencies:
+  - TemporalEventStore
+  - LLMGateway
+  invariants:
+  - memory_consistency
+  - recall_latency_bounded
+  health_checks:
+  - store_health
+  - recall_health
+  - index_health
+  lifecycle:
+    startup: initialize
+    shutdown: close
+  version: '1.0'
+- component_name: ForwardModel
+  description: Predictive forward model for action outcome prediction
+  interface:
+    methods:
+    - predict
+    - train
+    - evaluate
+    - get_prediction_error
+    attributes:
+    - model
+    - prediction_horizon
+  dependencies:
+  - CouplingMonitor
+  - StateVector
+  invariants:
+  - prediction_error_bounded
+  - model_freshness
+  health_checks:
+  - prediction_accuracy
+  - model_loaded
+  lifecycle:
+    startup: load_model
+    shutdown: save_checkpoint
+  version: '1.0'
+- component_name: CouplingMonitor
+  description: Monitors coupling topology and valence gradients
+  interface:
+    methods:
+    - get_coupling_strength
+    - get_valence_gradient
+    - update_coupling
+    - detect_drift
+    attributes:
+    - couplings
+    - valence_gradients
+    - formation_rate
+  dependencies:
+  # MotiveHierarchy removed: it CONSUMES coupling signatures (monitor -> hierarchy
+  # layering). Keeping it here created a CouplingMonitor <-> MotiveHierarchy cycle
+  # that fail-closed startup validation rejected.
+  - StateVector
+  invariants:
+  - coupling_bounds
+  - valence_bounds
+  - formation_rate_bounded
+  health_checks:
+  - coupling_consistency
+  - valence_coherence
+  lifecycle:
+    startup: initialize_couplings
+    tick: update
+  version: '1.0'
+- component_name: ApperceptionLayer
+  description: Apperception layer for thought vector generation and consciousness metrics
+  interface:
+    methods:
+    - process
+    - get_thought_vector
+    - compute_phi
+    - get_consciousness_level
+    attributes:
+    - thought_vector
+    - phi_value
+    - consciousness_level
+  dependencies:
+  - CouplingMonitor
+  - ForwardModel
+  - StateVector
+  invariants:
+  - phi_non_negative
+  - thought_vector_dimension
+  - consciousness_bounds
+  health_checks:
+  - phi_computation
+  - thought_vector_generation
+  lifecycle:
+    startup: initialize
+    tick: process
+  version: '1.0'
+- component_name: MotiveHierarchy
+  description: Hierarchical motive system with ethical_A_O as highest priority
+  interface:
+    methods:
+    - get_leading_motive
+    - update_motive
+    - get_signatures
+    - step
+    attributes:
+    - signatures
+    - leading_motive
+    - priority_hierarchy
+  dependencies:
+  - CouplingMonitor
+  - StateVector
+  - EthicsGate
+  invariants:
+  - ethical_A_O_priority
+  - valence_bounds
+  - motive_coherence
+  health_checks:
+  - signature_validity
+  - hierarchy_integrity
+  lifecycle:
+    startup: initialize_signatures
+    tick: step
+  version: '1.0'
+- component_name: EffectGateway
+  description: Single execution path for all effects with resource budgeting
+  interface:
+    methods:
+    - execute
+    - validate
+    - budget_check
+    - get_resource_usage
+    attributes:
+    - resource_budget
+    - approval_queue
+    - execution_grants
+  dependencies:
+  - ToolRegistry
+  - ContractValidator
+  - InvariantEnforcer
+  - ThreeFilter
+  invariants:
+  - budget_not_exceeded
+  - approval_enforced
+  - invariants_checked
+  health_checks:
+  - budget_health
+  - approval_queue_health
+  - execution_success_rate
+  lifecycle:
+    startup: initialize_budget
+    shutdown: flush_queue
+  version: '1.0'
+policies:
+  fail_on_missing_dependency: true
+  fail_on_circular_dependency: true
+  require_health_checks: true
+  invariant_check_interval_ticks: 1

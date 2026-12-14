@@ -25,6 +25,7 @@ from eidos_shared.types import GoalPriority, GoalSpec, StressSource, SystemState
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import GovernanceEngine
+from autonomy_core.governance.types import ActionPlan, ActionType
 from autonomy_core.state import StateVector
 from autonomy_core.stress import StressDetector
 
@@ -194,14 +195,22 @@ class TestGovernanceRegression:
 
     def test_three_filter_results_shape(self, config):
         engine = GovernanceEngine(config)
-        results = engine.three_filter.check(
-            {"tool": "speak", "parameters": {"text": "hello"}}, make_system_state()
+        action_plan = ActionPlan(
+            action_id="reg-test-1",
+            action_type=ActionType.TOOL_CALL,
+            coupling_type="tactical_A_W",
+            tool_name="speak",
+            params={"text": "hello"},
+            description="Greet user",
         )
+        result = engine.three_filter.evaluate(action_plan)
 
-        assert isinstance(results, list)
-        assert results, "three-filter must return at least one result"
-        for r in results:
-            assert hasattr(r, "passed")
+        assert hasattr(result, "overall")
+        assert result.overall.value in ("pass", "fail", "ask", "defer")
+        assert hasattr(result, "carroll")
+        assert hasattr(result, "sheckley1")
+        assert hasattr(result, "sheckley2")
+        assert result.action_id == "reg-test-1"
 
     def test_goal_ethics_check(self, config):
         engine = GovernanceEngine(config)

@@ -3,11 +3,18 @@ from datetime import UTC, datetime
 from typing import Any
 import asyncio
 import random
+import logging
 
 from eidos_shared.types import (
     CouplingType,
     SystemState,
 )
+
+from autonomy_core.governance.types import SystemSnapshot, InvariantStatus
+
+from eidos_shared.logging import setup_logging
+
+logger = setup_logging("autonomy-core", log_level="INFO")
 
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig
@@ -162,6 +169,11 @@ class AutonomousCore:
             print("[DEBUG] Building system state")
             system_state = self._build_system_state()
 
+            # INVARIANTS: Take before snapshot for invariant checking
+            from autonomy_core.governance import get_invariant_registry
+            invariant_registry = get_invariant_registry()
+            before_snapshot = SystemSnapshot.from_state(system_state)
+
             print("[DEBUG] Detecting stress")
             stress_signal = self.stress_detector.detect(system_state)
             result.stress_signal = stress_signal
@@ -230,6 +242,20 @@ class AutonomousCore:
 
             self.state_persistence.save(self.state)
             result.state_persisted = True
+
+            # INVARIANTS: Check invariants after action execution
+            try:
+                after_snapshot = SystemSnapshot.from_state(system_state)
+                invariant_results = invariant_registry.check_all(before_snapshot, after_snapshot)
+                violations = [r for r in invariant_results if r.status == InvariantStatus.VIOLATED]
+                if violations:
+                    result.governance_reason = f"Invariant violations: {', '.join(v.invariant_name for v in violations)}"
+                    result.governance_passed = False
+                    logger.warning(f"INVARIANT VIOLATIONS in tick {self._tick_count}: {len(violations)}")
+                    for v in violations:
+                        logger.warning(f"  {v.invariant_name}: {v.message}")
+            except Exception as e:
+                logger.error(f"Invariant check failed: {e}")
 
             dream_triggered = await self._maybe_trigger_dream_cycle()
             result.dream_cycle_triggered = dream_triggered

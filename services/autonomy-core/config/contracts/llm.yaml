@@ -1,0 +1,26 @@
+subsystem: llm
+description: LLM reasoning and generation subsystem
+tools:
+- llm_reason
+- llm_synthesize
+- llm_decide
+invariants:
+- token_budget_enforced
+- temperature_bounded
+- context_window_respected
+- approval_for_critical
+health_checks:
+- api_connectivity
+- token_counter
+- model_availability
+resource_limits:
+  max_concurrent: 3
+  max_tokens_per_minute: 10000
+  max_cost_per_hour_usd: 5.0
+coupling_gates:
+  allowed:
+  - strategic_A_W
+  - ethical_A_O
+  - tactical_A_W
+  blocked: []
+approval_required: false

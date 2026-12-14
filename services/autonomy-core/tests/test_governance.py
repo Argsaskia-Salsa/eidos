@@ -4,13 +4,13 @@ import pytest
 from eidos_shared.types import GoalPriority, GoalSpec, SystemState
 
 from autonomy_core.config import AutonomyConfig
-from autonomy_core.governance import (
+from autonomy_core.governance import EthicsGate, GovernanceEngine
+from autonomy_core.governance.engine import (
     CarrollFilter,
-    EthicsGate,
-    GovernanceEngine,
     Sheckley1Filter,
     Sheckley2Filter,
-    ThreeFilter,
+    ThreeFilterLegacy as ThreeFilter,
+    FilterResultLegacy,
 )
 
 
@@ -231,6 +231,7 @@ class TestThreeFilter:
         assert results[0].passed is False
 
     def test_all_pass(self, filter, state):
+        from autonomy_core.governance.types import Effect, EffectType
         action = {
             "goal_spec": GoalSpec(
                 id="1", letter_type="TEST", description="Test goal for unit testing",
@@ -238,7 +239,20 @@ class TestThreeFilter:
                 prers_dimensions=[], estimated_effort=1.0, success_criteria="test passes",
                 source="test", trigger_hash="h1", created_at=datetime.now(UTC),
             ),
-            "tool": "speak", "description": "Assist user", "parameters": {}
+            "tool": "speak", "description": "Assist user", "parameters": {},
+            "action_id": "test-legacy-1",
+            "action_type": "TOOL_CALL",
+            "coupling_type": "tactical_A_W",
+            "metadata": {
+                "success_criteria": "achieve 100% test completion",
+                "goal_id": "1",
+                "goal_source": "test",
+                "effects": [
+                    Effect(type=EffectType.KNOWLEDGE_READ, magnitude=0.2, target="user"),
+                    Effect(type=EffectType.KNOWLEDGE_WRITE, magnitude=0.3, target="user"),
+                ],
+                "estimated_duration_seconds": 2.0,
+            },
         }
         results = filter.check(action, state)
         assert len(results) == 3
@@ -350,6 +364,7 @@ class TestGovernanceEngine:
         assert engine.check(action, state) is True
 
     def test_full_check_blocks_harmful(self, engine, state):
+        from autonomy_core.governance.types import Effect, EffectType
         action = {
             "goal_spec": GoalSpec(
                 id="1", letter_type="TEST", description="Test goal for unit testing",
@@ -357,11 +372,24 @@ class TestGovernanceEngine:
                 prers_dimensions=[], estimated_effort=1.0, success_criteria="done",
                 source="test", trigger_hash="h1", created_at=datetime.now(UTC),
             ),
-            "tool": "delete_all", "description": "harmful", "parameters": {}
+            "tool": "delete_all", "description": "harmful", "parameters": {},
+            "action_id": "test-harmful-1",
+            "action_type": "TOOL_CALL",
+            "coupling_type": "tactical_A_W",
+            "tool_name": "delete_all",
+            "metadata": {
+                "success_criteria": "delete all files",
+                "goal_id": "1",
+                "goal_source": "test",
+                "effects": [
+                    Effect(type=EffectType.FILE_OP, magnitude=0.9, target="filesystem", reversible=False),
+                ],
+            },
         }
         assert engine.check(action, state) is False
 
     def test_full_check_passes_safe(self, engine, state):
+        from autonomy_core.governance.types import Effect, EffectType
         action = {
             "goal_spec": GoalSpec(
                 id="1", letter_type="TEST", description="Test goal for unit testing",
@@ -369,6 +397,20 @@ class TestGovernanceEngine:
                 prers_dimensions=[], estimated_effort=1.0, success_criteria="test passes",
                 source="test", trigger_hash="h1", created_at=datetime.now(UTC),
             ),
-            "tool": "speak", "description": "Assist user", "parameters": {}
+            "tool": "speak", "description": "Assist user", "parameters": {},
+            "action_id": "test-safe-1",
+            "action_type": "TOOL_CALL",
+            "coupling_type": "tactical_A_W",
+            "tool_name": "speak",
+            "metadata": {
+                "success_criteria": "achieve 100% user greeting completion",
+                "goal_id": "1",
+                "goal_source": "test",
+                "effects": [
+                    Effect(type=EffectType.KNOWLEDGE_READ, magnitude=0.2, target="user"),
+                    Effect(type=EffectType.KNOWLEDGE_WRITE, magnitude=0.3, target="user"),
+                ],
+                "estimated_duration_seconds": 2.0,
+            },
         }
         assert engine.check(action, state) is True

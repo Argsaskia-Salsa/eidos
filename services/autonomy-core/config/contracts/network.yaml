@@ -1,0 +1,26 @@
+subsystem: network
+description: Network communication subsystem
+tools:
+- http_request
+- web_search
+- git_push
+invariants:
+- domain_allowlist_enforced
+- localhost_blocked
+- tls_required
+- rate_limit_enforced
+health_checks:
+- dns_resolution
+- tls_validation
+- rate_limiter
+resource_limits:
+  max_concurrent: 5
+  max_duration_seconds: 30
+  max_bandwidth_mbps: 10
+coupling_gates:
+  allowed:
+  - exploratory_A_W
+  - strategic_A_W
+  blocked:
+  - ethical_A_O
+approval_required: false

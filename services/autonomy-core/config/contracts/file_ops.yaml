@@ -1,0 +1,30 @@
+subsystem: file_ops
+description: File system operations subsystem
+tools:
+- file_read
+- file_write
+- file_delete
+- list_dir
+- read_file
+- write_file
+invariants:
+- path_traversal_blocked
+- write_requires_approval
+- delete_requires_approval
+- read_only_mode_respected
+health_checks:
+- filesystem_accessible
+- permissions_valid
+- disk_space_sufficient
+resource_limits:
+  max_concurrent: 10
+  max_file_size_mb: 100
+  max_total_size_mb: 1000
+coupling_gates:
+  allowed:
+  - tactical_A_W
+  - strategic_A_W
+  - pattern_A_W
+  blocked:
+  - ethical_A_O
+approval_required: true
