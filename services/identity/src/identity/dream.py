@@ -28,6 +28,7 @@ from identity.postmortem import (
     PostmortemRecord,
     create_postmortem_engine,
 )
+from identity.rewire_integration import RewireDecision, run_rewire_phase
 
 # Local imports - autonomy_core modules
 import sys
@@ -94,6 +95,8 @@ class DreamResult:
     concepts_crystallized: int = 0
     postmortem_records: List[PostmortemRecord] = field(default_factory=list)
     mental_model_delta: Optional[MentalModelDelta] = None
+    # Phase 7.5: postmortem-driven, ethics-gated rewire evaluations
+    rewire_decisions: List[RewireDecision] = field(default_factory=list)
 
 
 class DreamCycle:
@@ -176,6 +179,9 @@ class DreamCycle:
         # Phase 3: Postmortem - Aviation-style blameless analysis
         postmortem_records = await self._run_postmortem_phase(logs, hypotheses)
 
+        # Phase 3b: Rewire evaluation - postmortem-driven, ethics-gated (Phase 7.4/7.5)
+        rewire_decisions = self._run_rewire_phase(postmortem_records)
+
         # Phase 4: Mental Model Audit - Generative Learning (Double-loop learning)
         mental_model_delta = await self._run_mental_model_audit_phase(
             postmortem_records, logs, hypotheses
@@ -227,6 +233,7 @@ class DreamCycle:
             concepts_crystallized=rem_result.concepts_crystallized if 'rem_result' in locals() else 0,
             postmortem_records=postmortem_records,
             mental_model_delta=mental_model_delta,
+            rewire_decisions=rewire_decisions,
         )
 
     async def _run_nrem_phase(self) -> 'DreamPhaseResult':
@@ -538,6 +545,62 @@ class DreamCycle:
 
         logger.info(f"Completed {len(records)} postmortem(s)")
         return records
+
+    def _get_rewire_prers_profile(self) -> dict[str, float]:
+        """Build the PRER-N keyed profile for rewire evaluation (Phase 7.4/7.5).
+
+        Both ``propose_rewire`` (prers_gate, default "PRER-10") and the ARC-AGI
+        ethics gate consume PRER-N keys. Starts from a neutral 0.5 baseline
+        (no telemetry => PRER-10 sits exactly at the gate threshold, so no
+        rewire is proposed without evidence) and overlays any PRER-* entries
+        from the SOUL.md evolution vector.
+        """
+        profile: dict[str, float] = {f"PRER-{i}": 0.5 for i in range(1, 12)}
+        try:
+            evolution_vector = self.soul_manager.get_evolution_vector()
+        except Exception:
+            # Soul read must never break the rewire phase
+            evolution_vector = {}
+        for key, value in evolution_vector.items():
+            if isinstance(key, str) and key.startswith("PRER-"):
+                try:
+                    profile[key] = float(value)
+                except (TypeError, ValueError):
+                    logger.warning("Non-numeric PRERS evolution entry %r=%r ignored", key, value)
+        return profile
+
+    def _run_rewire_phase(
+        self, postmortem_records: List[PostmortemRecord]
+    ) -> List[RewireDecision]:
+        """Phase 7.5: postmortem-driven rewire evaluation (ethics-gated, Phase 7.4).
+
+        Delegates to ``identity.rewire_integration.run_rewire_phase``: every
+        apply_rewire reached from the dream cycle is preceded by the ARC-AGI
+        ethics gate (fail-closed when unavailable). Never raises into the
+        dream cycle.
+        """
+        if not postmortem_records:
+            return []
+
+        try:
+            decisions = run_rewire_phase(
+                postmortem_records,
+                self._get_rewire_prers_profile(),
+                cycle=self.dream_cycle_count,
+            )
+        except Exception:
+            # Rewire phase must never break the dream cycle
+            logger.exception("Rewire phase failed; continuing dream cycle without rewiring")
+            return []
+
+        applied = sum(1 for d in decisions if d.applied)
+        if decisions:
+            logger.info(
+                "Rewire phase complete: %d evaluation(s), %d applied",
+                len(decisions),
+                applied,
+            )
+        return decisions
 
     async def _run_mental_model_audit_phase(
         self,
