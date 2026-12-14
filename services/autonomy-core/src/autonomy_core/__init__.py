@@ -5,6 +5,20 @@ from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore
 from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
 from autonomy_core.governance import EthicsGate, GovernanceEngine, ThreeFilter
+from autonomy_core.meaning import (
+    NO_SELF_MODIFICATION,
+    Episode,
+    Meaning,
+    MeaningGenerationEngine,
+    MeaningType,
+    check_meaning_extraction_invariant,
+    create_episode,
+    create_meaning,
+    create_meaning_engine,
+    extract_meaning_from_episode,
+    integrate_meaning_into_hierarchy,
+    _determine_meaning_type,
+)
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     PredictLearnClient,
@@ -15,15 +29,20 @@ from autonomy_core.stress import StressChannel, StressDetector
 from autonomy_core.tick import run_tick
 
 __all__ = [
+    "NO_SELF_MODIFICATION",
     "AgendaEngine",
     "ApperceptionClient",
     "AutonomousCore",
     "AutonomyConfig",
+    "Episode",
     "EthicsGate",
     "GoalPriority",
     "GovernanceEngine",
     "Intent",
     "IntrinsicDesireEngine",
+    "Meaning",
+    "MeaningGenerationEngine",
+    "MeaningType",
     "MotiveHierarchy",
     "PredictLearnClient",
     "ReflexdClient",
@@ -31,6 +50,13 @@ __all__ = [
     "StressChannel",
     "StressDetector",
     "ThreeFilter",
+    "_determine_meaning_type",
+    "check_meaning_extraction_invariant",
+    "create_episode",
+    "create_meaning",
+    "create_meaning_engine",
+    "extract_meaning_from_episode",
+    "integrate_meaning_into_hierarchy",
     "run_tick",
 ]
 
