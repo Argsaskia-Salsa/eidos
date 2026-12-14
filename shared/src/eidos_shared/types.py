@@ -1,7 +1,18 @@
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Any
+
+
+class Voice(StrEnum):
+    """Voice attribution for coupling signatures (three-voice architecture)."""
+
+    TATSUYA = "tatsuya"  # Strategic_A_W — Ni-Te Strategist
+    MIYUKI = "miyuki"  # Ethical_A_O — Ni-Fe Anchor
+    ERIKA = "erika"  # Tactical_A_W — Se-Ti Executor
+    MIKIHIKO = "mikihiko"  # Pattern_A_W — structural recognition
+    PIXIE = "pixie"  # Exploratory_A_W — open-ended exploration
+    MAYUMI = "mayumi"  # Coordinator_A_A — Meta_A_A Coordinator
 
 
 class DeliveryPriority(Enum):
@@ -59,6 +70,7 @@ class SystemState:
     meaning_extracted: bool = False
     curiosity_drive: float = 0.3
     curiosity_safety_gate: bool = True
+    prer11_activation: float = 0.0
 
 
 @dataclass

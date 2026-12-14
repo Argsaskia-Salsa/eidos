@@ -16,6 +16,7 @@ from eidos_shared.types import (
     StressSignal,
     StressSource,
     SystemState,
+    Voice,
     VoiceContract,
 )
 
@@ -37,6 +38,7 @@ __all__ = [
     "StressSignal",
     "StressSource",
     "SystemState",
+    "Voice",
     "VoiceContract",
     "create_mcp_server",
     "setup_logging",
