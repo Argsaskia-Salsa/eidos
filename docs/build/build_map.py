@@ -4,9 +4,10 @@
 Single-command build for the interactive project map (EXPLORATION.md §5 D1):
 
   1. scan    run ``scan_project.py`` → ``docs/build/project-map.json``
-  2. inline  embed that JSON into ``docs/build/project-map.html`` inside the
-             ``<script id="graph-data" type="application/json">`` block (D4:
-             the viewer must work from ``file://`` with zero network calls)
+  2. inline  embed that JSON (gzip+base64) into ``docs/build/project-map.html``
+             inside the ``<script id="graph-data" type="application/octet-stream">``
+             block (D4: the viewer must work from ``file://`` with zero network
+             calls). The payload is gzipped JSON, base64-encoded.
   3. deploy  copy the inlined HTML to ``docs/assets/project-map.html``,
              overwriting the previous build, and verify the copy is
              byte-identical
@@ -33,6 +34,8 @@ Stdlib only. Deterministic apart from ``meta.generated_at``.
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import hashlib
 import json
 import os
@@ -40,6 +43,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 BUILD_DIR = Path(__file__).resolve().parent
@@ -52,10 +56,16 @@ HTML_OUT = BUILD_DIR.parent / "assets" / "project-map.html"
 EXIT_OK = 0
 EXIT_ERROR = 1
 
-# The embedding block (EXPLORATION.md §4/D4). The payload can never contain a
-# literal "</script>" because the builder escapes "</" -> "<\/" (see below),
-# so the non-greedy match is unambiguous.
+# The embedding block (EXPLORATION.md §4/D4). The payload is base64-encoded
+# gzipped JSON. The script tag type is application/octet-stream to indicate
+# binary content. The viewer detects this and decompresses automatically.
 GRAPH_TAG_RE = re.compile(
+    r'(<script id="graph-data" type="application/octet-stream">)(.*?)(</script>)',
+    re.S,
+)
+
+# Legacy pattern for backward compatibility (if viewer hasn't been updated yet)
+LEGACY_GRAPH_TAG_RE = re.compile(
     r'(<script id="graph-data" type="application/json">)(.*?)(</script>)',
     re.S,
 )
@@ -65,10 +75,67 @@ class BuildError(Exception):
     """Fatal build failure — reported on stderr, exit code 1."""
 
 
+def _iter_script_blocks(html: str):
+    """Yield (attrs, body) for every <script> element, mimicking the HTML
+    parser: after an opening tag, the body runs to the FIRST </script>.
+    Literal '<script ...>' text inside a body (e.g. in a banner comment) is
+    consumed as part of that body, never mistaken for a new tag."""
+    pos = 0
+    while True:
+        i = html.find("<script", pos)
+        if i == -1:
+            return
+        j = html.find(">", i)
+        if j == -1:
+            return
+        tag = html[i:j + 1]
+        body_start = j + 1
+        end = html.find("</script>", body_start)
+        if end == -1:
+            return
+        yield tag, html[body_start:end]
+        pos = end + len("</script>")
+
+
+def _check_template_js(html: str, quiet: bool) -> None:
+    """Fail the build if any inline JS script block does not parse.
+
+    Guards against the deployed-viewer-corruption class of bug: a template
+    with a truncated/spliced bundle still 'builds' fine (the payload inline
+    step never touches JS), yet renders as a blank page. Requires `node` on
+    PATH; silently skipped when node is unavailable."""
+    node = shutil.which("node")
+    if not node:
+        log(quiet, "[guard] node not found — skipping template JS syntax check")
+        return
+    checked = 0
+    for tag, body in _iter_script_blocks(html):
+        tm = re.search(r'type\s*=\s*"([^"]+)"', tag)
+        t = tm.group(1) if tm else "text/javascript"
+        if t not in ("text/javascript", "application/javascript", "module", ""):
+            continue  # e.g. application/octet-stream data block
+        if not body.strip():
+            continue
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False,
+                                         encoding="utf-8") as fh:
+            fh.write(body)
+            tmp_name = fh.name
+        try:
+            r = subprocess.run([node, "--check", tmp_name],
+                               capture_output=True, text=True)
+        finally:
+            os.unlink(tmp_name)
+        if r.returncode != 0:
+            first = (r.stderr.strip().splitlines() or ["<no detail>"])[0]
+            raise BuildError(f"template JS syntax error in {tag.strip()[:60]!r} "
+                             f"block: {first} — refusing to deploy a viewer "
+                             f"that would render blank")
+        checked += 1
+    log(quiet, f"[guard] template JS syntax check: {checked} block(s) OK")
+
+
 def log(quiet: bool, msg: str) -> None:
     if not quiet:
-        # flush=True keeps step logs ordered against the scanner's stderr when
-        # stdout is a pipe (block-buffered by default).
         print(msg, flush=True)
 
 
@@ -88,8 +155,6 @@ def run_scan(root: Path, quiet: bool) -> None:
     if quiet:
         cmd.append("-q")
     log(quiet, f"[1/3] scan: {SCANNER.name} --root {root}")
-    # Scanner diagnostics/summary go to its stderr (passed through); stdout
-    # stays empty by design, so no capture needed here.
     rc = subprocess.run(cmd).returncode
     if rc != EXIT_OK:
         raise ScannerFailed(rc)
@@ -104,7 +169,7 @@ class ScannerFailed(Exception):
 
 
 def load_graph() -> dict:
-    """Load + sanity-check the scanner output (schema §4 light validation)."""
+    """Load + sanity-check the scanner output (schema v2 light validation)."""
     try:
         graph = json.loads(JSON_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -121,11 +186,12 @@ def load_graph() -> dict:
     return graph
 
 
-def embed_payload(graph: dict) -> str:
-    """Compact JSON for the script block, with '</' escaped so the payload can
-    never break out of the <script> tag (same rule as the HTML assembler)."""
-    return json.dumps(graph, ensure_ascii=False,
-                      separators=(",", ":")).replace("</", "<\\/")
+def compress_payload(graph: dict) -> str:
+    """Gzip + base64 encode the graph JSON for embedding."""
+    json_bytes = json.dumps(graph, ensure_ascii=False,
+                            separators=(",", ":")).encode("utf-8")
+    compressed = gzip.compress(json_bytes)
+    return base64.b64encode(compressed).decode("ascii")
 
 
 def inline_html(graph: dict, quiet: bool) -> None:
@@ -133,14 +199,27 @@ def inline_html(graph: dict, quiet: bool) -> None:
     if not HTML_SRC.is_file():
         raise BuildError(f"viewer template not found: {HTML_SRC}")
     html = HTML_SRC.read_text(encoding="utf-8")
+    # Guard: refuse to build on a template whose inline JS does not parse
+    # (a corrupted viewer 'builds' fine but renders blank in the browser).
+    _check_template_js(html, quiet)
+
+    # Try new pattern first, fall back to legacy
     matches = GRAPH_TAG_RE.findall(html)
     if len(matches) != 1:
-        raise BuildError(f"{HTML_SRC}: expected exactly 1 graph-data script "
-                         f"tag, found {len(matches)} — viewer is not in the "
-                         "expected single-file form (D4)")
-    payload = embed_payload(graph)
+        matches = LEGACY_GRAPH_TAG_RE.findall(html)
+        if len(matches) != 1:
+            raise BuildError(f"{HTML_SRC}: expected exactly 1 graph-data script "
+                             f"tag, found {len(matches)} — viewer is not in the "
+                             "expected single-file form (D4)")
+        # Upgrade legacy tag to new type
+        html = LEGACY_GRAPH_TAG_RE.sub(
+            r'<script id="graph-data" type="application/octet-stream">\2</script>',
+            html, count=1)
+
+    payload = compress_payload(graph)
     log(quiet, f"[2/3] inline: {len(graph['nodes'])} nodes / "
-               f"{len(graph['edges'])} edges into {HTML_SRC.name}")
+              f"{len(graph['edges'])} edges → {len(payload):,} chars "
+              f"(gzip+base64, {len(payload)/1024:.1f} KB) into {HTML_SRC.name}")
     new_html = GRAPH_TAG_RE.sub(lambda m: m.group(1) + payload + m.group(3),
                                 html, count=1)
     # Atomic replace: a crash mid-write must not corrupt the viewer.
@@ -152,7 +231,13 @@ def inline_html(graph: dict, quiet: bool) -> None:
     if check is None:
         raise BuildError(f"inline verification failed: graph-data tag lost "
                          f"from {HTML_SRC}")
-    reloaded = json.loads(check.group(2).replace("<\\/", "</"))
+    # Decompress and verify
+    try:
+        compressed = base64.b64decode(check.group(2).encode("ascii"))
+        json_bytes = gzip.decompress(compressed)
+        reloaded = json.loads(json_bytes.decode("utf-8"))
+    except Exception as exc:
+        raise BuildError(f"inline verification failed: cannot decompress payload: {exc}") from exc
     if reloaded != graph:
         raise BuildError("inline verification failed: embedded graph does "
                          "not match project-map.json")
@@ -174,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="build_map.py",
         description="Build the Eidos interactive project map: scan the repo, "
-                    "inline the JSON into the HTML viewer, deploy to "
+                    "inline the gzipped JSON into the HTML viewer, deploy to "
                     "docs/assets/project-map.html (EXPLORATION.md §5 D1).",
         epilog="Run from any working directory; all paths resolve relative "
                "to this script's location.",
@@ -218,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     print("build_map: build OK")
     print(f"  data:    {JSON_PATH} "
           f"({m['node_count']} nodes / {m['edge_count']} edges)")
-    print(f"  viewer:  {HTML_SRC} (graph-data inlined, verified)")
+    print(f"  viewer:  {HTML_SRC} (graph-data inlined, gzip+base64, verified)")
     print(f"  output:  {HTML_OUT} ({size_mb:.2f} MB, sha256 {digest[:12]}…)")
     return EXIT_OK
 
@@ -230,7 +315,6 @@ if __name__ == "__main__":
         print("interrupted", file=sys.stderr)
         sys.exit(130)
     except BrokenPipeError:
-        # stdout consumer closed the pipe (e.g. `| head`): exit quietly.
         try:
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())

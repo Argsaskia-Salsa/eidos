@@ -20,8 +20,12 @@ Node types: dir | module | class | function | file
 Edge types: contains | imports | inherits | calls
 Statuses:   working | degraded | broken | unknown   (D2)
 
-Determinism: node ids are ``sha1(type\\x1f path)[:12]``; output is sorted, so
+Determinism: node ids are ``sha1(type\x1f path)[:12]``; output is sorted, so
 rebuilds are diff-stable apart from ``meta.generated_at``.
+
+Output format (schema v2): compact arrays with enum encoding.
+See meta.node_schema / meta.edge_schema for field order.
+Enums: type_enum, status_enum, group_enum, lang_enum, edge_type_enum.
 """
 
 from __future__ import annotations
@@ -43,7 +47,7 @@ from pathlib import Path
 # Contract constants (EXPLORATION.md §4–§5)
 # ---------------------------------------------------------------------------
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 GENERATOR = "docs/build/scan_project.py"
 
 # D6 — noise exclusions.
@@ -87,10 +91,18 @@ TOTAL_EDGE_BUDGET = 6000
 CALLS_EDGE_BUDGET = 2000
 
 EDGE_WEIGHTS = {"contains": 1.0, "imports": 0.8, "inherits": 0.9, "calls": 0.4}
+
+# Enum vocabularies (populated during scan, frozen in meta)
 STATUS_STATUSES = ("working", "degraded", "broken", "unknown")
+NODE_TYPES = ("dir", "module", "class", "function", "file")
 EDGE_TYPES = ("contains", "imports", "inherits", "calls")
 
 DOCSTRING_MAX = 240
+
+# Node filtering (D5 scale guardrail)
+IMPORTANT_GROUPS = {"services", "shared", "hermes"}
+MIN_MODULE_IMPORTANCE = 15.0
+MAX_FUNCS_PER_MODULE = 20
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +117,10 @@ def node_id(kind: str, path: str) -> str:
 def iso_z(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
+
+
+def epoch_secs(timestamp: float) -> int:
+    return int(timestamp)
 
 
 def first_docstring_line(node) -> str:
@@ -137,7 +153,7 @@ def dotted_from_expr(expr):
 
 
 def is_main_guard(module: ast.Module) -> bool:
-    """True if the module has an `if __name__ == \"__main__\":` guard."""
+    """True if the module has an `if __name__ == "__main__":` guard."""
     for node in ast.walk(module):
         if not isinstance(node, ast.If):
             continue
@@ -150,6 +166,54 @@ def is_main_guard(module: ast.Module) -> bool:
                 and any(isinstance(c, ast.Constant) and c.value == "__main__"
                         for c in test.comparators)):
             return True
+    return False
+
+
+def _is_dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__") and len(name) > 4
+
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not _is_dunder(name)
+
+
+def _should_include_func(name: str, module_importance: float,
+                         module_has_tests: bool, module_group: str) -> bool:
+    """Filter: no dunder, no private, only in important modules."""
+    if _is_dunder(name) or _is_private(name):
+        return False
+    if module_importance >= MIN_MODULE_IMPORTANCE:
+        return True
+    if module_has_tests:
+        return True
+    if module_group in IMPORTANT_GROUPS:
+        return True
+    return False
+
+
+def _should_include_class(name: str, node: ast.ClassDef,
+                          module_importance: float,
+                          module_has_tests: bool, module_group: str) -> bool:
+    """Filter: only classes with docstring OR >=3 public methods, in important modules."""
+    if _is_dunder(name) or _is_private(name):
+        return False
+    # Check if class has docstring
+    has_doc = bool(ast.get_docstring(node, clean=True))
+    # Count public methods
+    pub_methods = sum(
+        1 for m in node.body
+        if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not m.name.startswith("_")
+    )
+    if not (has_doc or pub_methods >= 3):
+        return False
+    # Module importance gate
+    if module_importance >= MIN_MODULE_IMPORTANCE:
+        return True
+    if module_has_tests:
+        return True
+    if module_group in IMPORTANT_GROUPS:
+        return True
     return False
 
 
@@ -175,6 +239,10 @@ class Scanner:
         self._unit_qualifies: dict[str, bool] = {}
         self._import_edges_by_source: dict[str, list[str]] = {}  # module path -> target ids
 
+        # Enum builders (populated during scan)
+        self._groups: set[str] = set()
+        self._languages: set[str] = set()
+
     # -- walk ------------------------------------------------------------
 
     def _dir_excluded(self, parent_parts: list[str], name: str) -> bool:
@@ -199,7 +267,7 @@ class Scanner:
         if eid in self.edge_ids:
             return
         self.edge_ids.add(eid)
-        edge = {"id": eid, "source": source, "target": target,
+        edge = {"source": source, "target": target,
                 "type": etype, "weight": EDGE_WEIGHTS[etype]}
         if meta:
             edge["meta"] = meta
@@ -231,10 +299,11 @@ class Scanner:
                     self.warnings.append(f"stat failed {rel_dir_posix}: {exc}")
                     continue
                 did = node_id("dir", rel_dir_posix)
+                self._groups.add(parts[0])
                 self._add_node({
                     "id": did, "label": parts[-1], "type": "dir",
                     "path": rel_dir_posix, "language": None,
-                    "docstring": "", "size": 0, "mtime": iso_z(st.st_mtime),
+                    "docstring": "", "size": 0, "mtime": epoch_secs(st.st_mtime),
                     "group": parts[0], "depth": len(parts) - 1,
                     "collapsed": len(parts) - 1 > 2, "hidden": False,
                     "_ancestors": self._dir_ancestors(parts),
@@ -255,28 +324,33 @@ class Scanner:
                 elif fname in KEY_FILE_NAMES or fname.endswith(KEY_FILE_SUFFIXES):
                     lang = KEY_FILE_LANGUAGES.get(
                         fname, "systemd" if fname.endswith(".service") else None)
+                    if lang:
+                        self._languages.add(lang)
+                    self._groups.add(parts[0] if parts else "root")
                     self._add_node({
                         "id": node_id("file", rel), "label": fname,
                         "type": "file", "path": rel, "language": lang,
                         "docstring": "", "size": st.st_size,
-                        "mtime": iso_z(st.st_mtime),
+                        "mtime": epoch_secs(st.st_mtime),
                         "group": parts[0] if parts else "root",
                         "depth": len(parts),
                         "collapsed": False, "hidden": False,
                         "_ancestors": self._dir_ancestors(parts),
                     })
-                # (dir subtree sizes are accumulated in compute_subtree_stats)
 
     def _parse_module(self, rel: str, fpath: Path, st, parts: list[str]) -> None:
         mid = node_id("module", rel)
-        # Tree depth: module sits one level below its containing dir.
         depth = len(parts)
         group = parts[0] if parts else "root"
+        self._groups.add(group)
+        self._languages.add("python")
+
         info = {
             "id": mid, "path": rel, "parsed": False, "parse_error": None,
             "unreadable": False, "tree": None, "loc": 0, "has_main": False,
             "has_top_main_func": False, "classes": [], "funcs": [],
             "methods": [], "imports": [], "bases": [],
+            "candidate_funcs": [], "candidate_classes": [], "candidate_methods": [],
         }
         self.modules[rel] = info
         stats = self._dir_stats.setdefault(
@@ -304,7 +378,6 @@ class Scanner:
 
         fname = rel.rsplit("/", 1)[-1]
         if fname == "__init__.py":
-            # Display the package name, not "__init__" (path stays canonical).
             label = Path(rel).parent.name or Path(rel).stem
         else:
             label = Path(rel).stem
@@ -312,7 +385,7 @@ class Scanner:
             "id": mid, "label": label, "type": "module",
             "path": rel, "language": "python",
             "docstring": first_docstring_line(tree) if tree else "",
-            "size": st.st_size, "mtime": iso_z(st.st_mtime),
+            "size": st.st_size, "mtime": epoch_secs(st.st_mtime),
             "group": group, "depth": depth,
             "collapsed": depth > 2, "hidden": False,
             "_ancestors": self._dir_ancestors(parts),
@@ -332,7 +405,7 @@ class Scanner:
                 "id": cid, "label": n.name, "type": "class",
                 "path": f"{rel}::{n.name}", "language": "python",
                 "docstring": first_docstring_line(n), "size": st.st_size,
-                "mtime": iso_z(st.st_mtime), "group": group,
+                "mtime": epoch_secs(st.st_mtime), "group": group,
                 "depth": depth + 1, "collapsed": True, "hidden": False,
                 "_ancestors": self._dir_ancestors(parts),
                 "_parent_module": rel,
@@ -354,16 +427,6 @@ class Scanner:
                 info["funcs"].append((n.name, n))
                 if n.name == "main":
                     info["has_top_main_func"] = True
-                fid = node_id("function", f"{rel}::{n.name}")
-                self._add_node({
-                    "id": fid, "label": n.name, "type": "function",
-                    "path": f"{rel}::{n.name}", "language": "python",
-                    "docstring": first_docstring_line(n), "size": st.st_size,
-                    "mtime": iso_z(st.st_mtime), "group": group,
-                    "depth": depth + 1, "collapsed": True, "hidden": True,
-                    "_ancestors": self._dir_ancestors(parts),
-                    "_parent_module": rel,
-                })
 
         # Import records (resolution happens in phase `imports`).
         for n in ast.walk(tree):
@@ -389,7 +452,7 @@ class Scanner:
                     "id": fid, "label": mname, "type": "function",
                     "path": f"{rel}::{cname}.{mname}", "language": "python",
                     "docstring": first_docstring_line(m), "size": st.st_size,
-                    "mtime": iso_z(st.st_mtime), "group": group,
+                    "mtime": epoch_secs(st.st_mtime), "group": group,
                     "depth": depth + 1, "collapsed": True, "hidden": True,
                     "_ancestors": self._dir_ancestors(parts),
                     "_parent_module": rel,
@@ -409,19 +472,16 @@ class Scanner:
 
             aliases: list[str] = []
             if parts[-1] == "__init__.py":
-                # The __init__ file IS its package's entry point.
                 if chain:
                     aliases.append(".".join(chain))
             else:
                 if chain:
                     aliases.append(".".join(chain + [stem]))
-                # src-layout fallback: segments after the last `src/`.
                 if "src" in dir_parts:
                     i = len(dir_parts) - 1 - dir_parts[::-1].index("src")
                     tail = dir_parts[i + 1:] + [stem]
                     if tail:
                         aliases.append(".".join(tail))
-                # Full repo-relative dotted path (last-resort alias).
                 aliases.append(".".join(parts[:-1] + [stem]))
 
             for alias in aliases:
@@ -470,14 +530,11 @@ class Scanner:
 
         if level == 0:
             if rec["plain"]:
-                # `import a.b.c` — resolve the full dotted path only.
                 for dotted, _alias in names:
                     tid = self._resolve_dotted(dotted)
                     if tid:
                         results.append(tid)
             else:
-                # `from a.b import c, d` — prefer resolved submodules,
-                # else the module itself.
                 submodules = []
                 for name, _alias in names:
                     if not name.isidentifier():
@@ -492,7 +549,6 @@ class Scanner:
                     if tid:
                         results.append(tid)
         else:
-            # Relative import: walk `level - 1` packages up from the file.
             base_parts = rel.split("/")[:-1]
             for _ in range(level - 1):
                 if not base_parts:
@@ -514,7 +570,6 @@ class Scanner:
                 if not tid:
                     tid = pkg_node(mod_rel)
                 if not tid:
-                    # maybe the names are submodules of `module`
                     for name, _alias in names:
                         if not name.isidentifier():
                             continue
@@ -525,7 +580,6 @@ class Scanner:
                 if tid:
                     results.append(tid)
             else:
-                # `from . import x` — names are submodules of the base package.
                 found = False
                 for name, _alias in names:
                     if not name.isidentifier():
@@ -584,8 +638,7 @@ class Scanner:
         directory (directly or via an import alias). Total edges are capped;
         overshoot is stride-sampled deterministically.
         """
-        # Sibling module top-level defs, per directory.
-        dir_stems: dict[str, dict[str, str]] = {}   # dir -> {stem: rel}
+        dir_stems: dict[str, dict[str, str]] = {}
         for rel in self.modules:
             d = rel.rsplit("/", 1)[0] if "/" in rel else ""
             dir_stems.setdefault(d, {})[Path(rel).stem] = rel
@@ -609,7 +662,7 @@ class Scanner:
         for rel in self.modules:
             local_defs_cache[rel] = top_defs(rel)
 
-        collected: list[tuple[str, int, str, str]] = []  # (src_path, line, src_id, tgt_id)
+        collected: list[tuple[str, int, str, str]] = []
         for rel, info in sorted(self.modules.items()):
             if not info["parsed"]:
                 continue
@@ -619,7 +672,6 @@ class Scanner:
             sibling_defs = {stem: top_defs(srel)
                             for stem, srel in siblings.items()
                             if srel != rel}
-            # Import aliases bound in this file -> module node ids.
             alias_target: dict[str, str] = {}
             for rec in info["imports"]:
                 if rec["level"] == 0 and rec["plain"]:
@@ -649,7 +701,6 @@ class Scanner:
                 elif isinstance(func, ast.Attribute) \
                         and isinstance(func.value, ast.Name):
                     holder = func.value.id
-                    # (a) alias/import bound to a sibling module in same dir
                     tgt_mod = alias_target.get(holder)
                     if tgt_mod and tgt_mod in self.nodes:
                         tgt_rel = id_to_module_rel.get(tgt_mod)
@@ -660,12 +711,10 @@ class Scanner:
                                 record(n.lineno, info["id"],
                                        sibling_defs[Path(tgt_rel).stem][func.attr])
                                 continue
-                    # (b) direct sibling module reference: `sibling_mod.func()`
                     stem_defs = sibling_defs.get(holder)
                     if stem_defs and func.attr in stem_defs:
                         record(n.lineno, info["id"], stem_defs[func.attr])
 
-        # Deterministic ordering + budget sampling (§4: cap ~6000 total).
         collected.sort(key=lambda t: (t[0], t[1]))
         budget = max(0, min(CALLS_EDGE_BUDGET,
                             TOTAL_EDGE_BUDGET - len(self.edges)))
@@ -722,7 +771,6 @@ class Scanner:
     def test_coverage(self) -> tuple[set[str], set[str]]:
         """(covered module paths, covered dir paths) per D3 +2 rule."""
         covered_modules: set[str] = set()
-        # 1) modules imported by test modules / root test files.
         for rel, targets in self._resolved_import_targets.items():
             is_test = (rel.startswith("tests/")
                        or bool(TEST_FILE_RE.match(rel.rsplit("/", 1)[-1]))
@@ -733,7 +781,6 @@ class Scanner:
                 tpath = self.nodes[tid]["path"]
                 if self.nodes[tid]["type"] == "module":
                     covered_modules.add(tpath)
-        # 2) sibling test_<name>.py / <name>_test.py existence.
         module_rels = list(self.modules)
         for rel in module_rels:
             d, fname = (rel.rsplit("/", 1) + [""])[:2] if "/" in rel else ("", rel)
@@ -742,7 +789,6 @@ class Scanner:
             sib2 = f"{d}/{stem}_test.py" if d else f"{stem}_test.py"
             if any(s in self.modules for s in (sib1, sib2)):
                 covered_modules.add(rel)
-        # 3) aggregate to dirs (any covered descendant, or a `tests` dir).
         covered_dirs: set[str] = set()
         for rel in covered_modules:
             parts = rel.split("/")
@@ -778,7 +824,7 @@ class Scanner:
             except OSError:
                 text = ""
             if "[tool.uv.workspace]" in text:
-                result = None  # workspace root != package
+                result = None
         self._unit_cache[rel_dir] = result
         return result
 
@@ -846,7 +892,7 @@ class Scanner:
                 parent_rel = node["_parent_module"]
                 covered = parent_rel in covered_modules
                 git_hit = parent_rel in touched_files
-                parses = True  # node exists => parent tree parsed
+                parses = True
                 pkg_ok = self.unit_qualifies(self.unit_of(
                     parent_rel.rsplit("/", 1)[0] if "/" in parent_rel else ""))
             elif ntype == "dir":
@@ -858,7 +904,7 @@ class Scanner:
             else:  # file
                 covered = False
                 git_hit = path in touched_files
-                parses = None  # non-Python key file: no parse signal
+                parses = None
                 pkg_ok = self.unit_qualifies(self.unit_of(
                     path.rsplit("/", 1)[0] if "/" in path else ""))
 
@@ -893,8 +939,6 @@ class Scanner:
                 positives = sum(1 for i in indicators
                                 if i in ("has_tests", "recent_git",
                                          "parses_clean", "package_tests"))
-                # normalized evidence count, 0.2 baseline; matches the §4
-                # example (2 indicators -> 0.8).
                 node["status_confidence"] = round(
                     min(1.0, 0.2 + 0.3 * positives), 2)
                 node["status_score"] = round(score, 2)
@@ -904,11 +948,7 @@ class Scanner:
         return rel.rsplit("/", 1)[0] if "/" in rel else ""
 
     def _error_log_dirs(self) -> set[str]:
-        """Dirs containing a *.log with error markers (D3 -3 clause).
-
-        Bounded: only same-dir *.log files, first 64 KB scanned. The Eidos
-        tree currently has none outside .venv, so this normally never fires.
-        """
+        """Dirs containing a *.log with error markers (D3 -3 clause)."""
         hit: set[str] = set()
         for rel, info in self.modules.items():
             d = self._dir_of(rel)
@@ -933,7 +973,7 @@ class Scanner:
     # -- importance & radius -------------------------------------------------
 
     def assign_importance_radius(self, doc_text: str) -> None:
-        """Phase 5: importance (0-100) and precomputed display radius."""
+        """Phase 5: importance (0-100). Radius computed in viewer."""
         in_degree: Counter = Counter()
         for e in self.edges:
             if e["type"] == "imports":
@@ -941,10 +981,6 @@ class Scanner:
 
         base_imp = {"dir": 12.0, "module": 6.0, "class": 3.0,
                     "function": 1.5, "file": 2.0}
-        base_rad = {"dir": 10.0, "module": 7.0, "class": 5.5,
-                    "function": 4.0, "file": 4.5}
-        rad_scale = {"dir": 0.10, "module": 0.08, "class": 0.06,
-                     "function": 0.04, "file": 0.05}
 
         for nid, node in self.nodes.items():
             ntype = node["type"]
@@ -971,9 +1007,8 @@ class Scanner:
                 if (len(parts) == 2 and parts[0] == "services") \
                         or parts == ["shared"] \
                         or (len(parts) == 3 and parts[:2] == ["hermes", "plugins"]):
-                    imp += 15.0  # service / kernel / plugin anchor
+                    imp += 15.0
 
-            # doc/adr reference signal (soft, label-based, len>=4 to avoid noise)
             label = node["label"]
             if ntype != "function" and len(label) >= 4 and label in doc_text:
                 imp += 5.0
@@ -981,8 +1016,6 @@ class Scanner:
                 imp += 5.0
 
             node["importance"] = round(max(0.0, min(100.0, imp)), 1)
-            node["radius"] = round(max(3.5, min(24.0,
-                base_rad[ntype] + node["importance"] * rad_scale[ntype])), 1)
 
     def collect_doc_text(self) -> str:
         """docs/adr/*, migration_plans/*, README, architecture docs (for +5)."""
@@ -1002,7 +1035,7 @@ class Scanner:
                 pass
         return "\n".join(chunks)
 
-    # -- dir subtree sizes ----------------------------------------------------
+    # -- dir subtree sizes ---------------------------------------------------
 
     def compute_subtree_stats(self) -> dict[str, tuple[int, int, int]]:
         """(py_files, parsed_ok, bytes) aggregated over each dir's subtree."""
@@ -1012,8 +1045,6 @@ class Scanner:
                 continue
             info = self.modules.get(node["path"])
             parsed = bool(info["parsed"]) if info else False
-            # Aggregate into the containing dir AND all its ancestors;
-            # node["_ancestors"] holds only strict ancestors of the dir.
             path = node["path"]
             targets = node["_ancestors"]
             if "/" in path:
@@ -1031,6 +1062,173 @@ class Scanner:
                 node["size"] = max(
                     4096, subtree_stats.get(node["path"], (0, 0, 0))[2])
 
+    # -- filtering & compaction ---------------------------------------------
+
+    def _filter_nodes(self) -> None:
+        """Apply D5 scale guardrail: remove filtered functions/classes/edges."""
+        # 1. Determine important modules (before filtering, using current importance)
+        # We need a first pass to compute importance for modules
+        # Actually, importance is computed later. For now, use heuristic:
+        # module is important if it has tests, has_main, or group in IMPORTANT_GROUPS
+        important_modules: set[str] = set()
+        for rel, info in self.modules.items():
+            mod_node = self.nodes.get(info["id"])
+            if not mod_node:
+                continue
+            has_tests = "has_tests" in mod_node.get("status_indicators", [])
+            if info["has_main"] or has_tests or mod_node["group"] in IMPORTANT_GROUPS:
+                important_modules.add(rel)
+
+        # 2. Mark nodes to keep
+        keep: set[str] = set()
+        funcs_per_module: Counter = Counter()
+
+        for nid, node in self.nodes.items():
+            ntype = node["type"]
+            if ntype in ("dir", "module", "file"):
+                keep.add(nid)
+                continue
+            if ntype == "function":
+                parent_rel = node["_parent_module"]
+                label = node["label"]
+                # Check module importance (approximate via parent module node)
+                mod_node = self.nodes.get(self.path_to_id.get(parent_rel))
+                mod_importance = mod_node.get("importance", 0) if mod_node else 0
+                mod_has_tests = "has_tests" in (mod_node.get("status_indicators", []) if mod_node else [])
+                mod_group = mod_node.get("group", "") if mod_node else ""
+
+                if not _should_include_func(label, mod_importance, mod_has_tests, mod_group):
+                    continue
+                # Cap per module
+                if funcs_per_module[parent_rel] >= MAX_FUNCS_PER_MODULE:
+                    continue
+                funcs_per_module[parent_rel] += 1
+                keep.add(nid)
+            elif ntype == "class":
+                parent_rel = node["_parent_module"]
+                label = node["label"]
+                # Need the AST node to check docstring/public methods
+                # Find it in module info
+                mod_info = self.modules.get(parent_rel)
+                class_node = None
+                if mod_info:
+                    for cname, cnode in mod_info["classes"]:
+                        if cname == label:
+                            class_node = cnode
+                            break
+                mod_node = self.nodes.get(self.path_to_id.get(parent_rel))
+                mod_importance = mod_node.get("importance", 0) if mod_node else 0
+                mod_has_tests = "has_tests" in (mod_node.get("status_indicators", []) if mod_node else [])
+                mod_group = mod_node.get("group", "") if mod_node else ""
+
+                if class_node and not _should_include_class(label, class_node, mod_importance, mod_has_tests, mod_group):
+                    continue
+                keep.add(nid)
+
+        # 3. Remove non-kept nodes and their edges
+        removed = set(self.nodes.keys()) - keep
+        if removed:
+            self.warnings.append(f"filtered out {len(removed)} nodes (D5 guardrail)")
+        for nid in removed:
+            self.nodes.pop(nid, None)
+            self.path_to_id.pop(self.nodes.get(nid, {}).get("path", ""), None)
+
+        # Filter edges
+        self.edges = [e for e in self.edges
+                      if e["source"] in keep and e["target"] in keep]
+        self.edge_ids = {f"{e['source']}\u2192{e['target']}|{e['type']}" for e in self.edges}
+
+    def _compact_output(self) -> dict:
+        """Convert to compact array-of-arrays format with enums (schema v2)."""
+        # Build enums
+        groups = sorted(self._groups)
+        languages = sorted(self._languages)
+        group_to_idx = {g: i for i, g in enumerate(groups)}
+        lang_to_idx = {l: i for i, l in enumerate(languages)}
+        type_to_idx = {t: i for i, t in enumerate(NODE_TYPES)}
+        status_to_idx = {s: i for i, s in enumerate(STATUS_STATUSES)}
+        edge_type_to_idx = {t: i for i, t in enumerate(EDGE_TYPES)}
+
+        # Node schema: [id, label, type_idx, path, lang_idx, docstring, size, mtime, group_idx, depth, collapsed, hidden, status_idx, status_confidence, importance]
+        # Note: radius removed (computed in viewer), status_indicators removed (encoded in status_confidence), status_score removed
+        node_schema = [
+            "id", "label", "type", "path", "language", "docstring",
+            "size", "mtime", "group", "depth", "collapsed", "hidden",
+            "status", "status_confidence", "importance"
+        ]
+
+        nodes_out = []
+        for nid in sorted(self.nodes, key=lambda i: (
+                self.nodes[i]["path"], self.nodes[i]["type"])):
+            node = self.nodes[nid]
+            ntype = node["type"]
+            lang = node.get("language")
+            lang_idx = lang_to_idx.get(lang, -1) if lang else -1
+            nodes_out.append([
+                node["id"],
+                node["label"],
+                type_to_idx[ntype],
+                node["path"],
+                lang_idx,
+                node.get("docstring", "") or "",
+                node["size"],
+                node["mtime"],
+                group_to_idx[node["group"]],
+                node["depth"],
+                node.get("collapsed", False),
+                node.get("hidden", False),
+                status_to_idx[node["status"]],
+                node["status_confidence"],
+                node["importance"],
+            ])
+
+        # Edge schema: [source, target, type_idx, weight, meta_line?]
+        edges_out = []
+        for e in sorted(self.edges, key=lambda x: (x["source"], x["target"], x["type"])):
+            edge = [
+                e["source"],
+                e["target"],
+                edge_type_to_idx[e["type"]],
+                e["weight"],
+            ]
+            if "meta" in e and "line" in e["meta"]:
+                edge.append(e["meta"]["line"])
+            edges_out.append(edge)
+
+        status_dist = Counter(STATUS_STATUSES[n[12]] for n in nodes_out)
+        edge_counts = Counter(EDGE_TYPES[e[2]] for e in edges_out)
+
+        meta = {
+            "schema_version": SCHEMA_VERSION,
+            "generated_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "generator": GENERATOR,
+            "root": str(self.root),
+            "node_count": len(nodes_out),
+            "edge_count": len(edges_out),
+            "status_distribution": {s: status_dist.get(s, 0) for s in STATUS_STATUSES},
+            "edge_type_counts": {t: edge_counts.get(t, 0) for t in EDGE_TYPES},
+            "excluded": META_EXCLUDED,
+            "status_note": (
+                "D3 rubric: tests +2 / git30d +1 / parses +1 / package_tests +0.5 "
+                "/ parse-fail -3 -> broken; >=2.5 working, >=1.0 degraded, else "
+                "unknown. package_tests = tests exist in nearest pyproject unit "
+                "and .pytest_cache lastfailed is empty (pytest not executed)."),
+            # Enum vocabularies
+            "node_schema": node_schema,
+            "edge_schema": ["source", "target", "type", "weight", "meta_line?"],
+            "type_enum": list(NODE_TYPES),
+            "status_enum": list(STATUS_STATUSES),
+            "group_enum": groups,
+            "lang_enum": languages,
+            "edge_type_enum": list(EDGE_TYPES),
+            # Radius computation params (for viewer)
+            "radius_base": {"dir": 10.0, "module": 7.0, "class": 5.5, "function": 4.0, "file": 4.5},
+            "radius_scale": {"dir": 0.10, "module": 0.08, "class": 0.06, "function": 0.04, "file": 0.05},
+            "radius_min": 3.5,
+            "radius_max": 24.0,
+        }
+        return {"meta": meta, "nodes": nodes_out, "edges": edges_out}
+
     # -- orchestration ---------------------------------------------------------
 
     def build(self) -> dict:
@@ -1044,42 +1242,11 @@ class Scanner:
         git_ctx = self.git_context()
         covered_modules, covered_dirs = self.test_coverage()
         subtree_stats = self.compute_subtree_stats()
-        self.assign_status(git_ctx, covered_modules, covered_dirs,
-                           subtree_stats)
+        self.assign_status(git_ctx, covered_modules, covered_dirs, subtree_stats)
         self.assign_importance_radius(self.collect_doc_text())
         self.finalize_dir_sizes(subtree_stats)
-
-        nodes_out = []
-        for nid in sorted(self.nodes, key=lambda i: (
-                self.nodes[i]["path"], self.nodes[i]["type"])):
-            node = dict(self.nodes[nid])
-            node.pop("_ancestors", None)
-            node.pop("_parent_module", None)
-            node.pop("status_score", None)
-            nodes_out.append(node)
-        edges_out = sorted(self.edges, key=lambda e: e["id"])
-
-        status_dist = Counter(n["status"] for n in nodes_out)
-        edge_counts = Counter(e["type"] for e in edges_out)
-        meta = {
-            "schema_version": SCHEMA_VERSION,
-            "generated_at": datetime.now(tz=timezone.utc)
-                            .strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "generator": GENERATOR,
-            "root": str(self.root),
-            "node_count": len(nodes_out),
-            "edge_count": len(edges_out),
-            "status_distribution": {s: status_dist.get(s, 0)
-                                    for s in STATUS_STATUSES},
-            "edge_type_counts": {t: edge_counts.get(t, 0) for t in EDGE_TYPES},
-            "excluded": META_EXCLUDED,
-            "status_note": (
-                "D3 rubric: tests +2 / git30d +1 / parses +1 / package_tests +0.5 "
-                "/ parse-fail -3 -> broken; >=2.5 working, >=1.0 degraded, else "
-                "unknown. package_tests = tests exist in nearest pyproject unit "
-                "and .pytest_cache lastfailed is empty (pytest not executed)."),
-        }
-        return {"meta": meta, "nodes": nodes_out, "edges": edges_out}
+        self._filter_nodes()  # D5 guardrail
+        return self._compact_output()
 
 
 # ---------------------------------------------------------------------------
@@ -1087,7 +1254,6 @@ class Scanner:
 # ---------------------------------------------------------------------------
 
 def default_root() -> Path:
-    # docs/build/scan_project.py -> repo root is two levels up.
     return Path(__file__).resolve().parents[2]
 
 
@@ -1127,14 +1293,13 @@ def main(argv: list[str] | None = None) -> int:
     if len(scanner.warnings) > 50:
         log(f"warning: ...and {len(scanner.warnings) - 50} more")
 
-    payload = json.dumps(graph, indent=1, ensure_ascii=False)
+    payload = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
 
     if args.stdout:
         try:
             sys.stdout.write(payload + "\n")
             sys.stdout.flush()
         except BrokenPipeError:
-            # Consumer closed the pipe early (e.g. `| head`): exit quietly.
             _redirect_std_to_devnull()
             return 0
     else:
@@ -1154,8 +1319,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _redirect_std_to_devnull() -> None:
-    """Point stdout/stderr at devnull so interpreter shutdown stays quiet
-    when a consumer closed the pipe early (`scan | head`)."""
     try:
         devnull = os.open(os.devnull, os.O_WRONLY)
         for fd in (sys.stdout, sys.stderr):
@@ -1177,6 +1340,6 @@ if __name__ == "__main__":
     except BrokenPipeError:
         _redirect_std_to_devnull()
         sys.exit(0)
-    except Exception:  # noqa: BLE001 — top-level guard per task spec
+    except Exception:  # noqa: BLE001
         traceback.print_exc()
         sys.exit(1)

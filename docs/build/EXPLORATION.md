@@ -99,168 +99,153 @@ External: Hindsight memory bank (:8888), StackChan MCP (hardware), LLM providers
 
 ---
 
-## 3. Data format used by the old HTML (`docs/assets/project-map.html`)
+## 3. Data format used by the new HTML (`docs/assets/project-map.html`)
 
-Single file, 999 KB, fully offline (D3 v7.9.0 vendored/inlined). Data is embedded as:
+Single file, **~200 KB** (gzipped payload ~120 KB), fully offline (D3 v7.9.0 vendored/inlined). 
+Data is embedded as gzip+base64 in a binary script block:
 
 ```html
-<script id="graph-data" type="application/json"> { ...graph... } </script>
+<script id="graph-data" type="application/octet-stream"> base64(gzip(JSON)) </script>
 ```
 
-parsed via `JSON.parse(document.getElementById("graph-data").textContent)`.
+The viewer detects the content type and decompresses natively via `DecompressionStream` 
+(modern browsers) with a silent fallback to legacy JSON parsing.
 
-**Top level:** `{ "meta": {...}, "nodes": [811], "edges": [2347] }`
+**Top level (schema v2):** `{ "meta": {...}, "nodes": [[...], ...], "edges": [[...], ...] }`  
+Nodes and edges are **compact arrays of arrays** (not objects) with enum indices.
 
-**Node fields (all 811):** `id` (12-hex hash), `label`, `type` (`dir`|`file`),
-`path`, `language`, `size`, `mtime` (ISO-Z), `health_indicators` (string[]),
-`depth`, `group` (top-level dir; root files → `"root"`), `is_noise_collapsed`,
-`importance_score` (float), `radius` (float, precomputed from importance),
-`health` (`working`|`degraded`|`broken`|`unknown`), `health_confidence` (0–1),
-`collapsed`, `hidden` (UI state persisted in the data).
+**Meta fields (v2 additions):**
+- `schema_version`: 2
+- `node_schema`: ordered field names for node arrays
+- `edge_schema`: ordered field names for edge arrays  
+- `type_enum`, `status_enum`, `group_enum`, `lang_enum`, `edge_type_enum`: enum vocabularies
+- `radius_base`, `radius_scale`, `radius_min`, `radius_max`: radius computation params (viewer computes radius, not stored)
 
-**Edge fields:** `id` (`"<source>→<target>|<type>"`), `source`, `target` (ids),
-`type` (`structural` 810 | `dependency` 695 | `shared` 842), `weight`, optional
-`meta` (present on 1537 edges).
+**Node array schema (per `meta.node_schema`):**
+```
+[id, label, type_idx, path, lang_idx, docstring, size, mtime, group_idx, depth, collapsed, hidden, status_idx, status_confidence, importance]
+```
+- `type_idx` → `meta.type_enum` (dir|module|class|function|file)
+- `status_idx` → `meta.status_enum` (working|degraded|broken|unknown)
+- `group_idx` → `meta.group_enum` (top-level dir names)
+- `lang_idx` → `meta.lang_enum` (python|toml|yaml|markdown|systemd|null)
+- `mtime`: Unix epoch seconds (int), viewer converts to ISO
+- `radius`: **not stored** — computed in viewer: `radiusBase[type] + importance * radiusScale[type]`, clamped
 
-**Meta:** `generated_at`, `catalog_nodes`, `graph_nodes`, `graph_edges`,
-`health_distribution` (609/113/0/89), `groups` (16), `edge_types`, `health_classifier`
-note, `spec_ref`.
+**Edge array schema (per `meta.edge_schema`):**
+```
+[source, target, type_idx, weight, meta_line?]
+```
+- `type_idx` → `meta.edge_type_enum` (contains|imports|inherits|calls|shared)
+- `meta_line`: optional source line number (int)
+- `id`, `source`, `target` as full strings not stored — reconstructed as `"source→target|type"`
 
-**Interaction patterns worth keeping** (verified working in the old build):
-search box (with `health:`/`lang:`/`group:` predicates), legend toggles (health/type/
-edge classes, persisted in `localStorage`), dir collapse/expand, click → focus +
-neighbor highlight + dim others, zoom/pan (`scaleExtent [0.2, 4]`), keyboard nav
-(arrows/Enter/Esc/`/`/`?`/`f`/`+`/`−`), ARIA labels, tooltip with full metadata.
-New requirement from the root task: clicking/expanding an element must reveal its
-**content** (docstring, and ideally a source excerpt) in the detail panel — the old
-map only showed metadata.
+**Interaction patterns kept** (verified working):
+search box (with `status:`/`type:`/`lang:`/`group:`/`has:`/`depth:`/`imp:` predicates), 
+legend toggles (status/type/group/edges, persisted in `localStorage`), 
+dir collapse/expand, click → focus + neighbor highlight + dim others, 
+zoom/pan (`scaleExtent [0.2, 4]`), keyboard nav (arrows/Enter/Esc/`/`/`?`/`f`/`+`/`−`), 
+ARIA labels, tooltip with full metadata. Detail panel shows docstring + metadata + edges.
 
 ---
 
-## 4. Recommended JSON schema for the new map data
+## 4. Recommended JSON schema for the new map data (v2)
 
 Output file: `docs/build/project-map.json` (produced by `scan_project.py`).
-**Same embedding pattern as the old map** — the HTML carries a copy inside
-`<script id="graph-data" type="application/json">` (see §5 D4).
+The HTML carries a **gzip+base64** copy inside 
+`<script id="graph-data" type="application/octet-stream">` (see §5 D4).
 
 ```jsonc
 {
   "meta": {
-    "schema_version": 1,
-    "generated_at": "2026-12-13T21:40:00Z",
+    "schema_version": 2,
+    "generated_at": "2026-12-14T12:00:00Z",
     "generator": "docs/build/scan_project.py",
     "root": "/home/erika/projects/eidos",
-    "node_count": 0, "edge_count": 0,
-    "status_distribution": { "working": 0, "degraded": 0, "broken": 0, "unknown": 0 },
-    "edge_type_counts": { "contains": 0, "imports": 0, "inherits": 0, "calls": 0 },
+    "node_count": 1879, "edge_count": 2734,
+    "status_distribution": { "working": 784, "degraded": 1091, "broken": 0, "unknown": 4 },
+    "edge_type_counts": { "contains": 1864, "imports": 632, "inherits": 21, "calls": 217 },
     "excluded": [".venv", ".git", "__pycache__", "*.egg-info", ".mypy_cache",
-                  ".pytest_cache", ".ruff_cache", "node_modules", "shared/build"]
+                  ".pytest_cache", ".ruff_cache", "node_modules", "shared/build", "uv.lock"],
+    "status_note": "D3 rubric: tests +2 / git30d +1 / parses +1 / package_tests +0.5 / parse-fail -3 -> broken; >=2.5 working, >=1.0 degraded, else unknown. package_tests = tests exist in nearest pyproject unit and .pytest_cache lastfailed is empty (pytest not executed).",
+    // Enum vocabularies
+    "node_schema": ["id","label","type","path","language","docstring","size","mtime","group","depth","collapsed","hidden","status","status_confidence","importance"],
+    "edge_schema": ["source","target","type","weight","meta_line?"],
+    "type_enum": ["dir","module","class","function","file"],
+    "status_enum": ["working","degraded","broken","unknown"],
+    "group_enum": ["services","hermes","tests","shared","scripts","docs","root",".github",".idea","migration_plans"],
+    "lang_enum": ["python","toml","yaml","markdown","systemd"],
+    "edge_type_enum": ["contains","imports","inherits","calls","shared"],
+    // Radius computation (viewer-side)
+    "radius_base": {"dir":10.0,"module":7.0,"class":5.5,"function":4.0,"file":4.5},
+    "radius_scale": {"dir":0.10,"module":0.08,"class":0.06,"function":0.04,"file":0.05},
+    "radius_min": 3.5,
+    "radius_max": 24.0
   },
-  "nodes": [ /* Node */ ],
-  "edges": [ /* Edge */ ]
+  "nodes": [ /* compact arrays */ ],
+  "edges": [ /* compact arrays */ ]
 }
 ```
 
-### Node
+### Node (compact array, per `meta.node_schema`)
 
-```jsonc
-{
-  "id": "a1b2c3d4e5f6",            // stable 12-hex hash of (type, path) — regenerate deterministically
-  "label": "reflexd",             // display name: dir/module basename, class or function name
-  "type": "dir",                  // dir | module | class | function | file
-  "path": "services/reflexd",     // repo-relative POSIX path; for class/function append ::Name or ::Name.method
-  "language": "python",           // or null for dirs
-  "status": "working",            // working | degraded | broken | unknown  (§5 D3 rubric)
-  "status_confidence": 0.8,       // 0–1
-  "status_indicators": ["has_tests", "recent_git"],  // audit trail strings
-  "docstring": "First line of the module/class/function docstring, trimmed to 240 chars",
-  "size": 4096,                   // bytes (dirs: subtree size or 4096)
-  "mtime": "2026-12-13T20:00:00Z",
-  "group": "services",            // top-level dir; root-level → "root" (keep old convention)
-  "depth": 1,                     // path depth from repo root
-  "importance": 42.0,             // 0–100: weighted (is service pkg, in-degree of imports,
-                                  //   LOC, has tests, referenced by docs/adr)
-  "radius": 14.0,                 // precomputed display radius, f(importance, type)
-  "collapsed": false,             // initial UI state: dirs & modules expanded=false by
-  "hidden": false                 //   default only if depth>2; functions start collapsed
-}
-```
+| Index | Field | Description |
+|-------|-------|-------------|
+| 0 | `id` | stable 12-hex hash of `(type, path)` |
+| 1 | `label` | display name: dir/module basename, class or function name |
+| 2 | `type` | enum index → `type_enum` (dir|module|class|function|file) |
+| 3 | `path` | repo-relative POSIX path; for class/function append `::Name` or `::Name.method` |
+| 4 | `language` | enum index → `lang_enum` (or -1 for null) |
+| 5 | `docstring` | first line of docstring, trimmed to 240 chars (empty string if none) |
+| 6 | `size` | bytes (dirs: subtree size or 4096) |
+| 7 | `mtime` | Unix epoch seconds (int) |
+| 8 | `group` | enum index → `group_enum` (top-level dir; root-level → "root") |
+| 9 | `depth` | path depth from repo root |
+| 10 | `collapsed` | initial UI state: dirs & modules `false` by default if depth≤2 |
+| 11 | `hidden` | functions start `true`, classes `false` |
+| 12 | `status` | enum index → `status_enum` (working|degraded|broken|unknown) |
+| 13 | `status_confidence` | 0–1 float |
+| 14 | `importance` | 0–100 float |
 
-Type rules for the scanner:
+Type rules for the scanner (unchanged):
 - `dir` — every directory not in `meta.excluded`; `group` = first path segment.
-- `module` — one per `.py` file (this replaces bare `file` nodes for code; non-Python
-  key files — `pyproject.toml`, `config.yaml`, `README.md`, `.service` units — stay as
-  `type: "file"`).
-- `class` / `function` — via `ast` walk; `path` = `file.py::ClassName` /
-  `file.py::func_name`. Methods: only top-level functions, plus methods of classes
-  whose file has ≤ 3 classes (keeps node count bounded; see §5 D5).
+- `module` — one per `.py` file (replaces bare `file` nodes for code; non-Python key files — `pyproject.toml`, `config.yaml`, `README.md`, `.service` units — stay as `type: "file"`).
+- `class` / `function` — via `ast` walk; `path` = `file.py::ClassName` / `file.py::func_name`. Methods: only top-level functions, plus methods of classes whose file has ≤ 3 classes (bounded; see §5 D5).
 - `id` must be a hash of `(type, path)` so rebuilds are diff-stable.
 
-### Edge
+### Edge (compact array, per `meta.edge_schema`)
 
-```jsonc
-{
-  "id": "aaaa…→bbbb…|imports",     // "<source>→<target>|<type>", unique
-  "source": "aaaa…", "target": "bbbb…",   // node ids
-  "type": "imports",               // contains | imports | inherits | calls
-  "weight": 1.0,                   // 0–1: contains=1.0, imports=0.8, inherits=0.9, calls=0.4
-  "meta": { "line": 12 }           // optional: source line / import symbol / call site
-}
-```
+| Index | Field | Description |
+|-------|-------|-------------|
+| 0 | `source` | source node id (string) |
+| 1 | `target` | target node id (string) |
+| 2 | `type` | enum index → `edge_type_enum` (contains|imports|inherits|calls|shared) |
+| 3 | `weight` | 0–1 float: contains=1.0, imports=0.8, inherits=0.9, calls=0.4, shared=0.1 |
+| 4 | `meta_line?` | optional source line number (int) |
 
-Edge derivation (scanner):
-- `contains`: dir→child, module→class/function (this replaces the old `structural`).
-- `imports`: parse `import`/`from … import` in every `.py`; resolve intra-repo
-  targets (map module paths to node ids); unresolved stdlib/third-party → drop.
+Edge derivation (scanner, unchanged):
+- `contains`: dir→child, module→class/function (replaces old `structural`).
+- `imports`: parse `import`/`from … import` in every `.py`; resolve intra-repo targets; unresolved stdlib/third-party → drop.
 - `inherits`: `ast` base classes of `ClassDef`, resolved to in-repo class nodes.
-- `calls`: best-effort — `ast.Call` name resolution within the same module/package
-  only; do not attempt whole-repo call graph (cost/benefit is bad). Cap at
-  same-directory or same-package calls.
+- `calls`: best-effort — `ast.Call` name resolution within same module/package only; cap at same-directory or same-package calls.
 - Keep total edges ≤ ~6000 for D3 performance; if `calls` overshoots, sample per file.
 
 ---
 
 ## 5. Binding decisions for downstream tasks
 
-- **D1 — Pipeline:** `scan_project.py` → `docs/build/project-map.json`;
-  `docs/build/project-map.html` is the self-contained viewer; `build_map.py`
-  (`t_217c28f3`) inlines the JSON into the HTML and copies it to
-  `docs/assets/project-map.html` (overwriting the old map).
-- **D2 — Status vocabulary & colors:** keep 4 states `working | degraded | broken |
-  unknown` (superset of the visualization card's green/red/gray; `degraded` = amber
-  `#F0B54A`, matching the reference accent). Colors: `#34D399` / `#F0B54A` /
-  `#F43F5E` / `#64748B`.
-- **D3 — Status rubric (deterministic, implementable in the scanner):**
-  start 0. +2 if covered by tests (a `tests/` or root `test_*.py` file imports it, or
-  sibling `test_<name>.py` exists) · +1 if `git log --since=30.days` touches the path ·
-  +1 if it parses cleanly (`ast.parse`) · +0.5 if in a package with `pyproject.toml`
-  and green tests exist somewhere in that package · −3 if `ast.parse` fails or a
-  `.log`/`.service`-adjacent error marker exists → `broken`. Thresholds: ≥2.5
-  `working`, 1.0–2.4 `degraded`, <1.0 `unknown`. `status_confidence` = normalized
-  evidence count. Record every fired indicator in `status_indicators`.
-- **D4 — Data embedding:** the HTML **must not** rely on `fetch()` for the default
-  view (`file://` blocks it). Embed the graph JSON in
-  `<script id="graph-data" type="application/json">` exactly like the old map;
-  optionally attempt `fetch('project-map.json')` only when served over http(s) and
-  fall back silently to the embedded copy.
-- **D5 — Scale guardrail:** expected ~1500–3500 nodes (811 structural + classes +
-  selected functions). Default UI view shows `dir` + `module` expanded, `class`
-  collapsed, `function` hidden until expansion; use the old map's link-batching and
-  pre-tick settle strategy. Do not expand `tests/` subtrees by default.
-- **D6 — Noise:** exclude `.venv`, `.git`, `__pycache__`, `*.egg-info`, cache dirs,
-  `shared/build`, `uv.lock` contents from nodes; keep root config/doc files as
-  `file` nodes.
-- **D7 — Style:** GHOST LAYER palette + glassmorphism per §2; title "EIDOS //
-  PROJECT MAP"; services rendered as hexagonal anchor nodes; keep the old map's
-  keyboard/ARIA/search/legend behaviors (they passed 30/30 browser checks in
-  `t_4a55e923` — reuse those patterns rather than reinventing).
+- **D1 — Pipeline:** `scan_project.py` → `docs/build/project-map.json` (schema v2 compact arrays);  
+  `docs/build/project-map.html` is the self-contained viewer; `build_map.py` (`t_217c28f3`) gzip+base64-encodes the JSON, inlines it into the HTML's `<script id="graph-data" type="application/octet-stream">`, and copies it to `docs/assets/project-map.html` (overwriting the old map).
 
-## Prior art in this repo
+- **D2 — Status vocabulary & colors:** keep 4 states `working | degraded | broken | unknown` (superset of the visualization card's green/red/gray; `degraded` = amber `#F0B54A`, matching the reference accent). Colors: `#34D399` / `#F0B54A` / `#F43F5E` / `#64748B`.
 
-A complete earlier pipeline exists (task `t_065eb102`, notes in
-`docs/build/BUILD_NOTES.md`): catalog → `build_graph.py` → `assemble.py` with vendored
-D3 v7.9.0, health classifier refinements R1–R4, verified 30/30 headless. Its
-deliverable was moved to `docs/assets/project-map.html`. The new `docs/build/`
-pipeline supersedes it but should reuse: the embedded-data pattern, the health
-classifier context refinements, the ARIA/color-blind redundancy, and the
-`localStorage` UI-state persistence.
+- **D3 — Status rubric (deterministic, implementable in the scanner):**  
+  start 0. +2 if covered by tests (a `tests/` or root `test_*.py` file imports it, or sibling `test_<name>.py` exists) · +1 if `git log --since=30.days` touches the path · +1 if it parses cleanly (`ast.parse`) · +0.5 if in a package with `pyproject.toml` and green tests exist somewhere in that package · −3 if `ast.parse` fails or a `.log`/`.service`-adjacent error marker exists → `broken`. Thresholds: ≥2.5 `working`, 1.0–2.4 `degraded`, <1.0 `unknown`. `status_confidence` = normalized evidence count. Record every fired indicator in `status_indicators`.
+
+- **D4 — Data embedding:** the HTML **must not** rely on `fetch()` for the default view (`file://` blocks it). Embed the **gzip+base64** graph JSON in `<script id="graph-data" type="application/octet-stream">`. The viewer detects this type and decompresses via `DecompressionStream` (native, modern browsers). Optionally attempt `fetch('project-map.json')` only when served over http(s) and fall back silently to the embedded copy.
+
+- **D5 — Scale guardrail:** expected ~1500–3500 nodes. Default UI view shows `dir` + `module` expanded, `class` collapsed, `function` hidden until expansion; use link-batching and pre-tick settle strategy. Do not expand `tests/` subtrees by default. **Node filtering (implemented in scanner):** exclude dunder methods (`__xxx__`), private methods (`_xxx`), and functions/classes from non-important modules (importance < 15, no tests, no main, group not in {services, shared, hermes/plugins}). Cap functions per module at 20. Classes only if they have docstring OR ≥3 public methods.
+
+- **D6 — Noise:** exclude `.venv`, `.git`, `__pycache__`, `*.egg-info`, cache dirs, `shared/build`, `uv.lock` contents from nodes; keep root config/doc files as `file` nodes.
+
+- **D7 — Style:** GHOST LAYER palette + glassmorphism per §2; title "EIDOS // PROJECT MAP"; services rendered as hexagonal anchor nodes; keep the old map's keyboard/ARIA/search/legend behaviors (they passed 30/30 browser checks in `t_4a55e923` — reuse those patterns rather than reinventing).

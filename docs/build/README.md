@@ -39,9 +39,11 @@ Three stages, each verified before the next:
 1. **scan** — `scan_project.py` rescans the repo and rewrites
    `docs/build/project-map.json`.
 2. **inline** — that JSON is embedded into `docs/build/project-map.html`'s
-   `<script id="graph-data" type="application/json">` block (compact encoding,
-   `</` escaped so the payload can never break out of the tag; D4). The
-   written file is re-parsed and compared against the source JSON.
+   `<script id="graph-data" type="application/octet-stream">` block (gzip +
+   base64; D4). Before inlining, every inline JS script block is syntax-checked
+   with `node --check` (skipped when node is absent) — a corrupted viewer
+   template fails the build instead of deploying a blank page. The written
+   file is re-parsed, decompressed, and compared against the source JSON.
 3. **deploy** — the inlined viewer is copied to
    `docs/assets/project-map.html` (**overwriting** the previous build) and
    sha256-verified byte-identical.
