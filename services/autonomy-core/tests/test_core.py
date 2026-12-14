@@ -14,8 +14,9 @@ from eidos_shared.types import (
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore, TickResult
-from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
+from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import GovernanceEngine
+from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector
@@ -90,7 +91,7 @@ class TestAutonomousCore:
             config=config,
             agenda_engine=AgendaEngine(config),
             desire_engine=IntrinsicDesireEngine(config),
-            motive_hierarchy=MotiveHierarchy(),
+            motive_hierarchy=MotiveHierarchy(soul_manager=None, coupling_monitor=None),
             governance_engine=GovernanceEngine(config),
             stress_detector=StressDetector(config),
             state_vector=state,
@@ -116,9 +117,10 @@ class TestAutonomousCore:
         apperception, predict_learn, reflexd, temporal_store, curiosity = mock_clients
 
         # Add a goal to the agenda so there's an action to take
+        # Use motive that exists in active_couplings and add empowerment language
         goal = GoalSpec(
-            id="test", letter_type="TEST", description="Test goal for unit testing",
-            motive="growth", priority=GoalPriority.HIGH, valence="positive",
+            id="test", letter_type="TEST", description="Assist and support test goal for unit testing",
+            motive="ethical_A_O", priority=GoalPriority.HIGH, valence="positive",
             prers_dimensions=[], estimated_effort=1.0, success_criteria="test passes",
             source="test", trigger_hash="h1", created_at=datetime.now(UTC),
         )

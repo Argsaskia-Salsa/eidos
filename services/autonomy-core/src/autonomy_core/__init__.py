@@ -3,8 +3,9 @@
 from autonomy_core.agenda import AgendaEngine, GoalPriority, Intent
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore
-from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
+from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import EthicsGate, GovernanceEngine, ThreeFilter
+from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.meaning import (
     NO_SELF_MODIFICATION,
     Episode,

@@ -11,8 +11,12 @@ from eidos_shared.types import (
 
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig
-from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
+from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import GovernanceEngine
+from autonomy_core.motive import MotiveHierarchy, Context, CouplingSignature, LeadingMotiveResult
+from autonomy_core.meaning import (MeaningGenerationEngine, Episode, Meaning,
+                                    create_episode, integrate_meaning_into_hierarchy,
+                                    check_meaning_extraction_invariant, NO_SELF_MODIFICATION)
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.meta import (MetacognitiveMonitor, FeelingOfKnowing, AgencyModule, ErrorMonitor,
                                 MonitoringTarget, ErrorType, ErrorSeverity)
@@ -55,6 +59,10 @@ class TickResult:
     social_cognition: dict[str, Any] | None = None
     metacognition: dict[str, Any] | None = None
     affect: dict[str, Any] | None = None
+    leading_motive: str | None = None
+    motive_shift: str | None = None
+    motive_rationale: str | None = None
+    motive_scores: dict[str, float] | None = None
 
 
 class AutonomousCore:
@@ -89,6 +97,13 @@ class AutonomousCore:
         self.reflexd_client = reflexd_client
         self.temporal_store_client = temporal_store_client
         self.curiosity_client = curiosity_client
+
+        # Meaning Generation Engine (Teleological Layer P3)
+        self.meaning_engine = MeaningGenerationEngine()
+        # Track coupling state snapshots for active intents (goal_id -> list of snapshots)
+        self._intent_coupling_history: dict[str, list[dict]] = {}
+        # Track intent start times (goal_id -> start_time)
+        self._intent_start_times: dict[str, datetime] = {}
 
         # Phase 2A: Social Cognition modules
         self.theory_of_mind = TheoryOfMind(self_agent_id="autonomy_core")
@@ -153,6 +168,9 @@ class AutonomousCore:
             system_state.stress_level = stress_signal.level
             system_state.stress_source = stress_signal.source
 
+            # Capture coupling state snapshots for active intents (for meaning extraction)
+            self._capture_coupling_snapshots(system_state)
+
             print("[DEBUG] Calling _perceive")
             apperception_result = await self._perceive(system_state, stress_signal, external_input)
             print(f"[DEBUG] _perceive returned: coherence={apperception_result.coherence}")
@@ -162,6 +180,13 @@ class AutonomousCore:
             system_state.valence = mass.get("valence", system_state.valence)
             system_state.arousal = mass.get("arousal", system_state.arousal)
             system_state.clarity = mass.get("clarity", system_state.clarity)
+
+            # MOTIVE STEP: Select leading motive on every tick
+            motive_result = await self._run_motive_step(system_state, stress_signal)
+            result.leading_motive = motive_result.leading.id
+            result.motive_shift = motive_result.shift_event.reason if motive_result.shift_event else None
+            result.motive_rationale = motive_result.rationale
+            result.motive_scores = motive_result.all_scores
 
             # Phase 2A: Process social cognition
             social_result = await self._process_social_cognition(system_state, external_input)
@@ -175,7 +200,7 @@ class AutonomousCore:
             affect_result = await self._process_affect(system_state, external_input, result)
             result.affect = affect_result
 
-            desire_cycle_run = await self._maybe_run_desire_cycle(system_state)
+            desire_cycle_run, goals_generated = await self._maybe_run_desire_cycle(system_state)
             result.desire_cycle_run = desire_cycle_run
 
             # Run curiosity tick if enabled and due
@@ -185,7 +210,11 @@ class AutonomousCore:
             preventive_plans = await self._predict(system_state)
             result.preventive_plans = len(preventive_plans)
 
-            goals_generated = self._generate_goals(system_state)
+            # If desire cycle didn't run, generate additional goals
+            if not desire_cycle_run:
+                additional_goals = self._generate_goals(system_state)
+                goals_generated += additional_goals
+            
             result.goals_generated = goals_generated
 
             self.agenda.reprioritize(system_state)
@@ -724,23 +753,77 @@ class AutonomousCore:
 
         return affect_result
 
-    async def _maybe_run_desire_cycle(self, system_state: SystemState) -> bool:
-        """Run desire cycle if due."""
+    async def _run_motive_step(
+        self, system_state: SystemState, stress_signal: StressSignal
+    ) -> LeadingMotiveResult:
+        """Run motive selection step on every tick.
+
+        Builds Context from current system state and stress signal,
+        selects leading motive via MotiveHierarchy, updates system_state,
+        and returns the result for logging.
+        """
+        # Build Context for motive hierarchy selection
+        # prediction_error_rate from system_state (set from stress_detector)
+        # coupling_formation_rate from system_state (CouplingMonitor)
+        # requires_immediate_action: stress > 0.7 (tactical urgency)
+        # requires_long_horizon: strategic goals pending (formation rate < 0.5)
+        context = Context(
+            prediction_error_rate=system_state.prediction_error_rate,
+            coupling_formation_rate=system_state.coupling_formation_rate,
+            requires_immediate_action=stress_signal.level > 0.7,
+            requires_long_horizon=system_state.coupling_formation_rate < 0.5,
+        )
+
+        # Select leading motive using MotiveHierarchy
+        leading_result = self.motive_hierarchy.select_leading(context)
+
+        # Update system_state from result
+        system_state.leading_motive = leading_result.leading.id
+        system_state.valence = leading_result.leading.valence
+
+        # Update valence_gradients from all signatures in hierarchy
+        valence_gradients = {}
+        for sig_id, sig in self.motive_hierarchy.signatures.items():
+            valence_gradients[sig_id] = sig.valence
+        system_state.valence_gradients = valence_gradients
+
+        # Log shift event if motive changed
+        if leading_result.shift_event:
+            print(
+                f"[MOTIVE SHIFT] {leading_result.shift_event.from_motive} -> "
+                f"{leading_result.shift_event.to_motive}: {leading_result.shift_event.reason}"
+            )
+
+        return leading_result
+
+    async def _maybe_run_desire_cycle(self, system_state: SystemState) -> tuple[bool, int]:
+        """Run desire cycle if due (DESIRE SYNC step, >6h interval).
+
+        The motive step (_run_motive_step) runs on EVERY tick and updates
+        system_state.leading_motive, system_state.valence, and
+        system_state.valence_gradients. This method only generates desires
+        and creates goals when the desire cycle interval is due.
+
+        Returns:
+            tuple: (cycle_ran: bool, goals_generated: int)
+        """
         if not self.state.desire_cycle_due(self.config.desire_cycle_interval_hours):
-            return False
+            return False, 0
 
+        # system_state already has leading_motive, valence, valence_gradients
+        # from the motive step that runs every tick
+
+        # Generate desires using enhanced engine with all desire types
         desires = self.desire_engine.generate_desires(system_state)
-        leading_motive = self.motive_hierarchy.select_leading(system_state, desires)
 
-        system_state.leading_motive = leading_motive.leading_motive
-        system_state.valence = leading_motive.valence
-
+        # Create goals from desires and enqueue to agenda
         goal_specs = self.desire_engine.create_goal_specs(desires)
         for goal in goal_specs:
             self.agenda.enqueue(goal)
 
+        goals_generated = len(goal_specs)
         self.state.last_desire_cycle = datetime.now(UTC)
-        return True
+        return True, goals_generated
 
     async def _predict(self, system_state: SystemState) -> list[Any]:
         """Call predict-learn service for preventive branching."""
@@ -776,6 +859,90 @@ class AutonomousCore:
             self.agenda.enqueue(goal)
         return len(goal_specs)
 
+    def _build_coupling_snapshot(self, system_state: SystemState) -> dict:
+        """Build one coupling-state snapshot dict (single source of shape)."""
+        snapshot = {
+            "formation_rate": system_state.coupling_formation_rate,
+            "A_W_prediction_error": system_state.prediction_error_rate,
+            "A_A_signature_drift": 0.0,  # Could be computed from valence gradients
+            "leading_motive": system_state.leading_motive,
+        }
+        # Add valence for each motive
+        motives = ["strategic_A_W", "ethical_A_O", "adaptive_A_A", "pattern_A_W", "exploratory_A_W"]
+        for motive in motives:
+            snapshot[f"{motive}_valence"] = system_state.valence_gradients.get(motive, 0.0)
+        return snapshot
+
+    def _capture_intent_snapshot(self, intent, system_state: SystemState) -> None:
+        """Append a coupling snapshot for one specific intent.
+
+        Phase 7.2 fix: _govern_and_activate pops and completes an intent within
+        the SAME tick, so the tick-start capture (IN_PROGRESS intents only)
+        could never give a completed intent the >=2 snapshots meaning
+        extraction requires. Capturing pre-action and post-action snapshots
+        around each terminal transition guarantees every episode carries a
+        trajectory, in the real tick flow.
+        """
+        goal_id = intent.goal_spec.id
+        if goal_id not in self._intent_coupling_history:
+            self._intent_coupling_history[goal_id] = []
+            self._intent_start_times[goal_id] = intent.created_at
+        self._intent_coupling_history[goal_id].append(
+            self._build_coupling_snapshot(system_state)
+        )
+
+    def _capture_coupling_snapshots(self, system_state: SystemState) -> None:
+        """Capture coupling state snapshots for all active intents."""
+        active_intents = self.agenda.get_in_progress()
+        for intent in active_intents:
+            self._capture_intent_snapshot(intent, system_state)
+
+    def _process_completed_intent(self, intent, outcome: str, system_state: SystemState) -> None:
+        """Process a completed/failed/blocked intent for meaning extraction."""
+        goal_id = intent.goal_spec.id
+        goal_source = intent.goal_spec.source
+        motive = intent.goal_spec.motive
+
+        coupling_states = self._intent_coupling_history.pop(goal_id, [])
+        start_time = self._intent_start_times.pop(goal_id, datetime.now(UTC))
+        end_time = datetime.now(UTC)
+
+        # Determine final progress and success criteria
+        if outcome == "completed":
+            final_progress = 1.0
+            success_criteria_met = True
+        elif outcome == "modified":
+            final_progress = 0.5
+            success_criteria_met = False
+        else:  # abandoned, failed, blocked
+            final_progress = 0.0
+            success_criteria_met = False
+
+        # Create and process episode
+        episode = create_episode(
+            goal_id=goal_id,
+            goal_source=goal_source,
+            motive=motive,
+            start_time=start_time,
+            end_time=end_time,
+            coupling_states=coupling_states,
+            outcome=outcome,
+            final_progress=final_progress,
+            success_criteria_met=success_criteria_met,
+        )
+
+        meaning = self.meaning_engine.process_episode(episode)
+        if meaning:
+            # Integrate meaning into motive hierarchy
+            integrate_meaning_into_hierarchy(self.motive_hierarchy, meaning)
+
+            # Check T7.7 invariant
+            is_ok, alert = check_meaning_extraction_invariant(self.meaning_engine)
+            if not is_ok:
+                print(f"[MEANING INVARIANT VIOLATION] {alert}")
+                # NO_SELF_MODIFICATION signal - in practice this would halt self-modification
+                # For now we log the alert
+
     async def _govern_and_activate(
         self, system_state: SystemState, preventive_plans: list[Any]
     ) -> dict[str, Any] | None:
@@ -783,6 +950,10 @@ class AutonomousCore:
         top_intent = self.agenda.pop_next_action()
         if not top_intent:
             return None
+
+        # Phase 7.2: pre-action snapshot so every episode carries a trajectory
+        # (meaning extraction requires >=2 coupling snapshots per intent).
+        self._capture_intent_snapshot(top_intent, system_state)
 
         action = {
             "tool": top_intent.assigned_t1_tool or "speak",
@@ -792,15 +963,21 @@ class AutonomousCore:
         }
 
         if not self.governance.check(action, system_state, top_intent.goal_spec):
+            self._capture_intent_snapshot(top_intent, system_state)
             self.agenda.block_intent(top_intent, "governance")
+            self._process_completed_intent(top_intent, "blocked", system_state)
             return None
 
         try:
             await self.reflexd_client.execute_tool(action["tool"], action["parameters"])
+            self._capture_intent_snapshot(top_intent, system_state)
             self.agenda.complete_intent(top_intent)
+            self._process_completed_intent(top_intent, "completed", system_state)
             return action
         except Exception:
+            self._capture_intent_snapshot(top_intent, system_state)
             self.agenda.fail_intent(top_intent)
+            self._process_completed_intent(top_intent, "failed", system_state)
             return None
 
     async def _learn(

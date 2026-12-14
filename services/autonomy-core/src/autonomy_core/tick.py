@@ -17,8 +17,9 @@ import websockets
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.core import AutonomousCore, TickResult
-from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
+from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import GovernanceEngine
+from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import StressDetector
@@ -85,7 +86,7 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
 
     agenda = AgendaEngine(config)
     desire_engine = IntrinsicDesireEngine(config)
-    motive_hierarchy = MotiveHierarchy()
+    motive_hierarchy = MotiveHierarchy(soul_manager=None, coupling_monitor=None)
     governance = GovernanceEngine(config)
     stress_detector = StressDetector(config)
 

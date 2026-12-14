@@ -61,7 +61,7 @@ class TestIntegration:
             assert core.tick_count == 3
 
     @pytest.mark.asyncio
-    async def test_desire_cycle_triggers(self, config, mock_mcp_clients):
+    async def test_desire_cycle_triggers(self, config, mock_mcp_clients, tmp_path):
         apperception, predict_learn, reflexd = mock_mcp_clients
 
         with patch("autonomy_core.tick.ApperceptionClient", return_value=apperception), \
@@ -69,6 +69,11 @@ class TestIntegration:
              patch("autonomy_core.tick.ReflexdClient", return_value=reflexd):
 
             core = await create_core(config)
+            # Hermetic trigger store: the engine persists seen trigger hashes
+            # for idempotency, which would otherwise suppress desires across
+            # test runs (goals_generated would stay 0 once triggers are seen).
+            core.desire_engine._triggers_path = tmp_path / "desire_triggers.json"
+            core.desire_engine.reset_seen_triggers()
             core.state.last_desire_cycle = datetime.now(UTC) - timedelta(hours=2)
 
             result = await core.autonomous_tick()
