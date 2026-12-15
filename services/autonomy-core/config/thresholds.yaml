@@ -242,3 +242,42 @@ ethics_gate:
   coupling_ethics_baseline_default: 0.6
   coupling_support_delta_cap: 0.2
   coupling_support_base: 0.75
+
+# ============================================================
+# Typed Coupling Defaults (Phase 4.13 CouplingFactory)
+# ============================================================
+# Per-kind defaults for typed coupling creation. ``priority`` is a sort key
+# where LOWER is more important, mirroring the 3-channel stress priority
+# A_A > A_W > A_O (Phase 4.6): identity (0) > tool (1) > social (2) >
+# epistemic (3). Epistemic couplings share the A_W channel — the 3-channel
+# model (G1 §5) has no dedicated epistemic channel; epistemic failure
+# surfaces as world-model prediction error.
+# Precision/entropy baselines follow the same philosophy as the
+# coupling_precision / coupling_entropy sections above (protective couplings
+# high precision + low entropy, exploratory couplings low precision + high
+# entropy).
+coupling_types:
+  tool:
+    channel: A_W
+    precision: 1.0
+    entropy_baseline: 0.5
+    priority: 1
+    description: "A<->W coupling: tool use and world interaction"
+  social:
+    channel: A_O
+    precision: 2.0
+    entropy_baseline: 0.3
+    priority: 2
+    description: "A<->O coupling: social grounding and intent"
+  identity:
+    channel: A_A
+    precision: 1.2
+    entropy_baseline: 0.6
+    priority: 0
+    description: "A<->A coupling: self-model and identity continuity"
+  epistemic:
+    channel: A_W
+    precision: 0.5
+    entropy_baseline: 0.7
+    priority: 3
+    description: "Epistemic coupling: information gain and model refinement"

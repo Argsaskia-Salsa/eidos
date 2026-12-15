@@ -157,6 +157,40 @@ Tests: `tests/reality_grounding/test_reality_test.py`
 
 Tests: `tests/reality_grounding/test_stress_detector.py`
 
+## Coupling Monitor & Factory (Phase 4.13)
+
+`autonomy_core.coupling_monitor` / `autonomy_core.coupling_factory` —
+formation tracking and typed coupling creation (PHASE4_KANBAN.md §4.13):
+
+- **CouplingMonitor** — tracks formation rate (rolling 24 h window), valence
+  EWMA + gradient, and per-channel stress (A_W / A_O / A_A) for every
+  coupling. `record_formation(coupling_id, valence)` /
+  `record_stress(coupling_id, channel, level)` feed
+  `get_leading_coupling()` → `CouplingState` — the MOTIVE-step feed
+  (G1 §4, wired by 4.15.8). Stress aggregation follows the Phase 4.6
+  priority resolution A_A > A_W > A_O. `get_formation_rate()` returns the
+  legacy-compatible aggregate dict (`rate_per_hour` / `idle_hours` /
+  `count` / `is_atrophying`) consumed by `teleological_persistence`;
+  `get_coupling_formation_rate()` returns per-coupling floats.
+- **Priority resolution (§4.13.4)** —
+  `priority = formation_rate × |valence| × (1 − stress)`;
+  `rank_couplings()` / `get_leading_coupling()` resolve deterministically
+  (tie-break: rate, valence, id).
+- **Formation health bands** — `classify_formation()` maps rates to
+  critical / warning / stable / healthy from thresholds.yaml
+  `formation_thresholds` (G1 §1 single source).
+- **CouplingFactory** — creates typed couplings (`tool` → A_W, `social` →
+  A_O, `identity` → A_A, `epistemic` → A_W; the 3-channel model has no
+  dedicated epistemic channel) with per-kind defaults from thresholds.yaml
+  `coupling_types` (new section; built-in mirrors as fail-soft fallback).
+  Creation-only — execution stays with EffectGateway (4.9, G1 §2).
+- **StateVector sync (G1 §4)** — `sync_to_state_vector()` writes
+  `coupling_formation_rate` (aggregate) and `active_couplings`
+  ({id: priority} for priority > 0).
+
+Tests: `tests/reality_grounding/test_coupling_monitor.py`,
+`tests/reality_grounding/test_coupling_factory.py`
+
 ## Installation
 
 ```bash

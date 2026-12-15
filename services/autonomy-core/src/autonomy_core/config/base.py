@@ -314,6 +314,11 @@ class AutonomyConfig(BaseServiceSettings):
         return self.load_thresholds().get("coupling_entropy", {})
 
     @property
+    def coupling_types(self) -> dict[str, Any]:
+        """Typed coupling defaults (Phase 4.13 CouplingFactory)."""
+        return self.load_thresholds().get("coupling_types", {})
+
+    @property
     def free_energy(self) -> dict[str, Any]:
         """Free energy formula constants."""
         return self.load_thresholds().get("free_energy", {})
