@@ -242,6 +242,46 @@ formation tracking and typed coupling creation (PHASE4_KANBAN.md §4.13):
 Tests: `tests/reality_grounding/test_coupling_monitor.py`,
 `tests/reality_grounding/test_coupling_factory.py`
 
+## Tick Integration — Full Phase 4 Loop (Phase 4.15)
+
+`autonomy_core/phase4_tick.py` wires ALL Phase 4 modules into a single
+tick loop (`Phase4TickLoop.run_tick()`), wired by `tick.create_core()` and
+dispatched from `tick.run_tick()` when attached to the core.
+
+Step order and G1 §8 budgets (per-step + 36s total, abort-isolated):
+
+| Step | Budget | Modules |
+|---|---|---|
+| PERCEIVE | 5000ms | `CouplingStressDetector` 3-channel (4.6), apperception vector via RPC (G1 §4, stale-vector fallback), `RealityTestingLayer` read (4.2), `SocialModel` read (4.3), `RuminationDetector` observe/detect (4.12), `SelfEfficacyTracker` physiological update |
+| PREDICT | 8000ms | predict-learn service `PredictStep` RPC (horizon=5 service-side, 4.8), JSON-safe candidates from the agenda |
+| MOTIVE | 2000ms | `CouplingMonitor.get_leading_coupling()` (4.13) + `MotiveHierarchy.select_leading()` |
+| GOAL | 3000ms | `AutonomousGoalGenerator` + `GoalPursuitMonitor.evaluate_all` + `AgendaEngine` reprioritize/evaluate_and_decide |
+| REALITY_TEST | 3000ms | `RealityTest` 7-factor A1 gate (4.5) — **before** ACTIVATE; fail = no effect execution (G1 §3) |
+| ACTIVATE | 10000ms | `EffectGateway.execute()` as the mandatory single execution path (4.9/4.10); post-execution wiring: `execute_and_measure` (A↔W), `observe_outcome` (A↔O), `update_mastery` (Bandura), coupling-monitor formation |
+| LEARN | 5000ms | `ContinualLearning` via predict-learn `continual_step` RPC (4.8), `MeaningEngine` episode processing, teleological tick-end snapshot (G1 §7) |
+| DREAM | async | trigger + delegation to the identity service (4.15.10); deep integration is Phase 4.16 scope |
+
+**StateVector contract (G1 §4):** every tick starts with a fresh
+`StateVectorPersistence.load()` and ends with a write-back —
+`stress_3channel`, `apperception_vector`, `reality_testing_state`,
+`social_model_state`, `rumination_status`, `self_efficacy_scores` (all new
+or existing fields), plus coupling/motive/teleological state and an atomic
+persistence save (G1 §7).
+
+**Fail-closed semantics:** actions execute ONLY through EffectGateway
+(ToolRegistry → ThreeFilter → ResourceBudget → approval → Hermes bridge;
+no reflexd/direct path exists on the loop). Without a SOULManager the
+`prers_coverage` factor fails closed — actions stay non-viable until the
+identity wiring lands (Phase 4.16). Intents without an assigned T1 tool are
+skipped (no executable plan, no bypass).
+
+**Fail-soft periphery:** apperception RPC failure keeps the last vector;
+predict/continual RPC errors are recorded per-step without breaking the
+tick; a failing dream handler never fails the tick.
+
+Tests: `tests/integration/test_phase4_tick_integration.py` (29 E2E tests,
+87% module coverage)
+
 ## Installation
 
 ```bash

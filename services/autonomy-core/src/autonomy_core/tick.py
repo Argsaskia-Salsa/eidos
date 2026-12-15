@@ -17,7 +17,9 @@ import websockets
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.core import AutonomousCore, TickResult
+from autonomy_core.coupling_monitor import CouplingMonitor
 from autonomy_core.desire import IntrinsicDesireEngine
+from autonomy_core.effect_gateway import EffectGateway, EffectGatewayConfig
 from autonomy_core.governance import (
     ComponentContractRegistry,
     ComponentContractValidator,
@@ -25,14 +27,21 @@ from autonomy_core.governance import (
     get_invariant_enforcer,
     get_tool_registry,
 )
+from autonomy_core.governance.three_filter import ThreeFilter
 from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.goal import AutonomousGoalGenerator
 from autonomy_core.goal_monitor import GoalPursuitMonitor
 from autonomy_core.meaning import MeaningGenerationEngine
+from autonomy_core.phase4_tick import Phase4TickLoop, Phase4TickResult
+from autonomy_core.reality_test import RealityTest
+from autonomy_core.reality_testing import RealityTestingLayer
+from autonomy_core.rumination import RuminationDetector
+from autonomy_core.self_efficacy import SelfEfficacyTracker
+from autonomy_core.social_model import SocialModel
 from autonomy_core.teleological_persistence import create_teleological_persistence
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
-from autonomy_core.stress import StressDetector
+from autonomy_core.stress import CouplingStressDetector, StressDetector
 from autonomy_core.metrics import (
     REGISTRY, TICK_COUNT, TICK_DURATION, TICK_STRESS, TICK_COHERENCE,
     ACTIVE_GOALS, DESIRE_CYCLE_COUNT, DREAM_CYCLE_COUNT,
@@ -81,8 +90,18 @@ async def _broadcast_event(event_type: str, payload: dict, meta: dict | None = N
 
 async def run_tick(
     core: AutonomousCore, external_input: dict[str, Any] | None = None
-) -> TickResult:
-    """Execute a single tick of the autonomy core."""
+) -> TickResult | Phase4TickResult:
+    """Execute a single tick of the autonomy core.
+
+    Phase 4.15: when the core carries a real ``Phase4TickLoop`` (wired by
+    ``create_core``), the full Phase 4 loop IS the tick — all Phase 4
+    modules execute in canonical step order under G1 §8 budgets. Cores
+    without a real loop (legacy wiring, spec'd test doubles) keep the
+    legacy ``autonomous_tick`` path.
+    """
+    phase4_loop = getattr(core, "phase4_loop", None)
+    if isinstance(phase4_loop, Phase4TickLoop):
+        return await phase4_loop.run_tick(external_input)
     return await core.autonomous_tick(external_input)
 
 
@@ -167,6 +186,63 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         teleological_persistence=teleological_persistence,
         goal_generator=goal_generator,
         meaning_engine=meaning_engine,
+    )
+
+    # ------------------------------------------------------------------
+    # Phase 4.15: wire ALL Phase 4 modules into the tick loop and attach
+    # it to the core. run_tick() dispatches to core.phase4_loop when a
+    # real Phase4TickLoop is present (the full loop IS the tick).
+    # ------------------------------------------------------------------
+    reality_testing = RealityTestingLayer(config=config)
+    social_model = SocialModel(config=config)
+    rumination_detector = RuminationDetector(config=config)
+    self_efficacy_tracker = SelfEfficacyTracker(config=config)
+    coupling_monitor = CouplingMonitor(config)
+    phase4_stress_detector = CouplingStressDetector(
+        config,
+        reality_testing=reality_testing,
+        social_model=social_model,
+        soul_manager=None,
+        self_efficacy_tracker=self_efficacy_tracker,
+        rumination_detector=rumination_detector,
+    )
+    phase4_reality_test = RealityTest(
+        config=config,
+        reality_testing=reality_testing,
+        social_model=social_model,
+        soul_manager=None,
+        stress_detector=phase4_stress_detector,
+        self_efficacy_tracker=self_efficacy_tracker,
+    )
+    # EffectGateway shares the governance ToolRegistry (single policy source,
+    # tools.yaml) and gets a gateway-scoped ThreeFilter (G1 §3 fail-closed).
+    phase4_effect_gateway = EffectGateway(
+        EffectGatewayConfig(),
+        registry=tool_registry,
+        three_filter=ThreeFilter(tool_registry),
+    )
+    core.phase4_loop = Phase4TickLoop(
+        config=config,
+        state_vector=state,
+        state_persistence=persistence,
+        stress_detector=phase4_stress_detector,
+        reality_testing=reality_testing,
+        social_model=social_model,
+        coupling_monitor=coupling_monitor,
+        rumination_detector=rumination_detector,
+        self_efficacy_tracker=self_efficacy_tracker,
+        reality_test=phase4_reality_test,
+        effect_gateway=phase4_effect_gateway,
+        motive_hierarchy=MotiveHierarchy(
+            soul_manager=None, coupling_monitor=coupling_monitor
+        ),
+        goal_generator=goal_generator,
+        goal_monitor=goal_monitor,
+        agenda_engine=agenda,
+        meaning_engine=meaning_engine,
+        teleological_persistence=teleological_persistence,
+        apperception_client=apperception_client,
+        predict_learn_client=predict_learn_client,
     )
 
     # Phase 2 §13.2: component contract validation at startup.

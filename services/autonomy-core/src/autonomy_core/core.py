@@ -103,6 +103,7 @@ class AutonomousCore:
         teleological_persistence: TeleologicalPersistence | None = None,
         goal_generator: AutonomousGoalGenerator | None = None,
         meaning_engine: MeaningGenerationEngine | None = None,
+        phase4_loop: Any = None,
     ):
         self.config = config
         self.agenda = agenda_engine
@@ -124,6 +125,11 @@ class AutonomousCore:
         self.goal_monitor = goal_monitor or GoalPursuitMonitor()
         self.goal_generator = goal_generator or AutonomousGoalGenerator()
         self.meaning_engine = meaning_engine or MeaningGenerationEngine()
+        # Phase 4.15: the full Phase 4 tick loop (all Phase 4 modules wired).
+        # Instance attribute only (deliberately NOT a class attribute) so
+        # spec'd test doubles keep exercising the legacy autonomous_tick path;
+        # tick.run_tick() dispatches to it when a real Phase4TickLoop is set.
+        self.phase4_loop = phase4_loop
         self.teleological_persistence = teleological_persistence or create_teleological_persistence(
             motive_hierarchy=motive_hierarchy,
             goal_generator=self.goal_generator,

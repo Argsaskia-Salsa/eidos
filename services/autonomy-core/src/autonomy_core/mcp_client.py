@@ -242,6 +242,17 @@ class ApperceptionClient(BaseMCPClient):
             stress_level=response.get("stress_level", 0.0),
         )
 
+    async def get_apperception_vector(self) -> dict[str, Any]:
+        """Read the latest apperception vector (Phase 4.15 / G1 §4 contract).
+
+        RPC read of the apperception service's Kantian-synthesis output. The
+        service returns ``{"status": "ok", ...vector}`` when a vector exists
+        and ``{"status": "unavailable"}`` before the first synthesis. Raises
+        on transport failure — callers (Phase4TickLoop PERCEIVE) apply the
+        stale-vector fallback per G1 §4.
+        """
+        return await self._call_tool("get_apperception_vector", {})
+
 
 class PredictLearnClient(BaseMCPClient):
     """MCP client for Predict-Learn service."""
@@ -277,6 +288,19 @@ class PredictLearnClient(BaseMCPClient):
         """Get model status."""
         response = await self._call_tool("model_status", {})
         return response
+
+    async def continual_step(
+        self, stress_level: float, prediction_errors: dict[str, float]
+    ) -> dict[str, Any]:
+        """Run the continual coupling-formation step (Phase 4.8/4.15 LEARN).
+
+        Delegates to the predict-learn service's ``continual_step`` tool
+        (ContinualLearning, reservoir replay over Hindsight transitions).
+        """
+        return await self._call_tool("continual_step", {
+            "stress_level": stress_level,
+            "prediction_errors": prediction_errors,
+        })
 
 
 class ReflexdClient(BaseMCPClient):

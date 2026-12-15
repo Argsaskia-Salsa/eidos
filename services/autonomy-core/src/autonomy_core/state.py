@@ -43,6 +43,14 @@ class StateVector:
     # SelfEfficacyTracker.sync_to_state_vector(); read-only for other services.
     rumination_status: dict[str, Any] = field(default_factory=dict)
     self_efficacy_scores: dict[str, Any] = field(default_factory=dict)
+    # Phase 4.15 / G1 §4: grounding-layer read state. Written each tick by
+    # Phase4TickLoop (PERCEIVE step): RealityTestingLayer coupling-quality
+    # report, SocialModel coupling report, and the latest apperception
+    # vector fetched via RPC from the apperception service (stale-vector
+    # fallback keeps the previous value when the RPC is unavailable).
+    reality_testing_state: dict[str, Any] = field(default_factory=dict)
+    social_model_state: dict[str, Any] = field(default_factory=dict)
+    apperception_vector: dict[str, Any] = field(default_factory=dict)
     leading_motive: str = "growth"
     coupling_formation_rate: float = 0.0
     ethical_A_O_idle_hours: float = 0.0
@@ -170,7 +178,8 @@ class StateVector:
             'pixie_weight_modulation', 'goal_spawn_threshold',
             'phi_history', 'concept_crystallization_log', 'mice_registry',
             'voice_coupling_matrix', 'active_goals', 'meaning_stats',
-            'stress_3channel', 'rumination_status', 'self_efficacy_scores'
+            'stress_3channel', 'rumination_status', 'self_efficacy_scores',
+            'reality_testing_state', 'social_model_state', 'apperception_vector'
         }
         # Remove unknown fields
         filtered_data = {k: v for k, v in data.items() if k in known_fields}
