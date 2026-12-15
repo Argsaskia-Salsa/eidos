@@ -29,6 +29,7 @@ from identity.postmortem import (
     create_postmortem_engine,
 )
 from identity.rewire_integration import RewireDecision, run_rewire_phase
+from identity.dream_phase4 import Phase4DreamIntegration, Phase4DreamOutcome
 
 # Local imports - autonomy_core modules
 import sys
@@ -97,15 +98,29 @@ class DreamResult:
     mental_model_delta: Optional[MentalModelDelta] = None
     # Phase 7.5: postmortem-driven, ethics-gated rewire evaluations
     rewire_decisions: List[RewireDecision] = field(default_factory=list)
+    # Phase 4.16: SOUL + Counterfactual + Mayumi + MICE dream artifacts
+    phase4_outcome: "Phase4DreamOutcome | None" = None
 
 
 class DreamCycle:
     """Executes the nightly dream cycle v2: NREM → REM → Postmortem."""
 
-    def __init__(self, config: IdentityConfig) -> None:
+    def __init__(
+        self,
+        config: IdentityConfig,
+        phase4_integration: "Phase4DreamIntegration | None" = None,
+    ) -> None:
         self.config = config
         self.soul_manager = SoulManager(config)
         self.bicameral = BicameralOrchestrator(config)
+
+        # Phase 4.16: SOUL + Counterfactual + Mayumi + MICE integration
+        # (deps are lazy/fail-soft; tests may inject a preconfigured instance)
+        self.phase4 = (
+            phase4_integration
+            if phase4_integration is not None
+            else Phase4DreamIntegration(config)
+        )
 
         # IIT components
         self.phi_monitor = PhiMonitor()
@@ -147,8 +162,16 @@ class DreamCycle:
         """Execute full nightly dream cycle v2: NREM → REM → Postmortem → Mental Model Audit."""
         self.soul_manager.load()
 
+        # Phase 4.16: bind the (possibly test-swapped) soul manager into the
+        # Phase 4 integration before any extension runs.
+        self.phase4.attach_soul_manager(self.soul_manager)
+
         # Initialize postmortem engine with clients
         await self._init_postmortem_engine()
+
+        # Phase 4.16.5: ground the Ghost Anchors in SOULManager instead of the
+        # hardcoded map (SOUL.md ``ghost_anchors`` frontmatter can override).
+        self.ghost_anchors = self.phase4.resolve_ghost_anchors(fallback=self.ghost_anchors)
 
         # Initialize Mental Model Auditor
         self.mental_model_auditor = MentalModelAuditor(
@@ -179,8 +202,20 @@ class DreamCycle:
         # Phase 3: Postmortem - Aviation-style blameless analysis
         postmortem_records = await self._run_postmortem_phase(logs, hypotheses)
 
+        # Phase 3a (4.16.1): consolidate postmortem records into PRERS-11
+        # deltas and apply them via SOULManager.apply_prers_deltas()
+        prers_deltas_applied = self.phase4.apply_postmortem_prers_deltas(postmortem_records)
+
         # Phase 3b: Rewire evaluation - postmortem-driven, ethics-gated (Phase 7.4/7.5)
         rewire_decisions = self._run_rewire_phase(postmortem_records)
+
+        # Phase 3c (4.16.3): post-voice processing — counterfactual ranking +
+        # Mayumi meta-coupling review of every rewire proposal (G1 §6)
+        cf_mayumi = self.phase4.review_rewiring(
+            rewire_decisions,
+            state_vector=getattr(self, "_last_state_vector", None),
+            cycle=self.dream_cycle_count,
+        )
 
         # Phase 4: Mental Model Audit - Generative Learning (Double-loop learning)
         mental_model_delta = await self._run_mental_model_audit_phase(
@@ -213,6 +248,11 @@ class DreamCycle:
         else:
             self.soul_manager.save(synthesis.evolution_updates)
 
+        # Phase 4 (4.16.2 + G1 §7): lucidity markers from signature drift
+        # (VoiceSafetyMonitor feed) + atomic snapshot of the post-dream state
+        lucidity = self.phase4.measure_lucidity()
+        snapshot_saved = self.phase4.persist_snapshot()
+
         identity_md = await self._generate_identity_md(synthesis, context)
 
         await self._compact_future_letters()
@@ -220,6 +260,20 @@ class DreamCycle:
 
         # Stop PRERS Baseline Collector
         await self.prers_collector.stop()
+
+        phase4_outcome = Phase4DreamOutcome(
+            ghost_anchors=dict(self.ghost_anchors),
+            prers_deltas_applied=prers_deltas_applied,
+            lucidity_markers=lucidity.get("markers", {}),
+            lucidity_stress_event=lucidity.get("stress_event"),
+            counterfactual_evaluations=cf_mayumi.get("counterfactual_evaluations", []),
+            mayumi_reviews=cf_mayumi.get("mayumi_reviews", []),
+            mice_candidates={
+                "NREM": list(nrem_result.details.get("mice_candidates", [])),
+                "REM": list(rem_result.details.get("mice_candidates", [])),
+            },
+            snapshot_saved=snapshot_saved,
+        )
 
         return DreamResult(
             logs_processed=len(logs),
@@ -234,6 +288,7 @@ class DreamCycle:
             postmortem_records=postmortem_records,
             mental_model_delta=mental_model_delta,
             rewire_decisions=rewire_decisions,
+            phase4_outcome=phase4_outcome,
         )
 
     async def _run_nrem_phase(self) -> 'DreamPhaseResult':
@@ -261,6 +316,10 @@ class DreamCycle:
             # Synaptic downscaling informed by Φ
             await self._synaptic_downscaling(phi_result)
 
+            # Phase 4.16.4: generative MICE exploration (NREM) — seeded,
+            # reproducible candidates for the REM phase to rank/explore
+            mice_candidates = self.phase4.explore_mice("NREM")
+
             duration_ms = (time.perf_counter() - start_time) * 1000
 
             return DreamPhaseResult(
@@ -271,6 +330,8 @@ class DreamCycle:
                     "phi": phi_result.phi,
                     "mice_count": len(phi_result.mice),
                     "computation_time_ms": phi_result.computation_time_ms,
+                    "mice_candidates": mice_candidates,
+                    "generative_mice": len(mice_candidates),
                 },
                 phi_result=phi_result,
             )
@@ -357,6 +418,12 @@ class DreamCycle:
                     await self._crystallize_concept(concept)
                     concepts_crystallized += 1
 
+            # Phase 4.16.4: generative MICE exploration (REM) — new seeded
+            # candidates + novelty ranking of the NREM batch
+            generative_mice = self.phase4.explore_mice("REM")
+            nrem_candidates = nrem_result.details.get("mice_candidates", [])
+            ranked_nrem = self.phase4.rank_mice_candidates(nrem_candidates)
+
             duration_ms = (time.perf_counter() - start_time) * 1000
 
             return DreamPhaseResult(
@@ -367,6 +434,9 @@ class DreamCycle:
                     "mice_explored": mice_explored,
                     "concepts_crystallized": concepts_crystallized,
                     "phi": phi_result.phi,
+                    "mice_candidates": generative_mice,
+                    "generative_mice": len(generative_mice),
+                    "nrem_mice_ranked": len(ranked_nrem),
                 },
                 mice_explored=mice_explored,
                 concepts_crystallized=concepts_crystallized,
@@ -625,11 +695,22 @@ class DreamCycle:
             # Test each coupling mentioned in the postmortem record
             for coupling_type in record.event.coupling_types:
                 coupling_id = f"{record.event.event_id}_{coupling_type}"
-                
+
+                # Cross-voice patterns are a list of strings in the production
+                # schema (dict tolerated for legacy callers) — Phase 4.16
+                # compat: never call .get() on the list shape.
+                patterns = record.cross_voice_synthesis.cross_voice_patterns
+                if isinstance(patterns, dict):
+                    justification = patterns.get(coupling_type, "")
+                elif patterns:
+                    justification = "; ".join(str(p) for p in patterns)
+                else:
+                    justification = ""
+
                 # Build coupling from record
                 coupling = {
                     "id": coupling_id,
-                    "justification": record.cross_voice_synthesis.cross_voice_patterns.get(coupling_type, ""),
+                    "justification": justification,
                     "effect": record.event.description,
                     "precondition": record.event.context.get("log_id", ""),
                 }
@@ -682,7 +763,13 @@ class DreamCycle:
         
         # Base deltas from postmortem
         for record in postmortem_records:
-            for pattern, update in record.cross_voice_synthesis.procedural_updates.items():
+            # Phase 4.16 compat: procedural_updates is a list of dicts in the
+            # production schema; only the legacy dict mapping {pattern: value}
+            # carries numeric deltas (list entries have no pattern keys).
+            procedural = record.cross_voice_synthesis.procedural_updates
+            if not isinstance(procedural, dict):
+                continue
+            for pattern, update in procedural.items():
                 if pattern in ["ethical_A_O", "strategic_A_W", "tactical_A_W", "exploratory_A_W", "pattern_A_W"]:
                     deltas[pattern] = deltas.get(pattern, 0) + update
         

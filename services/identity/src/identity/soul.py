@@ -121,6 +121,10 @@ class SoulManager:
         """Apperception/bicameral modulation factors from the evolution vector."""
         return self._manager.get_evolution_modulation()
 
+    def drift_stress_event(self, voice_id: Any = None) -> dict[str, Any]:
+        """G1 §5 StressEvent dict (A_A channel) from the signature drift."""
+        return self._manager.drift_stress_event(voice_id)
+
     def get_ghost_anchors(self) -> dict[int, str]:
         """The 7 narrative Ghost Anchors."""
         return self._manager.get_identity_anchors()

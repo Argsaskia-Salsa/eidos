@@ -3,6 +3,7 @@
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
 from identity.dream import DreamCycle, DreamResult
+from identity.dream_phase4 import Phase4DreamIntegration, Phase4DreamOutcome
 from identity.mayumi_review import MayumiReview, ReviewDecision, ReviewResult
 from identity.rewiring import (
     RewireProposal,
@@ -24,6 +25,8 @@ __all__ = [
     "DreamResult",
     "IdentityConfig",
     "MayumiReview",
+    "Phase4DreamIntegration",
+    "Phase4DreamOutcome",
     "ReviewDecision",
     "ReviewResult",
     "RewireProposal",
