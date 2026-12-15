@@ -18,14 +18,17 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from eidos_shared.types import GoalPriority, GoalSpec, GoalStatus as SharedGoalStatus, CouplingState, GoalEvaluation
+from eidos_shared.types import GoalPriority, GoalSpec
 
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.goal import Goal
-from autonomy_core.goal_monitor import GoalPursuitMonitor
+from autonomy_core.goal_monitor import CouplingState, GoalEvaluation, GoalPursuitMonitor
 from autonomy_core.state import StateVector
+
+if TYPE_CHECKING:
+    from autonomy_core.governance.types import ActionPlan
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +200,8 @@ def compute_deadline_urgency(goal: AgendaGoal, state: Any) -> float:
 
     hours_left = (goal.deadline - now).total_seconds() / 3600
 
-    # Exponential decay: 24h = ~0.9, 6h = ~0.6, 1h = ~0.3
+    # Hyperbolic decay: saturates at 1.0 for horizons <= 23h, then decays
+    # (48h -> ~0.49, 72h -> ~0.33, 1 week -> ~0.14). Parity with coupling-arch.
     if hours_left <= 0:
         return 1.0
     return min(1.0, 24.0 / (hours_left + 1.0))
@@ -292,9 +296,19 @@ class AgendaEngine:
     - Generate goals (use AutonomousGoalGenerator)
     - Evaluate progress (use GoalPursuitMonitor)
     - Execute actions (handled by ActivateStep/LLMGateway)
+
+    Naming note: ``pop_next_action()`` is the LEGACY Intent-based API used by
+    the tick loop (core.py). The AgendaAction queue API is
+    ``pop_next_action_new()`` / ``should_act_now_new()``; both coexist until
+    Phase 3.8 migrates the tick loop to the new queue.
     """
 
-    def __init__(self, goal_monitor: GoalPursuitMonitor | None = None, config: AutonomyConfig | None = None):
+    def __init__(self, config: AutonomyConfig | None = None, goal_monitor: GoalPursuitMonitor | None = None):
+        # Backward compatibility: legacy callers passed goal_monitor as the
+        # first positional argument (e.g. AgendaEngine(config) bugs, or
+        # AgendaEngine(monitor_instance)). Detect and remap.
+        if isinstance(config, GoalPursuitMonitor):
+            config, goal_monitor = None, config
         self.config = config or AutonomyConfig()
         self.goals: dict[str, AgendaGoal] = {}
         self.actions: dict[str, AgendaAction] = {}
@@ -350,7 +364,8 @@ class AgendaEngine:
         # Default is already "pending" from dataclass
 
         self.goals[goal.goal_id] = goal
-        self.goal_actions[goal.goal_id] = []
+        # Preserve existing action mappings on re-add (setdefault, not reset)
+        self.goal_actions.setdefault(goal.goal_id, [])
 
     def remove_goal(self, goal_id: str) -> bool:
         """Remove goal and its actions"""
@@ -386,6 +401,11 @@ class AgendaEngine:
     def get_active_goals(self) -> list[AgendaGoal]:
         """Get all non-completed/abandoned goals"""
         return [g for g in self.goals.values() if g.status in ("pending", "active", "blocked")]
+
+    @property
+    def active_goals(self) -> list[AgendaGoal]:
+        """Attribute alias for get_active_goals() — used by tick metrics (tick.py)."""
+        return self.get_active_goals()
 
     def get_goals_by_source(self, source: str) -> list[AgendaGoal]:
         return [g for g in self.goals.values() if g.source == source]
@@ -608,7 +628,7 @@ class AgendaEngine:
         # Or has active goals with no actions yet
         active = self.get_active_goals()
         for goal in active:
-            if goal.status == "active" and goal.goal_id not in self.goal_actions:
+            if goal.status == "active" and not self.goal_actions.get(goal.goal_id):
                 return True
 
         return False
@@ -636,11 +656,17 @@ class AgendaEngine:
         return None
 
     def _get_action_priority(self, action: AgendaAction) -> float:
-        """Get priority for an action (for heap ordering)."""
+        """Get priority for an action (for heap ordering).
+
+        Uses the parent goal's computed_priority (0-1) so requeued actions
+        sort consistently with the rest of the heap (which negates
+        computed_priority). Falls back to 0.5 (neutral) for orphan actions,
+        matching add_action's default.
+        """
         goal = self.goals.get(action.goal_id)
         if goal:
-            return float(goal.priority.value)
-        return 0.0
+            return goal.computed_priority
+        return 0.5
 
     def requeue_action(self, action: AgendaAction) -> None:
         """Re-queue an action that was deferred by ThreeFilter gate."""
@@ -652,58 +678,81 @@ class AgendaEngine:
             heapq.heappush(self.action_heap, (-priority, action.action_id))
             logger.info(f"Re-queued action {action.action_id} after ThreeFilter deferral")
 
-    def to_action_plan(self, action: AgendaAction) -> dict:
-        """Convert AgendaAction to ActionPlan for ThreeFilter evaluation.
-        Returns a dict that can be used to construct an ActionPlan.
+    def to_action_plan(self, action: AgendaAction) -> "ActionPlan":
+        """Convert AgendaAction to a governance ActionPlan for ThreeFilter evaluation.
+
+        The plan carries everything the Three-Filter Protocol inspects:
+        - metadata.success_criteria / goal_source (Carroll: measurable criteria,
+          goal alignment) — taken from the parent goal when known
+        - non-empty effects contract (Carroll): actions that declare no changes
+          intentionally FAIL the gate (Watchbird guard); an action with
+          params["content"] declares a reversible FILE_OP effect
+        - estimated_duration_seconds (Sheckley-2: progress tracking)
+        - reversibility/sandbox specs (Sheckley-1/2)
+
+        Lazy import avoids a circular import between agenda and governance.
         """
+        from autonomy_core.governance.types import (
+            ActionPlan,
+            Effect,
+            EffectType,
+            ReversibilityLevel,
+            ReversibilitySpec,
+            ResourceCost,
+            SandboxMode,
+            SandboxSpec,
+        )
+
         goal = self.goals.get(action.goal_id)
         coupling_type = "strategic_A_W"  # default
 
-        if goal:
-            if goal.motive == "ethical_A_O":
-                coupling_type = "ethical_A_O"
-            elif goal.motive == "tactical_A_W":
-                coupling_type = "tactical_A_W"
-            elif goal.motive == "pattern_A_W":
-                coupling_type = "pattern_A_W"
-            elif goal.motive == "exploratory_A_W":
-                coupling_type = "exploratory_A_W"
+        if goal and goal.motive in (
+            "ethical_A_O",
+            "tactical_A_W",
+            "pattern_A_W",
+            "exploratory_A_W",
+        ):
+            coupling_type = goal.motive
 
         # Create basic effects from action params
         effects = []
         if action.params.get("content"):
             effects.append(
-                {
-                    "type": "FILE_OP",
-                    "target": action.params.get("path", ""),
-                    "magnitude": 0.3,
-                    "reversible": True,
-                    "coupling_type": coupling_type,
-                }
+                Effect(
+                    type=EffectType.FILE_OP,
+                    target=action.params.get("path", ""),
+                    magnitude=0.3,
+                    reversible=True,
+                    coupling_type=coupling_type,
+                )
             )
 
-        return {
-            "action_id": action.action_id,
-            "action_type": action.type.value,
-            "coupling_type": coupling_type,
-            "tool_name": action.type.value,
-            "params": action.params,
-            "effects": effects,
-            "reversibility": {
-                "level": "FULLY_REVERSIBLE",
-                "rollback_plan": "Action can be reverted by undoing file changes or reverting commands",
-            },
-            "sandbox": {
-                "mode": "READ_ONLY" if "read" in action.type.value.lower() else "RESTRICTED",
-                "require_approval": coupling_type == "ethical_A_O",
-            },
-            "resource_cost": {"cpu_seconds": 0.1, "memory_mb": 10.0, "token_count": 100},
-            "description": f"Agenda action: {action.type}",
-            "metadata": {
+        is_read = "read" in action.type.value.lower()
+        return ActionPlan(
+            action_id=action.action_id,
+            action_type=action.type.value,
+            coupling_type=coupling_type,
+            tool_name=action.type.value,
+            params=action.params,
+            effects=effects,
+            reversibility=ReversibilitySpec(
+                level=ReversibilityLevel.FULLY_REVERSIBLE,
+                rollback_plan="Action can be reverted by undoing file changes or reverting commands",
+            ),
+            sandbox=SandboxSpec(
+                mode=SandboxMode.READ_ONLY if is_read else SandboxMode.RESTRICTED,
+                require_approval=coupling_type == "ethical_A_O",
+            ),
+            resource_cost=ResourceCost(cpu_seconds=0.1, memory_mb=10.0, token_count=100),
+            estimated_duration_seconds=action.estimated_effort,
+            description=f"Agenda action: {action.type.value}",
+            metadata={
                 "goal_id": action.goal_id,
+                "goal_source": goal.source if goal else "",
+                "success_criteria": goal.success_criteria if goal else "",
                 "original_type": action.type.value,
             },
-        }
+        )
 
     def complete_action(self, action_id: str, result: Any = None) -> bool:
         """Mark action as completed."""
@@ -786,39 +835,56 @@ class AgendaEngine:
     # SYNC WITH STATE VECTOR
     # ================================================================
 
-    def sync_from_state_vector(self, state_vector: StateVector) -> None:
-        """Sync goals from StateVector"""
-        for gref in state_vector.agenda:
-            if gref.goal_id in self.goals:
-                goal = self.goals[gref.goal_id]
-                goal.priority = GoalPriority(int(gref.priority * 4)) if gref.priority > 0 else goal.priority
-            else:
-                # Create minimal AgendaGoal from ref
-                goal = AgendaGoal(
-                    goal_id=gref.id,
-                    description=gref.description,
-                    motive=gref.motive,
-                    priority=gref.priority,
-                    valence=gref.valence,
-                    prers_dimensions=gref.prers_dimensions,
-                    estimated_effort=gref.estimated_effort,
-                    success_criteria=gref.success_criteria,
-                    source=gref.source,
-                    timestamp=gref.created_at,
-                )
-                self.add_goal(goal)
+    @staticmethod
+    def _goal_from_spec(spec: GoalSpec) -> AgendaGoal:
+        """Build a minimal AgendaGoal from a GoalSpec (StateVector agenda entry)."""
+        return AgendaGoal(
+            goal_id=spec.id,
+            description=spec.description,
+            motive=spec.motive,
+            priority=spec.priority,
+            valence=spec.valence,
+            prers_dimensions=spec.prers_dimensions,
+            estimated_effort=spec.estimated_effort,
+            success_criteria=spec.success_criteria,
+            source=spec.source,
+            timestamp=spec.created_at,
+        )
 
-        # Sync actions from scheduled_deliveries if needed
+    def sync_from_state_vector(self, state_vector: StateVector) -> None:
+        """Sync goals from StateVector.
+
+        StateVector.agenda holds GoalSpec entries (the future-letters delivery
+        queue); scheduled_deliveries may embed a goal_spec. Unknown specs become
+        pending AgendaGoals; known goals keep their queue state and refresh
+        static fields (priority/description) from the spec.
+        """
+        for spec in state_vector.agenda:
+            if spec.id in self.goals:
+                goal = self.goals[spec.id]
+                goal.priority = spec.priority
+                goal.description = spec.description
+                goal.updated_at = datetime.now(UTC)
+            else:
+                self.add_goal(self._goal_from_spec(spec))
+
+        # Sync goals embedded in scheduled deliveries
         for delivery in state_vector.scheduled_deliveries:
-            if delivery.goal_spec_id and delivery.goal_spec_id not in self.goals:
-                # Could create action from delivery if needed
-                pass
+            if delivery.goal_spec and delivery.goal_spec.id not in self.goals:
+                self.add_goal(self._goal_from_spec(delivery.goal_spec))
 
     def sync_to_state_vector(self, state_vector: StateVector) -> None:
-        """Push goals/actions to StateVector"""
-        # This is called by StateVector.sync_from_agenda()
-        # StateVector handles the pull
-        pass
+        """Push goal state back to StateVector.
+
+        Conservative by design: StateVector.agenda is the future-letters
+        delivery queue owned by the delivery pipeline (Phase 3.7). We only
+        refresh fields of specs that already exist (matched by goal id) and
+        never inject autonomous goals into the delivery queue.
+        """
+        for spec in state_vector.agenda:
+            goal = self.goals.get(spec.id)
+            if goal:
+                spec.priority = goal.priority
 
     def get_stats(self) -> dict:
         """Engine statistics"""
@@ -958,7 +1024,7 @@ def create_agenda_engine(
     goal_monitor: GoalPursuitMonitor | None = None, config: AutonomyConfig | None = None
 ) -> AgendaEngine:
     """Factory function"""
-    return AgendaEngine(goal_monitor, config)
+    return AgendaEngine(config=config, goal_monitor=goal_monitor)
 
 
 if __name__ == "__main__":

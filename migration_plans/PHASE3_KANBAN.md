@@ -102,20 +102,20 @@
 - [x] **3.5.8** Integration test: full session save → restart → load continuity
 
 ### 6. AGENDA ENGINE — Extend `autonomy_core/agenda.py`
-- [ ] **3.6.1** Add `AgendaGoal` extending `Goal` with queue fields: `deadline`, `coupling_strength`, `feasibility`, `status`, `progress`, `intensity`, `urgency`, `user_value`, `computed_priority`
-- [ ] **3.6.2** Add `from_goal()` / `to_legacy_goal()` conversion for compatibility
-- [ ] **3.6.3** Implement `compute_priority(goal, state)` with formula:
+- [x] **3.6.1** Add `AgendaGoal` extending `Goal` with queue fields: `deadline`, `coupling_strength`, `feasibility`, `status`, `progress`, `intensity`, `urgency`, `user_value`, `computed_priority`
+- [x] **3.6.2** Add `from_goal()` / `to_legacy_goal()` conversion for compatibility
+- [x] **3.6.3** Implement `compute_priority(goal, state)` with formula:
   - `deadline_urgency * 0.30 + intensity * 0.25 + coupling_strength * 0.20 + feasibility * 0.10 + user_value * 0.15`
-- [ ] **3.6.4** Implement `AgendaEngine` class:
-  - [ ] Goal management: `add_goal`, `remove_goal`, `update_goal`, `get_active_goals`, `get_goals_by_source/motive`
-  - [ ] Reprioritization: `reprioritize(state)` → rebuild action heap
-  - [ ] Action queue: `add_action`, `add_actions_for_goal`, `pop_next_action`, `requeue_action` (ThreeFilter deferral)
-  - [ ] ThreeFilter integration: `to_action_plan(action)` → `ActionPlan` for governance
-  - [ ] GoalMonitor integration: `evaluate_all(state)`, `evaluate_and_decide(state)`
-  - [ ] StateVector sync: `sync_from_state_vector()`, `sync_to_state_vector()`
-  - [ ] T5.5 TTL/Escalation: `_check_ttl_and_cleanup()`, `request_clarification()`, `record_rejection()`, `get_escalated_goals()`
-- [ ] **3.6.5** Unit tests: priority formula, TTL cleanup, escalation, ThreeFilter conversion
-- [ ] **3.6.6** Integration test: AgendaEngine + GoalGenerator + GoalMonitor + ThreeFilter
+- [x] **3.6.4** Implement `AgendaEngine` class:
+  - [x] Goal management: `add_goal`, `remove_goal`, `update_goal`, `get_active_goals`, `get_goals_by_source/motive`
+  - [x] Reprioritization: `reprioritize(state)` → rebuild action heap
+  - [x] Action queue: `add_action`, `add_actions_for_goal`, `pop_next_action`, `requeue_action` (ThreeFilter deferral) — *naming: `pop_next_action()` remains the LEGACY Intent API (tick loop/core.py dependency); the AgendaAction queue API is `pop_next_action_new()`/`should_act_now_new()` until Phase 3.8 migrates the tick*
+  - [x] ThreeFilter integration: `to_action_plan(action)` → `ActionPlan` for governance *(returns governance `ActionPlan` with success_criteria/goal_source metadata; well-formed plans PASS the full gate)*
+  - [x] GoalMonitor integration: `evaluate_all(state)`, `evaluate_and_decide(state)`
+  - [x] StateVector sync: `sync_from_state_vector()`, `sync_to_state_vector()`
+  - [x] T5.5 TTL/Escalation: `_check_ttl_and_cleanup()`, `request_clarification()`, `record_rejection()`, `get_escalated_goals()`
+- [x] **3.6.5** Unit tests: priority formula, TTL cleanup, escalation, ThreeFilter conversion *(tests/test_agenda_extension.py — 71 tests)*
+- [x] **3.6.6** Integration test: AgendaEngine + GoalGenerator + GoalMonitor + ThreeFilter *(tests/integration/test_phase3_agenda_integration.py — 7 tests)*
 
 ### 7. DELIVERY PIPELINE INTEGRATION — Extend `future_letters/pipeline.py`
 - [ ] **3.7.1** Update `CreateGoalStep` to use `AutonomousGoalGenerator.create_goal(spec)` (FL-002 Variant V)
