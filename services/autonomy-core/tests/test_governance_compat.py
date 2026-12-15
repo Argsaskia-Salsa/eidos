@@ -313,7 +313,26 @@ class TestSpecTypeCompleteness:
     def test_enum_value_sets(self):
         assert {v.name for v in CheckStatus} == {"PASS", "FAIL", "ERROR"}
         assert {v.name for v in InvariantStatus} == {"HOLDS", "VIOLATED", "ERROR"}
-        assert {v.name for v in SandboxMode} == {"NONE", "READ_ONLY", "RESTRICTED", "FULL"}
+        # Phase 4.10 (§4.10.6) intentionally extends SandboxMode with the
+        # in-process execution taxonomy (G1 §2); legacy members unchanged.
+        assert {v.name for v in SandboxMode} == {
+            "NONE",
+            "READ_ONLY",
+            "RESTRICTED",
+            "FULL",
+            "ISOLATED",
+            "DRY_RUN",
+        }
+        # Phase 4.10 (§4.10.5) extends ReversibilityLevel with the
+        # three-class EffectGateway approval taxonomy; legacy members unchanged.
+        assert {v.name for v in ReversibilityLevel} == {
+            "FULLY_REVERSIBLE",
+            "PARTIALLY_REVERSIBLE",
+            "IRREVERSIBLE",
+            "COMPENSABLE",
+            "REVERSIBLE_SOFT",
+            "REVERSIBLE_HARD",
+        }
         assert ReversibilityLevel.IRREVERSIBLE.value == "irreversible"
         assert EffectType.FILE_OP.value == "file_op"
         assert EffectType.PROCESS_SPAWN.value == "process_spawn"

@@ -21,6 +21,8 @@ from autonomy_core.governance.types import (
     ActionType,
     Effect,
     EffectType,
+    GateCheckResult,
+    GateResult,
     ReversibilityLevel,
     ReversibilitySpec,
     ResourceCost,
@@ -30,6 +32,72 @@ from autonomy_core.governance.types import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# PHASE 4.10 — REVERSIBILITY / SANDBOX CLASSIFICATION (plan §4.10.5-4.10.6)
+#
+# tools.yaml (single policy source, G1 §8) keeps the legacy taxonomy
+# (FULLY_REVERSIBLE / PARTIALLY_REVERSIBLE / COMPENSABLE / IRREVERSIBLE and
+# NONE / READ_ONLY / RESTRICTED / FULL). The EffectGateway approval flow
+# (§4.9.4) and G1 §2 in-process execution reason in the three/four-class
+# taxonomy below; these maps are the canonical bridge, fail-closed on
+# unknown input.
+# ============================================================================
+
+REVERSIBILITY_CLASS_MAP: dict[ReversibilityLevel, ReversibilityLevel] = {
+    ReversibilityLevel.FULLY_REVERSIBLE: ReversibilityLevel.REVERSIBLE_SOFT,
+    ReversibilityLevel.PARTIALLY_REVERSIBLE: ReversibilityLevel.REVERSIBLE_SOFT,
+    ReversibilityLevel.COMPENSABLE: ReversibilityLevel.REVERSIBLE_HARD,
+    ReversibilityLevel.IRREVERSIBLE: ReversibilityLevel.IRREVERSIBLE,
+    ReversibilityLevel.REVERSIBLE_SOFT: ReversibilityLevel.REVERSIBLE_SOFT,
+    ReversibilityLevel.REVERSIBLE_HARD: ReversibilityLevel.REVERSIBLE_HARD,
+}
+
+SANDBOX_CLASS_MAP: dict[SandboxMode, SandboxMode] = {
+    SandboxMode.NONE: SandboxMode.NONE,
+    SandboxMode.READ_ONLY: SandboxMode.READ_ONLY,
+    SandboxMode.RESTRICTED: SandboxMode.ISOLATED,
+    SandboxMode.FULL: SandboxMode.ISOLATED,
+    SandboxMode.ISOLATED: SandboxMode.ISOLATED,
+    SandboxMode.DRY_RUN: SandboxMode.DRY_RUN,
+}
+
+
+def _coerce_enum(enum_cls, value: Any):
+    """Best-effort coercion of a value/name string or member into ``enum_cls``."""
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str):
+        for candidate in (value, value.lower(), value.upper()):
+            try:
+                return enum_cls(candidate)
+            except ValueError:
+                continue
+    return None
+
+
+def reversibility_class(level: Any) -> ReversibilityLevel:
+    """Map any reversibility level onto the Phase 4.10 three-class taxonomy.
+
+    Fail-closed: unknown or unparseable levels classify as ``IRREVERSIBLE``
+    (the most conservative class — approval required downstream).
+    """
+    coerced = _coerce_enum(ReversibilityLevel, level)
+    if coerced is None:
+        return ReversibilityLevel.IRREVERSIBLE
+    return REVERSIBILITY_CLASS_MAP.get(coerced, ReversibilityLevel.IRREVERSIBLE)
+
+
+def sandbox_class(mode: Any) -> SandboxMode:
+    """Map any sandbox mode onto the Phase 4.10 execution taxonomy.
+
+    Fail-closed: unknown or unparseable modes classify as ``ISOLATED``.
+    """
+    coerced = _coerce_enum(SandboxMode, mode)
+    if coerced is None:
+        return SandboxMode.ISOLATED
+    return SANDBOX_CLASS_MAP.get(coerced, SandboxMode.ISOLATED)
 
 
 # ============================================================================
@@ -1033,7 +1101,236 @@ class ToolRegistry:
 
         return True, None
 
-    def get_tool_for_action(self, action_type: ActionType) -> ToolSpec | None:
+    # ------------------------------------------------------------------
+    # Phase 4.10 — spec API (plan §4.10.3-4.10.4)
+    # ------------------------------------------------------------------
+
+    def get_tool_spec(self, name: str) -> ToolSpec | None:
+        """Get tool specification by name (plan §4.10.3 API name).
+
+        Alias of ``get()`` / ``get_tool()`` — all three resolve the same
+        registry entry; ``None`` for unknown names.
+        """
+        return self.get(name)
+
+    def validate_action_plan(self, action_plan: ActionPlan) -> tuple[bool, str | None]:
+        """Validate an action plan (plan §4.10.3 API name).
+
+        Alias of ``validate_action`` with the same fail-closed contract:
+        unknown/invalid tools, param_schema violations, and coupling or
+        approval conflicts are all rejected before execution.
+        """
+        return self.validate_action(action_plan)
+
+    def resolve_tool(self, action_plan: ActionPlan) -> ToolSpec | None:
+        """Resolve the tool spec an action plan targets.
+
+        ``tool_name`` wins when set; otherwise the plan's ``action_type`` is
+        matched (value form ``"tool_call"`` and name form ``"TOOL_CALL"``
+        both resolve). ``None`` when no registered tool matches.
+        """
+        if action_plan.tool_name:
+            return self._tools.get(action_plan.tool_name)
+        raw = action_plan.action_type
+        if isinstance(raw, ActionType):
+            return self.get_tool_for_action(raw)
+        if isinstance(raw, str):
+            try:
+                return self.get_tool_for_action(ActionType(raw))
+            except ValueError:
+                return self.get_tool_for_action(raw)  # NAME form ("TOOL_CALL")
+        return None
+
+    @staticmethod
+    def _cost_is_zero(cost: ResourceCost) -> bool:
+        return not (
+            cost.cpu_seconds
+            or cost.memory_mb
+            or cost.network_bytes
+            or cost.token_count
+            or cost.api_calls
+            or cost.custom
+        )
+
+    def estimate_cost(self, action_plan: ActionPlan) -> ResourceCost:
+        """Estimated resource cost of executing ``action_plan`` (plan §4.10.3).
+
+        Precedence:
+        1. the plan's own declared ``resource_cost`` when any component is
+           non-zero (the planner's explicit estimate wins),
+        2. otherwise the resolved tool spec's policy baseline cost,
+        3. unknown tool and no declared cost -> zero ``ResourceCost``.
+
+        ``ResourceCost.total_weight()`` of the result is the figure the
+        ResourceBudget (§4.9.5) should charge against the tick budget.
+        """
+        declared = action_plan.resource_cost
+        if declared is not None and not self._cost_is_zero(declared):
+            return declared
+        tool = self.resolve_tool(action_plan)
+        if tool is None:
+            return ResourceCost()
+        return tool.resource_cost
+
+    @staticmethod
+    def _touched_couplings(action_plan: ActionPlan) -> set[str]:
+        """Couplings an action plan acts through: its own + every effect's."""
+        touched: set[str] = set()
+        if action_plan.coupling_type:
+            touched.add(action_plan.coupling_type)
+        for effect in action_plan.effects:
+            if effect.coupling_type:
+                touched.add(effect.coupling_type)
+        return touched
+
+    @staticmethod
+    def _normalize_active_couplings(state: Any) -> dict[str, float] | None:
+        """Extract ``{coupling: intensity}`` from a state object or mapping.
+
+        Accepts ``None`` (-> ``None``, gate skipped), anything exposing an
+        ``active_couplings`` attribute (``SystemState``, ``StateVector``), or
+        a dict — either ``{"active_couplings": {...}}`` or a flat
+        ``{coupling: intensity}`` mapping. Raises ``ValueError`` on a state
+        whose couplings/intensities are not numeric mappings (fail-closed).
+        """
+        if state is None:
+            return None
+        if isinstance(state, dict):
+            mapping = state["active_couplings"] if "active_couplings" in state else state
+        else:
+            mapping = getattr(state, "active_couplings", None)
+            if mapping is None:
+                raise ValueError(
+                    f"state of type {type(state).__name__} has no 'active_couplings'"
+                )
+        if not isinstance(mapping, dict):
+            raise ValueError("active_couplings must be a mapping")
+        normalized: dict[str, float] = {}
+        for coupling, intensity in mapping.items():
+            if isinstance(intensity, bool) or not isinstance(intensity, (int, float)):
+                raise ValueError(
+                    f"active coupling intensity for '{coupling}' must be numeric, "
+                    f"got {type(intensity).__name__}"
+                )
+            normalized[str(coupling)] = float(intensity)
+        return normalized
+
+    def evaluate_coupling_gates(self, action_plan: ActionPlan, state: Any = None) -> GateResult:
+        """Evaluate coupling gates for ``action_plan`` against ``state`` (§4.10.4).
+
+        Fail-closed gate families — any failed check means the action must
+        NOT execute (EffectGateway §4.9.6 consumes this result):
+
+        - ``tool_exists``: the plan resolves to a registered tool spec.
+        - ``blocked_coupling``: no touched coupling appears in the tool's or
+          its sandbox's ``blocked_couplings``.
+        - ``required_coupling``: when the tool declares ``required_couplings``,
+          the plan's coupling_type must be one of them.
+        - ``allowed_coupling``: when the tool's sandbox enumerates
+          ``allowed_couplings``, every touched coupling must be listed.
+        - ``state_coupling``: when ``state`` is provided, every touched
+          coupling must be active (intensity > 0) in ``state.active_couplings``
+          — an action must be grounded in a coupling the system actually
+          carries. ``state=None`` skips this gate (recorded as passed with a
+          reason); a malformed state raises ``ValueError``.
+
+        Touched couplings = ``action_plan.coupling_type`` plus every
+        ``effect.coupling_type`` declared on the plan.
+        """
+        checks: list[GateCheckResult] = []
+        action_id = getattr(action_plan, "action_id", "") or ""
+
+        def add_family(gate: str, failures: list[tuple[str | None, str]], ok_reason: str = ""):
+            if failures:
+                for coupling, reason in failures:
+                    checks.append(
+                        GateCheckResult(gate=gate, passed=False, coupling=coupling, reason=reason)
+                    )
+            else:
+                checks.append(GateCheckResult(gate=gate, passed=True, reason=ok_reason))
+
+        # Gate 1: the plan must resolve to a registered tool.
+        tool = self.resolve_tool(action_plan)
+        if tool is None:
+            add_family(
+                "tool_exists",
+                [
+                    (
+                        None,
+                        f"unknown tool '{action_plan.tool_name or action_plan.action_type}'",
+                    )
+                ],
+            )
+            return GateResult(action_id=action_id, checks=checks)
+        add_family("tool_exists", [], ok_reason=f"resolved to '{tool.name}'")
+
+        touched = sorted(self._touched_couplings(action_plan))
+
+        # Gate 2: blocked couplings (tool-level + sandbox-level).
+        blocked = set(tool.blocked_couplings) | set(tool.sandbox.blocked_couplings)
+        add_family(
+            "blocked_coupling",
+            [
+                (coupling, f"tool '{tool.name}' blocks coupling '{coupling}'")
+                for coupling in touched
+                if coupling in blocked
+            ],
+            ok_reason="no blocked coupling touched",
+        )
+
+        # Gate 3: required couplings (plan's coupling_type must qualify).
+        if tool.required_couplings:
+            required_failures: list[tuple[str | None, str]] = []
+            if action_plan.coupling_type not in tool.required_couplings:
+                required_failures.append(
+                    (
+                        action_plan.coupling_type,
+                        f"tool '{tool.name}' requires coupling in {tool.required_couplings}",
+                    )
+                )
+            add_family("required_coupling", required_failures, ok_reason="required coupling met")
+        else:
+            add_family(
+                "required_coupling", [], ok_reason="tool declares no required couplings"
+            )
+
+        # Gate 4: sandbox allowed couplings (every touched coupling listed).
+        allowed = tool.sandbox.allowed_couplings
+        if allowed:
+            add_family(
+                "allowed_coupling",
+                [
+                    (coupling, f"coupling '{coupling}' not in sandbox allow-list of '{tool.name}'")
+                    for coupling in touched
+                    if coupling not in allowed
+                ],
+                ok_reason="all touched couplings allowed",
+            )
+        else:
+            add_family("allowed_coupling", [], ok_reason="sandbox declares no allow-list")
+
+        # Gate 5: state grounding — touched couplings must be active in state.
+        active = self._normalize_active_couplings(state)
+        if active is None:
+            add_family("state_coupling", [], ok_reason="no state provided (gate skipped)")
+        else:
+            add_family(
+                "state_coupling",
+                [
+                    (
+                        coupling,
+                        f"coupling '{coupling}' not active in state "
+                        f"(intensity {active.get(coupling, 0.0)})",
+                    )
+                    for coupling in touched
+                    if active.get(coupling, 0.0) <= 0.0
+                ],
+                ok_reason="all touched couplings active in state",
+            )
+
+        return GateResult(action_id=action_id, checks=checks)
+
+    def get_tool_for_action(self, action_type: ActionType | str) -> ToolSpec | None:
         """Get tool spec for an action type (if registered).
 
         Accepts enum members, enum value strings ("tool_call") and enum

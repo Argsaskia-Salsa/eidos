@@ -111,6 +111,64 @@ class ThreeFilterResult:
 
 
 # ============================================================================
+# COUPLING GATE TYPES (Phase 4.10 — ToolRegistry.evaluate_coupling_gates)
+# ============================================================================
+
+
+@dataclass
+class GateCheckResult:
+    """Result of a single coupling gate check.
+
+    One check family is evaluated per gate concern (tool existence, blocked /
+    required / allowed couplings, state grounding). A ``passed=True`` check
+    carrying a ``reason`` marks a deliberately skipped gate (e.g. no state
+    provided to evaluate against).
+    """
+
+    gate: str
+    passed: bool
+    coupling: str | None = None
+    reason: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "gate": self.gate,
+            "passed": self.passed,
+            "coupling": self.coupling,
+            "reason": self.reason,
+        }
+
+
+@dataclass
+class GateResult:
+    """Aggregated result of coupling gate evaluation (plan §4.10.4).
+
+    ``passed`` is derived: True only when every check passed. An empty check
+    list passes vacuously — ``ToolRegistry.evaluate_coupling_gates`` always
+    emits at least one check, so this only matters for hand-built results.
+    """
+
+    action_id: str = ""
+    checks: list[GateCheckResult] = field(default_factory=list)
+    evaluated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def passed(self) -> bool:
+        return all(check.passed for check in self.checks)
+
+    def failed_checks(self) -> list[GateCheckResult]:
+        return [check for check in self.checks if not check.passed]
+
+    def to_dict(self) -> dict:
+        return {
+            "action_id": self.action_id,
+            "passed": self.passed,
+            "checks": [check.to_dict() for check in self.checks],
+            "evaluated_at": self.evaluated_at.isoformat(),
+        }
+
+
+# ============================================================================
 # TOOL REGISTRY TYPES (ported from coupling_architecture.tool_registry)
 # ============================================================================
 
@@ -175,6 +233,13 @@ class ReversibilityLevel(StrEnum):
     PARTIALLY_REVERSIBLE = "partially_reversible"
     IRREVERSIBLE = "irreversible"
     COMPENSABLE = "compensable"
+    # Phase 4.10 taxonomy (plan §4.10.5) — the three-class view used by the
+    # EffectGateway approval flow (§4.9.4: approval for REVERSIBLE_HARD /
+    # IRREVERSIBLE tools). Legacy levels map onto these via
+    # ``tool_registry.reversibility_class()``; tools.yaml keeps the legacy
+    # values (single policy source, G1 §8).
+    REVERSIBLE_SOFT = "reversible_soft"  # undoable automatically, no approval
+    REVERSIBLE_HARD = "reversible_hard"  # undoable with effort/cost; approval optional
 
 
 @dataclass
@@ -196,6 +261,10 @@ class SandboxMode(StrEnum):
     READ_ONLY = "read_only"
     RESTRICTED = "restricted"
     FULL = "full"
+    # Phase 4.10 taxonomy (plan §4.10.6, G1 §2 in-process execution) —
+    # ``tool_registry.sandbox_class()`` maps legacy modes onto this view.
+    ISOLATED = "isolated"  # effects fully virtualized (FS/network isolation)
+    DRY_RUN = "dry_run"  # effects simulated only; nothing real is executed
 
 
 @dataclass

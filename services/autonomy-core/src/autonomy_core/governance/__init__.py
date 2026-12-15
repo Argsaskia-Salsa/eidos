@@ -17,6 +17,9 @@ from .types import (
     FilterVerdict,
     FilterResult,
     ThreeFilterResult,
+    # Coupling gate types (Phase 4.10)
+    GateCheckResult,
+    GateResult,
     # Tool Registry types
     EffectType,
     Effect,
@@ -75,7 +78,16 @@ from .invariants import (
     get_invariant_enforcer,
     reset_invariant_registry,
 )
-from .tool_registry import ToolRegistry, get_tool_registry, reset_tool_registry, validate_params
+from .tool_registry import (
+    REVERSIBILITY_CLASS_MAP,
+    SANDBOX_CLASS_MAP,
+    ToolRegistry,
+    get_tool_registry,
+    reset_tool_registry,
+    reversibility_class,
+    sandbox_class,
+    validate_params,
+)
 from .maat import MaatGovernance, GovernanceConfig, get_maat_governance, setup_governance_in_core
 from .engine import GovernanceEngine, EthicsGate, EthicsResult, FilterResultLegacy, ThreeFilterLegacy
 
@@ -133,6 +145,13 @@ __all__ = [
     "get_tool_registry",
     "reset_tool_registry",
     "validate_params",
+    # Coupling gate types (Phase 4.10)
+    "GateCheckResult",
+    "GateResult",
+    "REVERSIBILITY_CLASS_MAP",
+    "SANDBOX_CLASS_MAP",
+    "reversibility_class",
+    "sandbox_class",
     # Voice Contract
     "ConstraintType",
     "ConstraintScope",
