@@ -35,11 +35,13 @@ def scheduler(temp_config):
 
 
 @pytest.fixture
-def pipeline(temp_config, scheduler):
-    return create_delivery_pipeline(temp_config, scheduler)
+def pipeline(temp_config, scheduler, template_content_generator):
+    return create_delivery_pipeline(
+        temp_config, scheduler, content_generator=template_content_generator
+    )
 
 
-def test_full_schedule_deliver_compact_cycle(temp_config, scheduler, pipeline):
+async def test_full_schedule_deliver_compact_cycle(temp_config, scheduler, template_content_generator):
     """Test full cycle: schedule -> get_due -> deliver -> compact."""
     from unittest.mock import MagicMock
 
@@ -99,7 +101,11 @@ def test_full_schedule_deliver_compact_cycle(temp_config, scheduler, pipeline):
 
     # Create pipeline with mock generator
     from future_letters.pipeline import create_delivery_pipeline
-    test_pipeline = create_delivery_pipeline(temp_config, scheduler, goal_generator=mock_generator)
+    test_pipeline = create_delivery_pipeline(
+        temp_config, scheduler,
+        goal_generator=mock_generator,
+        content_generator=template_content_generator,
+    )
 
     # Deliver each due delivery (only 1 should be due)
     for delivery in due:
@@ -120,7 +126,7 @@ def test_full_schedule_deliver_compact_cycle(temp_config, scheduler, pipeline):
         )
 
         ctx = DeliveryContext(decision=decision, config=temp_config, scheduler=scheduler, goal_generator=mock_generator)
-        result = test_pipeline.run(ctx)
+        result = await test_pipeline.run(ctx)
 
         assert result.success is True
         assert result.letter_type == delivery.letter_type
@@ -140,7 +146,7 @@ def test_full_schedule_deliver_compact_cycle(temp_config, scheduler, pipeline):
     assert summary["total"] >= 1
 
 
-def test_cron_simulation(temp_config, scheduler, pipeline):
+async def test_cron_simulation(temp_config, scheduler, pipeline):
     """Simulate cron timer triggering at scheduled times."""
     # Morning delivery (08:00)
     morning = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
@@ -184,7 +190,7 @@ def test_cron_simulation(temp_config, scheduler, pipeline):
     )
 
     ctx = DeliveryContext(decision=delivery_decision, config=temp_config, scheduler=scheduler)
-    result = pipeline.run(ctx)
+    result = await pipeline.run(ctx)
 
     assert result.success is True
     scheduler.record_delivery(decision.letter_type, delivery_decision)
@@ -194,7 +200,7 @@ def test_cron_simulation(temp_config, scheduler, pipeline):
     assert decision2.should_deliver is False
 
 
-def test_pre_session_verification(temp_config, scheduler, pipeline):
+async def test_pre_session_verification(temp_config, scheduler, pipeline):
     """Test pre-session verification creates verification.md."""
     # Create a state with CRITICAL condition
     state = SystemState(
@@ -236,7 +242,7 @@ def test_pre_session_verification(temp_config, scheduler, pipeline):
     )
 
     ctx = DeliveryContext(decision=delivery_decision, config=temp_config, scheduler=scheduler)
-    result = pipeline.run(ctx)
+    result = await pipeline.run(ctx)
 
     assert result.success is True
     scheduler.record_delivery(decision.letter_type, delivery_decision)
@@ -306,7 +312,7 @@ def test_notes_compaction_integration(temp_config):
     assert summary_after["by_state"].get("PENDING", 0) == 5
 
 
-def test_multiple_critical_conditions_delivery(temp_config, scheduler, pipeline):
+async def test_multiple_critical_conditions_delivery(temp_config, scheduler, pipeline):
     """Test delivery when multiple CRITICAL conditions exist."""
     state = SystemState(
         timestamp=datetime.now(UTC),
@@ -347,12 +353,12 @@ def test_multiple_critical_conditions_delivery(temp_config, scheduler, pipeline)
     )
 
     ctx = DeliveryContext(decision=delivery_decision, config=temp_config, scheduler=scheduler)
-    result = pipeline.run(ctx)
+    result = await pipeline.run(ctx)
 
     assert result.success is True
 
 
-def test_cooldown_prevents_duplicate_delivery(temp_config, scheduler, pipeline):
+async def test_cooldown_prevents_duplicate_delivery(temp_config, scheduler, pipeline, template_content_generator):
     """Test that cooldown prevents duplicate delivery of same type."""
     from unittest.mock import MagicMock
 
@@ -391,7 +397,11 @@ def test_cooldown_prevents_duplicate_delivery(temp_config, scheduler, pipeline):
 
     # Create pipeline with mock generator
     from future_letters.pipeline import create_delivery_pipeline
-    test_pipeline = create_delivery_pipeline(temp_config, scheduler, goal_generator=mock_generator)
+    test_pipeline = create_delivery_pipeline(
+        temp_config, scheduler,
+        goal_generator=mock_generator,
+        content_generator=template_content_generator,
+    )
 
     delivery_decision = DeliveryDecision(
         should_deliver=True,
@@ -408,7 +418,7 @@ def test_cooldown_prevents_duplicate_delivery(temp_config, scheduler, pipeline):
     )
 
     ctx = DeliveryContext(decision=delivery_decision, config=temp_config, scheduler=scheduler, goal_generator=mock_generator)
-    result1 = test_pipeline.run(ctx)
+    result1 = await test_pipeline.run(ctx)
     assert result1.success is True
 
     scheduler.record_delivery(decision1.letter_type, delivery_decision)
@@ -428,3 +438,99 @@ def test_cooldown_prevents_duplicate_delivery(temp_config, scheduler, pipeline):
     # Should fall through to no delivery (or scheduled if in window)
     # The test state has no scheduled time, so no delivery
     assert decision3.should_deliver is False or decision3.letter_type == "scheduled"
+
+
+async def test_scheduler_to_goal_delivered_lifecycle(
+    temp_config, recording_goal_generator, template_content_generator
+):
+    """3.7.6 integration: scheduler -> decision -> pipeline -> goal created ->
+    delivered -> goal state DELIVERED, using the real AutonomousGoalGenerator.
+
+    FL-002 Variant V: the goal generator produces GoalSpecs (the WHAT),
+    the scheduler places them (the WHEN), and the delivery pipeline creates
+    the concrete Goal only when delivery actually proceeds, then transitions
+    its state to DELIVERED.
+    """
+    from autonomy_core.goal import Goal
+
+    from future_letters.pipeline import DeliveryDecision
+
+    now = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+
+    # State triggering exactly one CRITICAL goal spec (atrophy: rate < 0.1/hr)
+    state = SystemState(
+        timestamp=now,
+        valence=0.1,
+        arousal=0.2,
+        clarity=0.8,
+        stress_level=0.1,
+        stress_source=StressSource.A_W,
+        leading_motive="strategic_A_W",
+        coupling_formation_rate=0.05,  # CRITICAL atrophy
+        ethical_A_O_idle_hours=1.0,
+        valence_gradients={"strategic_A_W": 0.3},
+        prediction_error_rate=0.1,
+        prers_scores={},
+        active_couplings={},
+    )
+
+    # Step 1: goal generator produces specs from state (Variant V "WHAT")
+    specs = recording_goal_generator.create_goal_specs(state)
+    perturbation_specs = [s for s in specs if s.letter_type == "strategic_perturbation"]
+    assert len(perturbation_specs) == 1
+    spec = perturbation_specs[0]
+
+    # Step 2: scheduler places the spec and it is due (Variant V "WHEN")
+    scheduler = create_teleological_scheduler(temp_config)
+    scheduled = scheduler.schedule(specs, now)
+    assert len(scheduled) >= 1
+
+    due = scheduler.get_due_deliveries(scheduled, now)
+    due_perturbation = [d for d in due if d.letter_type == "strategic_perturbation"]
+    assert len(due_perturbation) == 1
+    delivery = due_perturbation[0]
+
+    # Step 3: decision carries the goal spec
+    decision = DeliveryDecision(
+        should_deliver=True,
+        priority=delivery.priority,
+        reason=f"Scheduled delivery for {delivery.letter_type}",
+        letter_type=delivery.letter_type,
+        priority_override=spec.priority,
+        letter_id=f"{delivery.letter_type}_{delivery.trigger_hash}",
+        trigger_hash=delivery.trigger_hash,
+        state="PENDING",
+        cooldown_remaining_hours=delivery.cooldown_remaining_hours,
+        cooldown_hours=0.0,
+        goal_to_create=spec,
+    )
+
+    # Step 4: pipeline executes with the real (recording) goal generator
+    pipeline = create_delivery_pipeline(
+        temp_config, scheduler,
+        goal_generator=recording_goal_generator,
+        content_generator=template_content_generator,
+    )
+    ctx = DeliveryContext(
+        decision=decision,
+        config=temp_config,
+        scheduler=scheduler,
+        goal_generator=recording_goal_generator,
+    )
+
+    result = await pipeline.run(ctx)
+
+    # Goal created from the spec by the real generator
+    assert result.success is True
+    assert isinstance(ctx.goal, Goal)
+    assert ctx.goal.id == f"goal_{spec.id}"
+    assert decision.goal_id == ctx.goal.id
+
+    # Delivered: letter written to notes + scheduler cooldown recorded
+    letters = parse_letters(config=temp_config)
+    assert len(letters) == 1
+    assert letters[0]["state"] == "DELIVERED"
+    assert scheduler.get_metrics_summary()["delivery_count"] == 1
+
+    # Goal state transitioned to DELIVERED (3.7.3 contract)
+    assert recording_goal_generator.state_updates == [(ctx.goal.id, "DELIVERED")]

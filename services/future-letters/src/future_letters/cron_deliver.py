@@ -12,6 +12,7 @@ from future_letters.config import FutureLettersConfig
 from future_letters.scheduler import create_teleological_scheduler
 from future_letters.mcp_server import _get_pipeline, DeliveryContext
 from future_letters.pipeline import DeliveryPipeline
+from autonomy_core.goal import create_goal_generator
 from eidos_shared.types import DeliveryDecision, DeliveryPriority, GoalPriority, GoalSpec
 from eidos_shared.llm_gateway_client import SharedLLMGateway
 
@@ -31,7 +32,11 @@ async def main() -> None:
     llm_gateway = SharedLLMGateway(config.create_gateway_config())
     await llm_gateway.initialize()
 
-    pipe = DeliveryPipeline(config=config, scheduler=scheduler)
+    # Wire the real AutonomousGoalGenerator so deliveries create goals
+    # (FL-002 Variant V: goal state transitions to DELIVERED via RecordDeliveryStep)
+    pipe = DeliveryPipeline(
+        config=config, scheduler=scheduler, goal_generator=create_goal_generator()
+    )
 
     try:
         for d in due:

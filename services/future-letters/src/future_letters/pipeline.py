@@ -73,13 +73,9 @@ class CreateGoalStep(DeliveryStep):
 
         try:
             spec = ctx.decision.goal_to_create
-
-            if ctx.decision.goal_id:
-                goal = goal_generator.create_goal(spec)
-                ctx.goal = goal
-            else:
-                goal = goal_generator.create_goal(spec)
-                ctx.goal = goal
+            goal = goal_generator.create_goal(spec)
+            ctx.goal = goal
+            if not ctx.decision.goal_id:
                 ctx.decision.goal_id = goal.id
         except Exception as e:
             ctx.error = f"CreateGoalStep failed: {e}"
