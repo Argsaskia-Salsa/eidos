@@ -6,22 +6,29 @@ Evaluates progress toward autonomous goals, decides whether to continue,
 modify, or abandon goals. Integrates with MotiveHierarchy for leading motive context.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from autonomy_core.goal import Goal, GoalPriority
-else:
-    # Runtime fallbacks for type hints
-    class GoalPriority:
-        LOW = 1
-        MEDIUM = 2
-        HIGH = 3
-        CRITICAL = 4
+from eidos_shared.types import GoalPriority
 
+from autonomy_core.meaning import Episode, create_episode
+
+if TYPE_CHECKING:
+    from autonomy_core.goal import Goal
+else:
+    # Runtime fallback for type hints only (Goal is used in annotations as string)
     Goal = object
+
+
+def _priority_is_critical(priority: object) -> bool:
+    """True if priority is CRITICAL — tolerates enum members, raw ints, and junk."""
+    try:
+        return GoalPriority(priority) is GoalPriority.CRITICAL
+    except (ValueError, TypeError):
+        return str(priority) == "GoalPriority.CRITICAL"
 
 
 class GoalStatus(StrEnum):
@@ -217,8 +224,6 @@ def _check_success_criteria(goal: "Goal", state: CouplingState) -> bool:
 
     if "formation rate" in criteria and ">" in criteria:
         # Extract target rate - look for > X.X/hr pattern
-        import re
-
         match = re.search(r">\s*([\d.]+)\s*/hr", criteria)
         if match:
             target = float(match.group(1))
@@ -226,8 +231,6 @@ def _check_success_criteria(goal: "Goal", state: CouplingState) -> bool:
 
     if "valence >" in criteria:
         # Extract exact valence threshold
-        import re
-
         match = re.search(r"valence\s*>\s*([\d.]+)", criteria)
         if match:
             target = float(match.group(1))
@@ -238,8 +241,6 @@ def _check_success_criteria(goal: "Goal", state: CouplingState) -> bool:
 
     if "error <" in criteria or "prediction error" in criteria:
         # Extract exact error threshold
-        import re
-
         match = re.search(r"error\s*<\s*([\d.]+)", criteria)
         if match:
             target = float(match.group(1))
@@ -281,7 +282,7 @@ def should_abandon_or_modify(goal: "Goal", state: CouplingState, evaluation=None
     # 1. Leading motive shift
     if state.leading_motive != goal.motive:
         # Ethical goals resist abandonment
-        if goal.motive == "ethical_A_O" and str(goal.priority) == "GoalPriority.CRITICAL":
+        if goal.motive == "ethical_A_O" and _priority_is_critical(goal.priority):
             return Decision(
                 action="modify",
                 reason=f"Leading motive shifted to {state.leading_motive}, but ethical goal retained with modified approach",
@@ -318,7 +319,7 @@ def should_abandon_or_modify(goal: "Goal", state: CouplingState, evaluation=None
 
     # 4. Formation rate critical for atrophy goals
     if goal.source == "atrophy" and state.formation_rate < 0.05:
-        if str(goal.priority) == "GoalPriority.CRITICAL":
+        if _priority_is_critical(goal.priority):
             return Decision(
                 action="modify",
                 reason="Critical atrophy persists — escalate perturbation",
@@ -427,22 +428,23 @@ class GoalPursuitMonitor:
 
     def create_episode_from_completed_goal(
         self, goal: "Goal", evaluation: GoalEvaluation, state: CouplingState
-    ) -> dict:
+    ) -> Episode:
         """
         Create an Episode for MeaningEngine when goal status = COMPLETED.
-        Returns episode data that can be passed to MeaningGenerationEngine.
+        Returns a real Episode (autonomy_core.meaning) that can be fed
+        directly to MeaningGenerationEngine.process_episode().
         """
-        return {
-            "goal_id": goal.id,
-            "goal_source": goal.source,
-            "motive": goal.motive,
-            "start_time": goal.timestamp,
-            "end_time": datetime.now(UTC),
-            "coupling_states": [evaluation.coupling_indicators],
-            "outcome": evaluation.status.value,
-            "final_progress": evaluation.progress_score,
-            "success_criteria_met": evaluation.status == GoalStatus.COMPLETED,
-        }
+        return create_episode(
+            goal_id=goal.id,
+            goal_source=goal.source,
+            motive=goal.motive,
+            start_time=goal.timestamp,
+            end_time=datetime.now(UTC),
+            coupling_states=[evaluation.coupling_indicators],
+            outcome=evaluation.status.value,
+            final_progress=evaluation.progress_score,
+            success_criteria_met=evaluation.status == GoalStatus.COMPLETED,
+        )
 
 
 # ============================================================================
