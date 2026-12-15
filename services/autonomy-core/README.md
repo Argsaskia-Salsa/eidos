@@ -282,6 +282,55 @@ tick; a failing dream handler never fails the tick.
 Tests: `tests/integration/test_phase4_tick_integration.py` (29 E2E tests,
 87% module coverage)
 
+## Counterfactual Patch & Mayumi Review (Phase 4.11)
+
+`autonomy_core/counterfactual.py` — **CounterfactualPatch**: generates
+counterfactual alternatives of an action plan and ranks them by expected
+free energy.
+
+| Method | Contract |
+|---|---|
+| `generate_counterfactuals(action_plan, state, n=5)` | `n` deterministic variants (skip / soften / intensify / delay / reverse / sandbox / approval / selective, cycled + seeded jitter); the source plan is never mutated |
+| `evaluate_counterfactual(plan, state)` | `EvaluationResult` — valence / risk / ethical scores + `ExpectedFreeEnergy` decomposition via the 4.8 forward model (`build_forward_model` + 53-dim `SurfaceEncoder`) |
+| `rank_counterfactuals(plans, state)` | sorted by `G` ascending; plans below the ethical demotion floor (0.25) are pushed to the end (fail-closed); ranks assigned 0..n-1 |
+
+Ranking uses the canonical Phase 4.14 in-service
+`expected_free_energy.ExpectedFreeEnergy` (`G = pragmatic risk + epistemic
+ambiguity`, ambiguity floor 0.1); a predict-learn 4.8 EFE instance is
+accepted interchangeably (identical decomposition — contract-tested).
+`predict_learn` is a fail-soft import: without it, built-in surrogate
+forward model + 10-dim encoder stand in (standalone checkouts keep working).
+
+`identity/mayumi_review.py` — **MayumiReview** (G1 §6): meta-coupling review
+of rewiring proposals before application (Phase 5:
+`RewiringController.propose_rewire()` calls `review_rewire_proposal()` first).
+
+- `RewireProposal`: `proposal_id`, `coupling_id`, `change_type`,
+  `current/proposed_strength`, `rationale`, `ethical_A_O_impact`, `voice_id`.
+- `review_rewire_proposal(proposal, soul_manager, stress_detector)` →
+  `ReviewResult` (`approve` / `modify` / `reject`, `modified_proposal`,
+  `confidence`, `reasoning`, `prers_modulation`).
+- **Hard floor:** `ethical_A_O_impact < -0.5` → reject (G4).
+- **Safety rules:** strengthening `ethical_A_O` always approves; weakening it
+  under high A_O stress (≥ 0.6) rejects, otherwise modifies (dampened to half
+  the change).
+- **Score path:** `0.5·impact + 0.25·(1-|Δ|) + 0.15·(1-stress) + 0.10·PRER-7`
+  → approve ≥ 0.5, modify ≥ 0.25, else reject (thresholds mirror
+  `thresholds.yaml` `mayumi:` section).
+- **PRERS modulation (PRER-7 / PRER-9, indices from the canonical
+  `eidos_shared.types.PRERS_DIMENSIONS`):** PRER-7 boosts approval confidence;
+  PRER-9 scales thresholds (caution). Read from `SOULManager.get_signature()`
+  fail-soft (neutral 1/√11); stress levels read read-only from
+  `CouplingStressDetector.compute_channel_levels()`.
+- **Rate limit:** ≤ 1 approval per coupling per hour (thresholds.yaml
+  `mayumi.rate_limit_per_hour`); excess approvals downgrade to modify.
+- The Phase 4.11 `RewireProposal` is distinct from the legacy Phase 2
+  `identity.rewiring.RewireProposal` (untouched for backward compat).
+
+Tests: `tests/reality_grounding/test_counterfactual.py` (54 tests, 96%
+module coverage) + `identity/tests/test_mayumi_review.py` (49 tests, 99%
+module coverage)
+
 ## Installation
 
 ```bash

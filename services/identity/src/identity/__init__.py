@@ -3,12 +3,13 @@
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
 from identity.dream import DreamCycle, DreamResult
+from identity.mayumi_review import MayumiReview, ReviewDecision, ReviewResult
 from identity.rewiring import (
     RewireProposal,
     RewireResult,
     RewiringMetrics,
-    get_metrics,
     export_metrics,
+    get_metrics,
     import_metrics,
 )
 from identity.soul import SoulManager
@@ -22,13 +23,16 @@ __all__ = [
     "DreamCycle",
     "DreamResult",
     "IdentityConfig",
+    "MayumiReview",
+    "ReviewDecision",
+    "ReviewResult",
     "RewireProposal",
     "RewireResult",
     "RewiringMetrics",
-    "get_metrics",
-    "export_metrics",
-    "import_metrics",
     "SOULManager",
     "SoulManager",
     "SynthesisResult",
+    "export_metrics",
+    "get_metrics",
+    "import_metrics",
 ]
