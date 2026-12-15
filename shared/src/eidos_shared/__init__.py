@@ -3,6 +3,7 @@ from eidos_shared.events import Event, EventType
 from eidos_shared.logging import setup_logging
 from eidos_shared.mcp import MCPClient, create_mcp_server
 from eidos_shared.types import (
+    PRERS_DIMENSIONS,
     AcceptorScore,
     ApperceptionMode,
     ApperceptionResult,
@@ -11,6 +12,7 @@ from eidos_shared.types import (
     DeliveryPriority,
     GoalPriority,
     GoalSpec,
+    IntentType,
     PreventivePlan,
     ScheduledDelivery,
     StressSignal,
@@ -21,6 +23,7 @@ from eidos_shared.types import (
 )
 
 __all__ = [
+    "PRERS_DIMENSIONS",
     "AcceptorScore",
     "ApperceptionMode",
     "ApperceptionResult",
@@ -32,6 +35,7 @@ __all__ = [
     "EventType",
     "GoalPriority",
     "GoalSpec",
+    "IntentType",
     "MCPClient",
     "PreventivePlan",
     "ScheduledDelivery",

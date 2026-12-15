@@ -59,6 +59,33 @@ quality from per-tool running history and measures actual outcomes.
 
 Tests: `tests/reality_grounding/test_reality_testing.py`
 
+## Social Model (Phase 4.3)
+
+`autonomy_core.social_model` — A↔O grounding: predicts social interaction
+quality from per-intent-type running history and measures actual outcomes.
+
+- **`SocialModel`** — per-intent `IntentStats` tracking (EWMA, alpha=0.1) over the
+  7-category `IntentType` taxonomy (`eidos_shared.types`: COORDINATE, REQUEST, INFORM,
+  DELEGATE, NEGOTIATE, SOCIAL_BOND, UNKNOWN), `classify_intent(action_plan)`
+  (keyword + explicit-metadata classification), `predict_coupling_quality(intent, context)`,
+  `observe_outcome(intent, success, metadata)`, `get_intent_reliability(intent)`
+  (RealityTest gating, 4.5), `get_social_coupling_report()`
+- **PRER-2 / PRER-6 modulation** — predictions scale by the agent's PRERS profile
+  (canonical 11-dimension source: `eidos_shared.types.PRERS_DIMENSIONS`, G1 §274);
+  strict validation of dimension names and scores
+- **Confidence-weighted reliability** — `w * ewma + (1 - w) * prior`, `w = n / (n + K)`;
+  zero history returns the intent prior, untracked intents return 0.5
+- **Context pipeline** — partner-reliability blend (`PARTNER_TRUST_WEIGHT`) plus
+  ambiguity/urgency/novelty penalties, clamped to [0, 1]
+- **Atomic snapshot persistence (G1 §7)** — `save_state()` / `load_state()` share the
+  single JSON snapshot with the other reality-grounding modules (temp→rename, foreign
+  sections preserved, validate-before-commit fail-soft) and prepare a Hindsight payload
+- **Config hook** — optional `social_model` section in `thresholds.yaml` overrides
+  alpha / intent_priors / confidence_samples / context_weights / prers_modulation_gain
+  (fail-soft; section not defined yet)
+
+Tests: `tests/reality_grounding/test_social_model.py`
+
 ## Installation
 
 ```bash

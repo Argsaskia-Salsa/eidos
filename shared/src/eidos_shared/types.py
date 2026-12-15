@@ -221,3 +221,39 @@ class Decision:
     action: str  # "continue" | "modify" | "abandon"
     reason: str
     suggested_modification: str | None = None
+
+
+class IntentType(StrEnum):
+    """Social intent categories for A↔O grounding (Phase 4.3 SocialModel).
+
+    Values are lowercase strings so they serialize directly into the
+    ``social_model`` snapshot section (G1 §7 Atomic Snapshot).
+    """
+
+    COORDINATE = "coordinate"    # planning/synchronizing joint action
+    REQUEST = "request"          # asking for information or action
+    INFORM = "inform"            # reporting/announcing to the other
+    DELEGATE = "delegate"        # transferring a task to the other
+    NEGOTIATE = "negotiate"      # bargaining/compromising toward agreement
+    SOCIAL_BOND = "social_bond"  # greeting/support/empathy bonding acts
+    UNKNOWN = "unknown"          # no recognizable intent pattern
+
+
+# PRERS (Psychological Reasoning and Representation Skills) — 11 dimensions.
+# Single source per PHASE4_KANBAN.md §274 / phase4_g1_decisions.md: consumed
+# by SocialModel (PRER-2/PRER-6 modulation), SOULManager, StressDetector and
+# MayumiReview. Mirrors coupling_architecture.types.PRERS_DIMENSIONS exactly
+# (Core Knowledge / ARC-AGI mapping); do not reorder — indices are load-bearing.
+PRERS_DIMENSIONS: list[str] = [
+    "PRER-1",   # Objectness (Core Knowledge: objects)
+    "PRER-2",   # Agentness (Core Knowledge: agents)
+    "PRER-3",   # Geometry (Core Knowledge: space/geometry)
+    "PRER-4",   # Topology (Core Knowledge: topology/connectedness)
+    "PRER-5",   # Numbers (Core Knowledge: number)
+    "PRER-6",   # Social (Core Knowledge: social cognition)
+    "PRER-7",   # Compositionality (ARC: combining primitives)
+    "PRER-8",   # Abstraction (ARC: rule induction)
+    "PRER-9",   # Causal (ARC-AGI-3: causal reasoning)
+    "PRER-10",  # Meta-learning / Continual (ARC-AGI-3)
+    "PRER-11",  # Recursive Self-Modeling (ARC-AGI-4)
+]
