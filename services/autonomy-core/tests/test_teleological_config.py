@@ -220,6 +220,11 @@ class TestTeleologicalYAMLLoading:
         # But it should be a new dict object
         assert config._teleological_cache is not cache_before
 
+    def test_load_teleological_alias(self):
+        """Test load_teleological() is an alias for load_teleological_config() (3.1.4)."""
+        config = AutonomyConfig()
+        assert config.load_teleological() == config.load_teleological_config()
+
 
 class TestPRERSMapping:
     """Test PRERS mapping loading."""
@@ -287,6 +292,28 @@ class TestPRERSMapping:
 
         # Epistemic should have multiple PRERs
         assert len(mapping["epistemic"]) >= 4
+
+    def test_prers_mapping_module_export(self):
+        """Test PRERS_MAPPING module attribute resolves lazily from YAML (3.1.3).
+
+        The module-level PRERS_MAPPING export is served via PEP 562 __getattr__
+        and must return the actual YAML mapping, not an empty dict.
+        """
+        import autonomy_core.teleological_config as tc
+
+        assert tc.PRERS_MAPPING == get_prers_mapping()
+        assert len(tc.PRERS_MAPPING) > 0
+        assert "atrophy" in tc.PRERS_MAPPING
+
+    def test_meaning_engine_uses_single_source(self):
+        """Test meaning.py _source_to_prers resolves from prers_mapping.yaml (3.1.3)."""
+        from autonomy_core.meaning import _source_to_prers
+
+        mapping = get_prers_mapping()
+        for source in ("atrophy", "ethical_idle", "letter_scheduled", "self_diagnostic"):
+            assert _source_to_prers(source) == mapping[source]
+        # Unknown sources keep the historical fallback
+        assert _source_to_prers("unknown_source_xyz") == ["PRER-11"]
 
 
 class TestConfigIntegration:

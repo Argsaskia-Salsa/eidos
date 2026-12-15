@@ -145,6 +145,10 @@ class AutonomyConfig(BaseServiceSettings):
 
         return self._teleological_cache
 
+    def load_teleological(self) -> dict[str, Any]:
+        """Alias for load_teleological_config() — PHASE3_KANBAN.md 3.1.4 naming."""
+        return self.load_teleological_config()
+
     # ============================================================
     # Thresholds.yaml properties
     # ============================================================

@@ -1,9 +1,16 @@
 """
 Teleological Configuration — Single Source of Truth
-Eidos Migration — Phase 3
+Eidos Migration — Phase 3 (task 3.1)
 
 All thresholds, time windows, and constants for the teleological layer.
 Import from here instead of duplicating values across modules.
+
+Placement note: PHASE3_KANBAN.md planned ``autonomy_core/config/teleological.py``,
+but this module lives at package top level because ``autonomy_core/config.py``
+(AutonomyConfig) owns that name — a subpackage and a same-named module cannot
+coexist in the same directory. Single-source semantics are preserved: runtime
+values load from ``config/teleological.yaml`` and the PRERS mapping from
+``config/prers_mapping.yaml``.
 """
 
 from dataclasses import dataclass
@@ -190,5 +197,11 @@ def get_prers_mapping(config_path: Path | None = None) -> dict:
     return _PRERS_MAPPING_CACHE
 
 
-# For backward compatibility - will be populated on first access
-PRERS_MAPPING = {}
+# Backward-compatible module-level access to PRERS_MAPPING (PEP 562).
+# Resolved lazily from config/prers_mapping.yaml on first attribute access,
+# so importing this module never requires the YAML file to exist (e.g. when
+# the package is installed without the service-root config/ directory).
+def __getattr__(name: str):
+    if name == "PRERS_MAPPING":
+        return get_prers_mapping()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

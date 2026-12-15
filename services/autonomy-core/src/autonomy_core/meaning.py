@@ -23,6 +23,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from autonomy_core.teleological_config import get_prers_mapping
+
 if TYPE_CHECKING:
     from .motive import MotiveHierarchy  # noqa: F401
 
@@ -291,24 +293,13 @@ def _extract_contexts(episode: Episode, first: dict, last: dict) -> list[str]:
 
 
 def _source_to_prers(source: str) -> list[str]:
-    """Map goal source to PRERS dimensions"""
-    mapping = {
-        "atrophy": ["PRER-11", "PRER-7", "PRER-4"],
-        "ethical_idle": ["PRER-2", "PRER-6", "PRER-9"],
-        "error_pressure": ["PRER-1", "PRER-3", "PRER-4", "PRER-7"],
-        "valence": ["PRER-11", "PRER-1", "PRER-3", "PRER-4"],
-        "prer11": ["PRER-11", "PRER-9", "PRER-10"],
-        "maintenance": ["PRER-4", "PRER-7"],
-        # Letter-specific mappings
-        "letter_scheduled": ["PRER-11", "PRER-7", "PRER-4"],
-        "verification_report": ["PRER-2", "PRER-6", "PRER-9"],
-        "meaning_sharing": ["PRER-11", "PRER-9", "PRER-10"],
-        "self_diagnostic": ["PRER-2", "PRER-6", "PRER-9", "PRER-10"],
-        # Future-Letters delivery/reflection
-        "letter_delivery": ["PRER-10", "PRER-7", "PRER-4"],
-        "letter_reflection": ["PRER-2", "PRER-6", "PRER-9", "PRER-10"],
-    }
-    return mapping.get(source, ["PRER-11"])
+    """Map goal source to PRERS dimensions.
+
+    Single source: config/prers_mapping.yaml (via get_prers_mapping, Phase 3.1.3).
+    Replaces the hardcoded dict, which had drifted from the YAML
+    (letter_scheduled carried an extra PRER-4 not present in the mapping).
+    """
+    return get_prers_mapping().get(source, ["PRER-11"])
 
 
 def _compute_confidence(episode: Episode) -> float:

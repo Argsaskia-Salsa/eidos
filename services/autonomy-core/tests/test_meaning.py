@@ -523,7 +523,7 @@ class TestContextsAndPrers:
             ("valence", ["PRER-11", "PRER-1", "PRER-3", "PRER-4"]),
             ("prer11", ["PRER-11", "PRER-9", "PRER-10"]),
             ("maintenance", ["PRER-4", "PRER-7"]),
-            ("letter_scheduled", ["PRER-11", "PRER-7", "PRER-4"]),
+            ("letter_scheduled", ["PRER-11", "PRER-7"]),  # single source: config/prers_mapping.yaml
             ("verification_report", ["PRER-2", "PRER-6", "PRER-9"]),
             ("meaning_sharing", ["PRER-11", "PRER-9", "PRER-10"]),
             ("self_diagnostic", ["PRER-2", "PRER-6", "PRER-9", "PRER-10"]),
