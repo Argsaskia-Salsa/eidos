@@ -10,12 +10,13 @@ Implements on-the-fly coupling formation with meaning extraction and validation:
 """
 
 import logging
-import numpy as np
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
+
+import numpy as np
 
 from .config import PredictLearnConfig
 from .forward_model import ForwardModel
@@ -209,7 +210,11 @@ class ContinualCouplingFormation:
             name=f"Auto-formed {coupling_type} from stress={stress_level:.2f}",
             coupling_type=coupling_type,
             parent_couplings=[max_error_coupling[0]] if max_error_coupling[0] else [],
-            trigger=f"prediction_error_{max_error_coupling[0]}" if max_error_coupling[0] else "high_stress",
+            trigger=(
+                f"prediction_error_{max_error_coupling[0]}"
+                if max_error_coupling[0]
+                else "high_stress"
+            ),
             prediction_error_context={
                 "stress_level": stress_level,
                 "max_error_coupling": max_error_coupling[0],
@@ -285,7 +290,9 @@ class ContinualCouplingFormation:
         proposal.meaning_extracted = meaning
         return FormationOutcome.COMMITTED
 
-    def _build_synthetic_features(self, proposal: CouplingProposal, stress_level: float) -> np.ndarray:
+    def _build_synthetic_features(
+        self, proposal: CouplingProposal, stress_level: float
+    ) -> np.ndarray:
         """Build synthetic ForwardFeatures for forward model simulation."""
         features = np.zeros(self.forward_model.get_input_dim(), dtype=np.float32)
 
@@ -401,7 +408,8 @@ class ContinualCouplingFormation:
         post_coherence = post.get("coherence", 1.0)
         if post_coherence < 0.5:
             logger.warning(
-                f"Rollback triggered for {proposal.id}: coherence {pre_coherence:.2f} -> {post_coherence:.2f}"
+                f"Rollback triggered for {proposal.id}: "
+                f"coherence {pre_coherence:.2f} -> {post_coherence:.2f}"
             )
             return True
 
@@ -410,7 +418,8 @@ class ContinualCouplingFormation:
         post_ethical = post.get("ethical_A_O_valence", 0.0)
         if post_ethical < -0.3:
             logger.warning(
-                f"Rollback triggered for {proposal.id}: ethical_A_O {pre_ethical:.2f} -> {post_ethical:.2f}"
+                f"Rollback triggered for {proposal.id}: "
+                f"ethical_A_O {pre_ethical:.2f} -> {post_ethical:.2f}"
             )
             return True
 
@@ -445,7 +454,9 @@ class ContinualCouplingFormation:
         """Get current status for monitoring."""
         return {
             "pending_proposals": sum(
-                1 for p in self.proposals.values() if getattr(p, "status", None) == FormationOutcome.PENDING
+                1
+                for p in self.proposals.values()
+                if getattr(p, "status", None) == FormationOutcome.PENDING
             ),
             "committed_couplings": self.committed_couplings,
             "total_proposals": len(self.proposals),
@@ -453,4 +464,255 @@ class ContinualCouplingFormation:
         }
 
 
-import numpy as np
+# ---------------------------------------------------------------------------
+# Phase 4.8: ContinualLearning — online learning with Hindsight replay buffer
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Episode:
+    """One stored experience: forward-model input features -> target state."""
+
+    features: np.ndarray
+    target: np.ndarray
+    source: str = "online"
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+class ReplayBuffer:
+    """
+    Reservoir-sampling replay buffer for Hindsight episodes (Phase 4.8).
+
+    Algorithm R: the first ``max_episodes`` items fill the reservoir; every
+    subsequent item replaces a uniformly random slot with probability
+    ``max_episodes / i``. This keeps a uniform random sample of the episode
+    stream within a fixed memory budget (default 10k episodes).
+    """
+
+    def __init__(self, max_episodes: int = 10_000, rng: np.random.Generator | None = None):
+        if max_episodes < 1:
+            raise ValueError(f"max_episodes must be >= 1, got {max_episodes}")
+        self.max_episodes = int(max_episodes)
+        self.rng = rng or np.random.default_rng()
+        self._reservoir: list[Episode] = []
+        self._seen = 0
+        self._replaced = 0
+
+    def add(self, episode: Episode) -> None:
+        """Add one episode with reservoir sampling."""
+        self._seen += 1
+        if len(self._reservoir) < self.max_episodes:
+            self._reservoir.append(episode)
+            return
+        # Algorithm R: replace slot j with probability max_episodes / i
+        j = int(self.rng.integers(0, self._seen))
+        if j < self.max_episodes:
+            self._reservoir[j] = episode
+            self._replaced += 1
+
+    def add_many(self, episodes) -> int:
+        """Add an iterable of episodes. Returns count added."""
+        count = 0
+        for episode in episodes:
+            self.add(episode)
+            count += 1
+        return count
+
+    def sample(self, n: int) -> list[Episode]:
+        """Sample n episodes uniformly (without replacement when possible)."""
+        if not self._reservoir:
+            return []
+        n = min(n, len(self._reservoir))
+        indices = self.rng.choice(len(self._reservoir), size=n, replace=False)
+        return [self._reservoir[i] for i in indices]
+
+    def clear(self) -> None:
+        """Empty the reservoir and reset counters."""
+        self._reservoir.clear()
+        self._seen = 0
+        self._replaced = 0
+
+    def __len__(self) -> int:
+        return len(self._reservoir)
+
+    @property
+    def episodes(self) -> list[Episode]:
+        """Copy of the reservoir contents."""
+        return list(self._reservoir)
+
+    def get_stats(self) -> dict:
+        return {
+            "size": len(self._reservoir),
+            "max_episodes": self.max_episodes,
+            "seen": self._seen,
+            "replaced": self._replaced,
+        }
+
+
+class ContinualLearning:
+    """
+    Continual learning over the forward model with Hindsight replay (Phase 4.8).
+
+    - Online updates: each observed transition updates the forward model and
+      is stored in the reservoir-sampled replay buffer (max 10k episodes).
+    - Hindsight ingestion: recalled memories / transitions with structured
+      ``features``/``target`` metadata enter the reservoir.
+    - Replay training: batches sampled from the reservoir keep the model from
+      catastrophically forgetting old experience.
+
+    All randomness flows through an injectable ``np.random.Generator`` so
+    behavior is reproducible under a fixed seed.
+    """
+
+    def __init__(
+        self,
+        forward_model,
+        hindsight_client=None,
+        config: PredictLearnConfig | None = None,
+        buffer: ReplayBuffer | None = None,
+        rng: np.random.Generator | None = None,
+    ):
+        self.forward_model = forward_model
+        self.hindsight_client = hindsight_client
+        self.config = config or PredictLearnConfig()
+        self.rng = rng or np.random.default_rng()
+        self.buffer = buffer or ReplayBuffer(
+            max_episodes=self.config.replay_max_episodes, rng=self.rng
+        )
+        self.batch_size = self.config.replay_batch_size
+        self.lr = self.config.learning_rate
+
+        self._episodes_stored = 0
+        self._replay_batches = 0
+        self._loss_history: list[float] = []
+
+    # -- ingestion ----------------------------------------------------------
+
+    def add_episode(self, features, target, source: str = "online") -> Episode:
+        """Store one episode in the reservoir buffer (no model update)."""
+        episode = Episode(
+            features=np.asarray(features, dtype=np.float32),
+            target=np.asarray(target, dtype=np.float32),
+            source=source,
+        )
+        self.buffer.add(episode)
+        self._episodes_stored += 1
+        return episode
+
+    def learn(self, features, target, lr: float | None = None) -> float:
+        """Online SGD update of the forward model. Returns loss."""
+        loss = self.forward_model.update(features, target, lr=lr if lr is not None else self.lr)
+        self._loss_history.append(loss)
+        if len(self._loss_history) > 1000:
+            self._loss_history = self._loss_history[-1000:]
+        return float(loss)
+
+    def step(self, features, target, lr: float | None = None) -> float:
+        """Combined online step: learn from the transition, then store it."""
+        loss = self.learn(features, target, lr)
+        self.add_episode(features, target, source="online")
+        return loss
+
+    # -- Hindsight integration ----------------------------------------------
+
+    def ingest_hindsight(self, items) -> int:
+        """Ingest recalled Hindsight items into the reservoir.
+
+        Accepts ``Transition`` objects, ``Memory`` objects whose metadata
+        carries ``features``/``target``, or plain dicts with those keys
+        (optionally nested under ``metadata``). Malformed items (missing
+        keys, dimension mismatch vs the forward model) are skipped.
+
+        Returns:
+            Number of episodes successfully ingested.
+        """
+        ingested = 0
+        for item in items or []:
+            transition = self._coerce_item(item)
+            if transition is None:
+                continue
+            features, target, source = transition
+            if features.shape[0] != self.forward_model.get_input_dim():
+                continue
+            self.add_episode(features, target, source=source)
+            ingested += 1
+        return ingested
+
+    def _coerce_item(self, item) -> tuple[np.ndarray, np.ndarray, str] | None:
+        """Extract (features, target, source) from a Hindsight item, or None."""
+        from .hindsight_client import Memory, Transition
+
+        if isinstance(item, Transition):
+            return (
+                np.asarray(item.features, dtype=np.float32),
+                np.asarray(item.target, dtype=np.float32),
+                "hindsight",
+            )
+        if isinstance(item, Memory):
+            metadata = item.metadata or {}
+            return self._coerce_item({"metadata": metadata, "source": "hindsight_memory"})
+        if isinstance(item, dict):
+            metadata = item.get("metadata") or {}
+            features = item.get("features", metadata.get("features"))
+            target = item.get("target", metadata.get("target"))
+            if features is None or target is None:
+                return None
+            return (
+                np.asarray(features, dtype=np.float32),
+                np.asarray(target, dtype=np.float32),
+                str(item.get("source", "hindsight")),
+            )
+        return None
+
+    def replay_from_hindsight(self, limit: int | None = None) -> int:
+        """Pull transitions from Hindsight and ingest them into the reservoir.
+
+        Handles both sync and async ``replay_transitions`` clients.
+        Returns the number of episodes ingested.
+        """
+        if self.hindsight_client is None:
+            return 0
+        limit = limit if limit is not None else self.batch_size * 10
+        try:
+            result = self.hindsight_client.replay_transitions(limit=limit)
+            import asyncio
+            import inspect
+
+            if inspect.iscoroutine(result):
+                try:
+                    result = asyncio.get_event_loop().run_until_complete(result)
+                except RuntimeError:
+                    result = asyncio.run(result)  # type: ignore[assignment]
+        except Exception:
+            return 0
+        return self.ingest_hindsight(result or [])
+
+    # -- replay training ------------------------------------------------------
+
+    def train_from_replay(self, batch_size: int | None = None, epochs: int = 1) -> float:
+        """Train on batches sampled from the reservoir. Returns mean loss.
+
+        Returns 0.0 when the buffer is empty (no updates performed).
+        """
+        if len(self.buffer) == 0:
+            return 0.0
+        batch_size = min(batch_size or self.batch_size, len(self.buffer))
+        losses: list[float] = []
+        for _ in range(max(1, epochs)):
+            batch = self.buffer.sample(batch_size)
+            features = np.stack([ep.features for ep in batch])
+            targets = np.stack([ep.target for ep in batch])
+            losses.append(self.learn(features, targets))
+            self._replay_batches += 1
+        return float(np.mean(losses)) if losses else 0.0
+
+    # -- introspection --------------------------------------------------------
+
+    def get_stats(self) -> dict:
+        return {
+            "episodes_stored": self._episodes_stored,
+            "buffer": self.buffer.get_stats(),
+            "replay_batches": self._replay_batches,
+            "loss_mean": float(np.mean(self._loss_history)) if self._loss_history else 0.0,
+            "recent_loss": float(self._loss_history[-1]) if self._loss_history else 0.0,
+        }
