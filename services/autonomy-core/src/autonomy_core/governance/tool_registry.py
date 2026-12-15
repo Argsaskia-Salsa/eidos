@@ -945,6 +945,11 @@ class ToolRegistry:
             raise ValueError(f"Tool '{tool.name}' already registered")
         self._tools[tool.name] = tool
 
+    @property
+    def tools(self) -> dict[str, ToolSpec]:
+        """Registered tools by name (Phase 4.1 acceptance: len == 15 from policy)."""
+        return dict(self._tools)
+
     def get(self, name: str) -> ToolSpec | None:
         """Get tool specification by name."""
         return self._tools.get(name)

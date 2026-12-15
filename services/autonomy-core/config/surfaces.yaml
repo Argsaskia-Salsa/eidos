@@ -1,0 +1,123 @@
+# Surfaces Configuration — Forward Model Input Surface (Phase 4.1, single source)
+#
+# Defines the forward model input surface: feature groups concatenated in the
+# order below form the flat input vector (dim=53). Output is the 3-dimensional
+# valence/arousal/clarity prediction.
+#
+# Consumed by: predict-learn forward model (Phase 4.8), autonomy-core config
+# validation. Feature order is authoritative — do not reorder without
+# retraining the forward model.
+# Ported from: coupling-architecture forward_model/base.py ForwardFeatures.to_array()
+
+model:
+  input_dim: 53
+  output_dim: 3
+  outputs:
+    - valence
+    - arousal
+    - clarity
+
+# Feature groups in exact concatenation order (sum of dims == input_dim == 53)
+feature_groups:
+  # Current state (6)
+  - name: state
+    description: Current affective and system state
+    features:
+      - valence
+      - arousal
+      - clarity
+      - stress_level
+      - formation_rate
+      - hours_ahead
+
+  # Valence dynamics (4)
+  - name: valence_dynamics
+    description: Valence history statistics
+    features:
+      - valence_mean
+      - valence_std
+      - valence_trend
+      - valence_skew
+
+  # Motivation context (1)
+  - name: motive
+    description: Leading motive (hashed index)
+    features:
+      - leading_motive_hash
+
+  # Goal context (7)
+  - name: goals
+    description: Active goal counts by type
+    features:
+      - active_goals_count
+      - goals_valence
+      - goals_intrinsic
+      - goals_error
+      - goals_prer11
+      - goals_ethical
+      - goals_atrophy
+
+  # Stress context (2)
+  - name: stress_context
+    description: Dominant stress channel and affected coupling count
+    features:
+      - stress_source
+      - couplings_affected
+
+  # Action context (2)
+  - name: action_context
+    description: Action type and coupling type indices
+    features:
+      - action_type
+      - action_coupling
+
+  # Action op one-hot (10) — ActionType encoding
+  - name: action_op_onehot
+    description: One-hot encoding of ActionType (TOOL_CALL..COUPLING_ADJUST)
+    features:
+      - action_type_tool_call
+      - action_type_file_op
+      - action_type_llm_reason
+      - action_type_llm_synthesize
+      - action_type_llm_decide
+      - action_type_internal
+      - action_type_voice_spawn
+      - action_type_goal_action
+      - action_type_hindsight_query
+      - action_type_coupling_adjust
+
+  # Action effects (12) — EffectType presence/magnitude encoding
+  - name: action_effects
+    description: EffectType-weighted effect vector (magnitude as weight)
+    features:
+      - effect_coupling_form
+      - effect_coupling_strengthen
+      - effect_coupling_weaken
+      - effect_coupling_dissolve
+      - effect_state_mutation
+      - effect_knowledge_write
+      - effect_knowledge_read
+      - effect_network_call
+      - effect_file_op
+      - effect_process_spawn
+      - effect_resource_alloc
+      - effect_signal_emit
+
+  # Action policy features (4)
+  - name: action_policy
+    description: Reversibility, resource cost, sandbox mode, approval flag
+    features:
+      - action_reversibility
+      - action_resource_cost
+      - action_sandbox_mode
+      - action_requires_approval
+
+  # Valence gradients (5)
+  - name: valence_gradients
+    description: Valence gradient distribution statistics
+    features:
+      - valence_grad_mean
+      - valence_grad_std
+      - valence_grad_min
+      - valence_grad_max
+      - valence_grad_skew

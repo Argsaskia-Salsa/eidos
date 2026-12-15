@@ -1,4 +1,6 @@
+import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -6,6 +8,50 @@ import yaml
 from eidos_shared.config import BaseServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
+
+from .surfaces import SurfaceConfigError, SurfacesConfig
+
+logger = logging.getLogger(__name__)
+
+# Module-level lock guarding the parse->validate->swap sequence in
+# reload_configs() so concurrent reloads cannot interleave cache swaps.
+_RELOAD_LOCK = threading.RLock()
+
+# Required top-level sections of config/thresholds.yaml (Phase 4.1 single source).
+REQUIRED_THRESHOLD_SECTIONS = (
+    "formation_thresholds",
+    "bankruptcy",
+    "drift",
+    "risk_weights",
+    "ambiguity",
+    "voice",
+    "rate_limits",
+    "coupling_precision",
+    "coupling_entropy",
+    "free_energy",
+    "predict_step",
+    "motive_step",
+    "apperception",
+    "desire_generation",
+    "goal_monitoring",
+    "mayumi",
+    "watchdog",
+    "blend_vector",
+    "ethics_gate",
+    "default_tick_interval_seconds",
+)
+
+
+class ConfigValidationError(RuntimeError):
+    """Raised when one or more configuration files fail startup validation.
+
+    Attributes:
+        issues: List of human-readable validation problems found.
+    """
+
+    def __init__(self, issues: list[str]) -> None:
+        self.issues = list(issues)
+        super().__init__("Configuration validation failed:\n- " + "\n- ".join(self.issues))
 
 
 class AutonomyConfig(BaseServiceSettings):
@@ -93,16 +139,20 @@ class AutonomyConfig(BaseServiceSettings):
 
     # New config file paths
     thresholds_path: Path = Field(
-        default=Path(__file__).parent.parent.parent / "config" / "thresholds.yaml",
+        default=Path(__file__).parents[3] / "config" / "thresholds.yaml",
         description="Path to thresholds.yaml configuration file",
     )
     stress_detector_path: Path = Field(
-        default=Path(__file__).parent.parent.parent / "config" / "stress_detector.yaml",
+        default=Path(__file__).parents[3] / "config" / "stress_detector.yaml",
         description="Path to stress_detector.yaml configuration file",
     )
     teleological_path: Path = Field(
-        default=Path(__file__).parent.parent.parent / "config" / "teleological.yaml",
+        default=Path(__file__).parents[3] / "config" / "teleological.yaml",
         description="Path to teleological.yaml configuration file",
+    )
+    surfaces_path: Path = Field(
+        default=Path(__file__).parents[3] / "config" / "surfaces.yaml",
+        description="Path to surfaces.yaml (forward model input surface, Phase 4.1)",
     )
 
     # Phase 2 governance / deployment wiring (integration lane)
@@ -131,6 +181,7 @@ class AutonomyConfig(BaseServiceSettings):
     _thresholds_cache: dict[str, Any] | None = None
     _stress_detector_cache: dict[str, Any] | None = None
     _teleological_cache: dict[str, Any] | None = None
+    _surfaces_cache: SurfacesConfig | None = None
 
     def load_teleological_config(self) -> dict[str, Any]:
         """Load and parse teleological.yaml configuration file."""
@@ -178,6 +229,43 @@ class AutonomyConfig(BaseServiceSettings):
             self._stress_detector_cache = yaml.safe_load(f) or {}
 
         return self._stress_detector_cache
+
+    # ============================================================
+    # Surfaces.yaml (Phase 4.1 — forward model input surface)
+    # ============================================================
+
+    def load_surfaces(self) -> SurfacesConfig:
+        """Load and validate the surfaces.yaml configuration (cached).
+
+        Returns:
+            Typed :class:`SurfacesConfig` (input_dim=53, 3 outputs, feature
+            groups in concatenation order).
+
+        Raises:
+            FileNotFoundError: If surfaces.yaml does not exist.
+            SurfaceConfigError: If the file is structurally invalid.
+        """
+        if self._surfaces_cache is not None:
+            return self._surfaces_cache
+        self._surfaces_cache = SurfacesConfig.from_yaml(self.surfaces_path)
+        return self._surfaces_cache
+
+    @property
+    def surfaces(self) -> SurfacesConfig:
+        """Forward model input surface definition (surfaces.yaml)."""
+        return self.load_surfaces()
+
+    @property
+    def effective_tool_policy_path(self) -> Path:
+        """Resolved path of the tool policy registry (config/policies/tools.yaml).
+
+        ``tool_policy_path`` acts as an override; the default resolves
+        relative to the service root (Phase 4.1 single source for
+        EffectGateway, ThreeFilter and ToolRegistry).
+        """
+        if self.tool_policy_path is not None:
+            return self.tool_policy_path
+        return Path(__file__).parents[3] / "config" / "policies" / "tools.yaml"
 
     # Thresholds.yaml section properties
     @property
@@ -483,19 +571,206 @@ class AutonomyConfig(BaseServiceSettings):
         """Denied goal TTL in seconds."""
         return self.teleological.get("denied_ttl_seconds", 604800)
 
+    # ============================================================
+    # Startup validation (Phase 4.1.5)
+    # ============================================================
+
+    def validate_configs(self) -> dict[str, Any]:
+        """Validate all four Phase 4 single-source configs at startup.
+
+        Loads thresholds.yaml, stress_detector.yaml, surfaces.yaml and
+        config/policies/tools.yaml fresh (bypassing caches) and checks their
+        structure. Raises :class:`ConfigValidationError` aggregating every
+        issue found; on success returns the loaded raw mappings (surfaces as
+        a typed :class:`SurfacesConfig`).
+        """
+        issues: list[str] = []
+        loaded: dict[str, Any] = {}
+
+        thresholds = self._read_yaml_or_issue(self.thresholds_path, "thresholds", issues)
+        if thresholds is not None:
+            loaded["thresholds"] = thresholds
+            _validate_thresholds_data(thresholds, issues)
+
+        stress = self._read_yaml_or_issue(self.stress_detector_path, "stress_detector", issues)
+        if stress is not None:
+            loaded["stress_detector"] = stress
+            _validate_stress_data(stress, issues)
+
+        try:
+            loaded["surfaces"] = SurfacesConfig.from_yaml(self.surfaces_path)
+        except FileNotFoundError:
+            issues.append(f"surfaces config not found: {self.surfaces_path}")
+        except SurfaceConfigError as exc:
+            issues.append(f"surfaces config invalid: {exc}")
+
+        tools = self._read_yaml_or_issue(self.effective_tool_policy_path, "tool_policies", issues)
+        if tools is not None:
+            loaded["tool_policies"] = tools
+            _validate_tools_data(tools, issues)
+
+        if issues:
+            raise ConfigValidationError(issues)
+        logger.info("Startup config validation passed for all 4 Phase 4 configs")
+        return loaded
+
+    def _read_yaml_or_issue(
+        self, path: Path, label: str, issues: list[str]
+    ) -> dict[str, Any] | None:
+        """Read a YAML file, appending to ``issues`` instead of raising."""
+        try:
+            if not path.exists():
+                issues.append(f"{label} config not found: {path}")
+                return None
+            with path.open("r", encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+            if not isinstance(data, dict):
+                issues.append(f"{label} config must be a mapping: {path}")
+                return None
+            return data
+        except yaml.YAMLError as exc:
+            issues.append(f"{label} config parse error ({path}): {exc}")
+            return None
+        except OSError as exc:
+            issues.append(f"{label} config unreadable ({path}): {exc}")
+            return None
+
+    # ============================================================
+    # Reload protocol (G1 §1 — atomic parse -> validate -> swap)
+    # ============================================================
+
     def reload_configs(self) -> None:
-        """Reload all configuration files (clears cache)."""
-        self._thresholds_cache = None
-        self._stress_detector_cache = None
-        self._teleological_cache = None
-        self.load_thresholds()
-        self.load_stress_detector_config()
-        self.load_teleological_config()
+        """Reload all configuration files atomically (clears caches).
+
+        Parses all four configs fresh, validates them, and only then swaps
+        the caches — a failing reload leaves the previous (valid) configs in
+        place and raises so the caller/watcher can log it (G1 §1).
+        """
+        with _RELOAD_LOCK:
+            thresholds = self._read_yaml_or_issue(self.thresholds_path, "thresholds", [])
+            stress = self._read_yaml_or_issue(
+                self.stress_detector_path, "stress_detector", []
+            )
+            teleological = self._read_yaml_or_issue(self.teleological_path, "teleological", [])
+            try:
+                surfaces = SurfacesConfig.from_yaml(self.surfaces_path)
+            except (FileNotFoundError, SurfaceConfigError) as exc:
+                raise ConfigValidationError([f"surfaces config invalid: {exc}"]) from exc
+
+            issues: list[str] = []
+            if thresholds is not None:
+                _validate_thresholds_data(thresholds, issues)
+            else:
+                issues.append("thresholds config missing or unreadable")
+            if stress is not None:
+                _validate_stress_data(stress, issues)
+            else:
+                issues.append("stress_detector config missing or unreadable")
+            if teleological is None:
+                issues.append("teleological config missing or unreadable")
+            if issues:
+                raise ConfigValidationError(issues)
+
+            # All parsed and valid — atomic swap.
+            self._thresholds_cache = thresholds
+            self._stress_detector_cache = stress
+            self._teleological_cache = teleological
+            self._surfaces_cache = surfaces
+            logger.info(
+                "Configs reloaded and validated (thresholds, stress, teleological, surfaces)"
+            )
+
+
+def _validate_thresholds_data(data: dict[str, Any], issues: list[str]) -> None:
+    """Check thresholds.yaml structure: all required sections present."""
+    for section in REQUIRED_THRESHOLD_SECTIONS:
+        if section not in data:
+            issues.append(f"thresholds.yaml missing required section: {section}")
+    tick_interval = data.get("default_tick_interval_seconds")
+    if tick_interval is not None and (
+        not isinstance(tick_interval, (int, float)) or tick_interval <= 0
+    ):
+        issues.append(
+            f"thresholds.yaml default_tick_interval_seconds must be positive, got {tick_interval!r}"
+        )
+
+
+def _validate_stress_data(data: dict[str, Any], issues: list[str]) -> None:
+    """Check stress_detector.yaml structure: 3 channels, hierarchy, cooldown."""
+    thresholds = data.get("thresholds")
+    if not isinstance(thresholds, dict):
+        issues.append("stress_detector.yaml missing 'thresholds' mapping")
+    else:
+        for channel in ("A_W", "A_O", "A_A"):
+            value = thresholds.get(channel)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                issues.append(f"stress_detector.yaml thresholds.{channel} must be numeric")
+            elif not 0.0 <= float(value) <= 1.0:
+                issues.append(
+                    f"stress_detector.yaml thresholds.{channel} out of range [0, 1]: {value}"
+                )
+
+    priority = data.get("priority", {})
+    hierarchy = priority.get("hierarchy") if isinstance(priority, dict) else None
+    if not isinstance(hierarchy, list) or not hierarchy:
+        issues.append("stress_detector.yaml priority.hierarchy must be a non-empty list")
+
+    cooldown = data.get("cooldown_seconds")
+    if not isinstance(cooldown, int) or isinstance(cooldown, bool) or cooldown < 0:
+        issues.append(
+            f"stress_detector.yaml cooldown_seconds must be a non-negative int: {cooldown!r}"
+        )
+
+    arc = data.get("arc_agi3", {})
+    if isinstance(arc, dict):
+        efficiency = arc.get("efficiency_threshold")
+        if efficiency is not None and (
+            not isinstance(efficiency, (int, float)) or not 0.0 <= float(efficiency) <= 1.0
+        ):
+            issues.append(
+                "stress_detector.yaml arc_agi3.efficiency_threshold out of range [0, 1]: "
+                f"{efficiency!r}"
+            )
+
+
+def _validate_tools_data(data: dict[str, Any], issues: list[str]) -> None:
+    """Check policies/tools.yaml structure: registry consumable by ToolRegistry."""
+    tools = data.get("tools")
+    if not isinstance(tools, list) or not tools:
+        issues.append("tools.yaml 'tools' must be a non-empty list")
+        return
+
+    seen_names: set[str] = set()
+    for index, tool in enumerate(tools):
+        if not isinstance(tool, dict):
+            issues.append(f"tools.yaml tools[{index}] must be a mapping")
+            continue
+        name = tool.get("name")
+        if not isinstance(name, str) or not name:
+            issues.append(f"tools.yaml tools[{index}] missing valid 'name'")
+        elif name in seen_names:
+            issues.append(f"tools.yaml duplicate tool name: {name}")
+        else:
+            seen_names.add(name)
+        reversibility = tool.get("reversibility")
+        if not isinstance(reversibility, dict) or "level" not in reversibility:
+            issues.append(f"tools.yaml tool '{name}' missing reversibility.level")
+        sandbox = tool.get("sandbox")
+        if not isinstance(sandbox, dict) or "mode" not in sandbox:
+            issues.append(f"tools.yaml tool '{name}' missing sandbox.mode")
+
+    red_team = data.get("red_team_cases")
+    if red_team is not None and not isinstance(red_team, list):
+        issues.append("tools.yaml 'red_team_cases' must be a list")
 
 
 def load_config(config_path: Path | None = None) -> AutonomyConfig:
     """Load configuration from YAML file if provided, otherwise from env/defaults.
     Priority: env vars > YAML > defaults
+
+    Phase 4.1.5: validates all four single-source configs (thresholds,
+    stress detector, surfaces, tool policies) at startup; raises
+    :class:`ConfigValidationError` when any config is missing or malformed.
     """
     if config_path and config_path.exists():
         with config_path.open("r", encoding="utf-8") as f:
@@ -522,5 +797,9 @@ def load_config(config_path: Path | None = None) -> AutonomyConfig:
 
         # Merge: env overrides take priority over YAML
         data.update(env_overrides)
-        return AutonomyConfig(**data)
-    return AutonomyConfig()
+        config = AutonomyConfig(**data)
+        config.validate_configs()
+        return config
+    config = AutonomyConfig()
+    config.validate_configs()
+    return config

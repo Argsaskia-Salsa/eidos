@@ -670,16 +670,27 @@ stress_threshold_high: 0.6
 
     def test_load_config_with_thresholds_and_stress_paths(self, tmp_path):
         """load_config preserves thresholds_path and stress_detector_path."""
-        yaml_content = """
-thresholds_path: "/custom/thresholds.yaml"
-stress_detector_path: "/custom/stress_detector.yaml"
+        # Phase 4.1.5: load_config() validates all configs at startup, so the
+        # referenced files must exist. Use real config content in tmp paths.
+        config_dir = Path(__file__).parent.parent / "config"
+        custom_thresholds = tmp_path / "thresholds.yaml"
+        custom_stress = tmp_path / "stress_detector.yaml"
+        custom_thresholds.write_text(
+            (config_dir / "thresholds.yaml").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        custom_stress.write_text(
+            (config_dir / "stress_detector.yaml").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        yaml_content = f"""
+thresholds_path: "{custom_thresholds}"
+stress_detector_path: "{custom_stress}"
 """
         config_path = tmp_path / "config.yaml"
-        config_path.write_text(yaml_content)
+        config_path.write_text(yaml_content, encoding="utf-8")
 
         config = load_config(config_path)
-        assert str(config.thresholds_path) == "/custom/thresholds.yaml"
-        assert str(config.stress_detector_path) == "/custom/stress_detector.yaml"
+        assert str(config.thresholds_path) == str(custom_thresholds)
+        assert str(config.stress_detector_path) == str(custom_stress)
 
 
 class TestThresholdsYamlFileIntegrity:

@@ -25,6 +25,21 @@ working through compatibility adapters (`check(dict, state)` alongside the new
 - Interface reference: [docs/governance_infrastructure.md](docs/governance_infrastructure.md)
 - Tests: `tests/test_governance_types.py`, `tests/test_governance.py`, `tests/test_governance_compat.py`
 
+## Configuration Foundation (Phase 4.1)
+
+Single-source configuration package `autonomy_core.config` (formerly `config.py`;
+all `from autonomy_core.config import AutonomyConfig` imports keep working):
+
+- **`config/thresholds.yaml`** — all numeric thresholds/weights/rates (20 sections)
+- **`config/stress_detector.yaml`** — 3-channel stress thresholds (A_W, A_O, A_A), ARC-AGI-3, priority hierarchy, cooldown
+- **`config/surfaces.yaml`** — forward model input surface (dim=53, 10 feature groups, 3 outputs)
+- **`config/policies/tools.yaml`** — 15-tool policy registry (EffectGateway/ThreeFilter/ToolRegistry single source)
+- **`AutonomyConfig.validate_configs()`** — startup validation of all four configs (`load_config()` runs it automatically)
+- **`ConfigWatcher` / `watch_autonomy_config()`** — file mtime watch + SIGHUP reload with atomic parse→validate→swap (G1 §1)
+- **`SurfacesConfig`** — typed loader for surfaces.yaml (`input_dim`, `feature_groups`, `feature_index()`)
+
+Tests: `tests/reality_grounding/test_configs.py`
+
 ## Installation
 
 ```bash
