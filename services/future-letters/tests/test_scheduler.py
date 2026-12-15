@@ -40,6 +40,12 @@ def base_state():
     )
 
 
+# Deterministic reference time far from the configured 08:00/14:00/20:00 UTC
+# delivery slots (±window_minutes), so tests that exercise the fall-through
+# paths do not depend on the wall clock at run time.
+OFF_SLOT_NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
 def test_scheduler_creation(scheduler):
     """Test scheduler can be created."""
     assert scheduler is not None
@@ -51,7 +57,9 @@ def test_should_deliver_now_no_conditions(base_state, scheduler):
     # Set recent delivery to avoid anti-starvation
     scheduler._last_delivery["test"] = datetime.now(UTC) - timedelta(hours=1)
 
-    decision = scheduler.should_deliver_now(base_state)
+    # Explicit off-slot now: the scheduled-delivery check must not fire,
+    # regardless of the wall clock at test-run time.
+    decision = scheduler.should_deliver_now(base_state, now=OFF_SLOT_NOW)
 
     assert decision.should_deliver is False
     assert decision.priority == DeliveryPriority.LOW
@@ -248,7 +256,9 @@ def test_anti_starvation(base_state, scheduler):
     scheduler._last_delivery["test"] = datetime.now(UTC) - timedelta(hours=25)
     scheduler.config.max_hours_without_delivery = 24
 
-    decision = scheduler.should_deliver_now(base_state)
+    # Explicit off-slot now: anti-starvation must win over the scheduled
+    # check regardless of the wall clock at test-run time.
+    decision = scheduler.should_deliver_now(base_state, now=OFF_SLOT_NOW)
 
     assert decision.should_deliver is True
     assert decision.priority == DeliveryPriority.MEDIUM
