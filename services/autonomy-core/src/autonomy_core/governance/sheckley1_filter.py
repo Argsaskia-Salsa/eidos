@@ -113,14 +113,37 @@ class Sheckley1Filter:
             details=details,
         )
 
+    def _resolve_tool_spec(self, action_plan: ActionPlan) -> Any | None:
+        """Resolve the tool spec the plan actually targets.
+
+        ``tool_name`` is authoritative when present: a TOOL_CALL plan can
+        target ANY registered tool, and validating against the action-type
+        default (``get_tool_for_action(TOOL_CALL)`` -> ``terminal``) rejected
+        every non-terminal plan with "Missing required field: command"
+        (Phase 4.9 EffectGateway integration bug). The action-type mapping
+        remains the fallback for plans that do not name a tool.
+        """
+        if not self.tool_registry:
+            return None
+        tool_name = getattr(action_plan, "tool_name", None)
+        if tool_name:
+            try:
+                spec = self.tool_registry.get(tool_name)
+            except Exception:
+                spec = None
+            if spec is not None:
+                return spec
+        return self.tool_registry.get_tool_for_action(action_plan.action_type)
+
     def _validate_arguments(self, action_plan: ActionPlan) -> tuple[bool, str | None]:
         """Validate action arguments against tool param schema."""
         if not self.tool_registry:
-            return True, None
+            return True, None  # no registry = no schema validation possible
 
-        tool_spec = self.tool_registry.get_tool_for_action(action_plan.action_type)
-        if not tool_spec:
-            return False, f"No tool spec for action type {action_plan.action_type}"
+        tool_spec = self._resolve_tool_spec(action_plan)
+        if tool_spec is None:
+            # Fail-closed: registry present but no spec resolvable
+            return False, f"No tool spec for action {action_plan.action_id}"
 
         schema = tool_spec.param_schema
         if not schema:
@@ -149,7 +172,7 @@ class Sheckley1Filter:
         if not self.tool_registry:
             return True, None
 
-        tool_spec = self.tool_registry.get_tool_for_action(action_plan.action_type)
+        tool_spec = self._resolve_tool_spec(action_plan)
         if not tool_spec:
             return True, None
 
