@@ -40,6 +40,25 @@ all `from autonomy_core.config import AutonomyConfig` imports keep working):
 
 Tests: `tests/reality_grounding/test_configs.py`
 
+## Reality Testing Layer (Phase 4.2)
+
+`autonomy_core.reality_testing` — A↔W grounding: predicts tool coupling
+quality from per-tool running history and measures actual outcomes.
+
+- **`RealityTestingLayer`** — per-tool `ToolSuccessRate` stats (EWMA, alpha=0.1),
+  `predict_coupling_quality(tool, context)`, `execute_and_measure(tool, args, outcome)`,
+  `get_tool_reliability(tool)` (RealityTest gating, 4.5), `get_coupling_quality_report()`
+- **Confidence-weighted reliability** — `w * ewma + (1 - w) * prior`, `w = n / (n + K)`;
+  zero history returns the tool prior, unknown tools return 0.5
+- **Atomic snapshot persistence (G1 §7)** — `save_state()` / `load_state()` write a single
+  JSON snapshot (`~/.config/eidos/reality_grounding/snapshot_<session_id>.json`, temp→rename,
+  foreign sections preserved) and prepare a structured Hindsight payload
+- **Config hook** — optional `reality_testing` section in `thresholds.yaml` overrides
+  alpha / priors / confidence_samples / context weights (fail-soft; section not defined yet)
+- Priors cover all 15 tools from `config/policies/tools.yaml`
+
+Tests: `tests/reality_grounding/test_reality_testing.py`
+
 ## Installation
 
 ```bash
