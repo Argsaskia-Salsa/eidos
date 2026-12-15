@@ -417,6 +417,16 @@ class AutonomyConfig(BaseServiceSettings):
         """Cooldown seconds between stress responses."""
         return self.load_stress_detector_config().get("cooldown_seconds", 30)
 
+    @property
+    def voice_profiles(self) -> dict[str, Any]:
+        """Voice profile updates from stress_detector.yaml (Phase 4.6.9).
+
+        Mapping of voice_id -> {prer_boost: {PRER-N: float}, threshold_scale:
+        float}. Consumed by ``CouplingStressDetector``; empty dict when the
+        section is absent (fail-soft defaults apply in the detector).
+        """
+        return self.load_stress_detector_config().get("voice_profiles", {}) or {}
+
     # ============================================================
     # Teleological Config Properties
     # ============================================================

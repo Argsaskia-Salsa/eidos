@@ -86,6 +86,50 @@ quality from per-intent-type running history and measures actual outcomes.
 
 Tests: `tests/reality_grounding/test_social_model.py`
 
+## Coupling Stress Detector — 3-Channel (Phase 4.6)
+
+`autonomy_core.stress` — extends the legacy variance-based `StressDetector`
+(kept intact for backward compatibility) with `CouplingStressDetector`:
+
+- **3-channel architecture** — A_W (tool), A_O (social), A_A (identity/SOUL).
+  Channel levels are coupling-grounded: A_W from
+  `RealityTestingLayer.get_coupling_quality_report()` (1 − min tool reliability,
+  A↔W prediction error), A_O from `SocialModel.get_social_coupling_report()`
+  (same shape over intents), A_A from `SOULManager.measure_signature_drift()`
+  (signature cosine distance). All upstreams optional and fail-soft (missing
+  module → level 0.0; with none wired the detector degrades to the legacy
+  variance behavior).
+- **`StressEvent` (G1 §5)** — frozen dataclass (`voice_id`, `channel`, `level`,
+  `timestamp`, `context`, `source_module`) emitted when a channel crosses its
+  effective threshold; appended as JSONL to `~/.config/eidos/stress_events.jsonl`
+  (rotating, 10k entries) for the Phase 5 VoiceSafetyMonitor.
+  `read_stress_events_file()` is the reader helper.
+- **Voice attribution** — every event carries a `voice_id` (explicit argument,
+  `context['voice_id']`, or the detector's default voice).
+- **Priority resolution** — A_A > A_W > A_O: identity stress dominates the
+  resolved source even when another channel has a higher raw level.
+- **Cooldown / anti-flapping** — per-channel minimum interval between emitted
+  events (`cooldown_seconds`, default 30); suppressed crossings are counted.
+- **Threshold modulation** — SOULManager `get_evolution_modulation()`
+  `stress_threshold_mod` (per channel, [0.8, 1.0]) and the active voice's
+  `threshold_scale` scale effective thresholds.
+- **ARC-AGI-3 metric** — `record_action()` / `record_valence()` feed
+  `ArcAgi3Metric`; the report includes
+  `actions_per_unit_valence_improvement`, `efficiency_ratio` and an
+  `efficient` flag against `arc_agi3.efficiency_threshold`.
+- **Voice profile updates (4.6.9)** — `voice_profiles` section in
+  `config/stress_detector.yaml` (Erika PRER-5 boost, etc.) exposed via
+  `get_voice_profile()` / `apply_voice_profile_update()`.
+- **StateVector contract (G1 §4)** — `sync_to_state_vector()` writes
+  `StateVector.stress_3channel` (levels, thresholds, active flags, dominant
+  channel) plus `stress_level` / `stress_source`.
+- **Legacy integration** — `get_stress_breakdown()` preserves its keys and
+  overlays coupling levels into `channels[*].level` when upstreams are wired
+  (consumed by RealityTest 4.5 stress factor); `detect()` falls through to the
+  parent implementation with no upstreams.
+
+Tests: `tests/reality_grounding/test_stress_detector.py`
+
 ## Installation
 
 ```bash

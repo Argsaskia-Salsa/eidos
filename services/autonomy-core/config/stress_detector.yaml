@@ -19,3 +19,25 @@ priority:
     - "exploratory_A_W"
 
 cooldown_seconds: 30
+
+# Voice profile updates (Phase 4.6.9) — consumed by CouplingStressDetector
+# and voice-profile consumers (e.g. PRERS profile updates).
+#   prer_boost:     PRER dimension -> additive boost for this voice's profile
+#   threshold_scale: multiplier on stress emission thresholds for this voice
+voice_profiles:
+  erika:
+    prer_boost:
+      PRER-5: 0.15  # Erika PRER-5 (Numbers) boost
+    threshold_scale: 1.0
+  tatsuya:
+    prer_boost: {}
+    threshold_scale: 1.0
+  miyuki:
+    prer_boost: {}
+    threshold_scale: 1.0
+  mikihiko:
+    prer_boost: {}
+    threshold_scale: 1.0
+  pixie:
+    prer_boost: {}
+    threshold_scale: 1.0
