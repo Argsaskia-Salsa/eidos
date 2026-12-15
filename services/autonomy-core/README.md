@@ -86,6 +86,33 @@ quality from per-intent-type running history and measures actual outcomes.
 
 Tests: `tests/reality_grounding/test_social_model.py`
 
+## Reality Test — A1 Viability Gate (Phase 4.5)
+
+`autonomy_core.reality_test` — A1 viability check before ACTIVATE step (G1 §3:
+gates before `EffectGateway.execute()`; a failing factor never reaches execution).
+
+- **`RealityTest.test(action_plan, state, ...)`** → `ViabilityResult` with the
+  7-factor breakdown: prerequisites, PRERS coverage, stress (A_W/A_O/A_A),
+  tool alignment, social alignment, ethical preemption, self-efficacy
+- **Fail-closed gating** — missing hard dependencies (RealityTestingLayer,
+  SocialModel, StressDetector, SOULManager) fail the factor; an ethical-check
+  exception blocks. `blocking_factor` names the first failure in canonical
+  order; `confidence` = fraction of factors passed (0.0–1.0 calibration)
+- **Ethical preemption** — rewiring proposals are evaluated through the real
+  `EthicsGate.evaluate()` against the current PRERS profile; general tool
+  actions use a registry-based heuristic (destructive ops on ethical couplings,
+  undeclared approvals, blocked couplings)
+- **Gating contracts** — tool reliability via `get_tool_reliability()` (4.2),
+  intent reliability via `get_intent_reliability()` (4.3), PRERS-11 signature
+  via SOULManager (4.4), 3-channel stress via StressDetector (4.6)
+- **Config hook** — optional `reality_test` section in `thresholds.yaml`
+  overrides the 7 factor thresholds (fail-soft; section not defined yet —
+  invalid values fall back per-key with a `config_warnings` entry)
+- **Interim self-efficacy** — without an injected SelfEfficacyTracker (Phase
+  4.8) the factor passes neutrally rather than gating out all actions
+
+Tests: `tests/reality_grounding/test_reality_test.py`
+
 ## Coupling Stress Detector — 3-Channel (Phase 4.6)
 
 `autonomy_core.stress` — extends the legacy variance-based `StressDetector`

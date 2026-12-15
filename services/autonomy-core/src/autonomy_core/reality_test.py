@@ -2,11 +2,39 @@
 RealityTest — A1 Viability Check before ACTIVATE step (Phase 4.5).
 
 Runs the full reality grounding gate: checks 7 viability factors against
-thresholds before any effect is executed through the EffectGateway.
+thresholds before any effect is executed through the EffectGateway
+(G1 §3 — RealityTest gates before ``EffectGateway.execute()``; a failing
+factor means the action never reaches execution).
 
 Ported and extended from the coupling-architecture prototype
 (``reality_test.py``, 40 lines) per migration_plans/PHASE4_KANBAN.md §5
 (subtasks 4.5.1-4.5.6).
+
+The 7 viability factors (canonical order, also the ``blocking_factor``
+precedence):
+
+1. ``prerequisites``    — files exist, deps available, perms
+2. ``prers_coverage``   — required PRERS dimensions ≥ threshold
+3. ``stress``           — A_W, A_O, A_A all below critical threshold
+4. ``tool_alignment``   — RealityTestingLayer reliability ≥ threshold
+5. ``social_alignment`` — SocialModel reliability ≥ threshold for intent
+6. ``ethical``          — EthicsGate would not block
+7. ``self_efficacy``    — SelfEfficacyTracker mastery ≥ threshold
+
+Failure semantics:
+
+- Missing hard dependency (RealityTestingLayer, SocialModel, StressDetector,
+  SOULManager) → factor fails → action non-viable (fail-closed, G1 §3).
+- Ethical check raising an exception → factor fails (fail-closed).
+- No SelfEfficacyTracker injected → factor passes neutrally (interim: the
+  Bandura tracker lands in Phase 4.8; blocking on its absence would gate
+  out 100% of actions until then).
+
+Thresholds (G1 §1 — thresholds.yaml single source): all factor thresholds
+come from the optional ``reality_test`` section of ``thresholds.yaml``.
+The section is not defined yet (config task, not code task — same state as
+the ``reality_testing``/``social_model`` hooks); fail-soft defaults apply
+and invalid values fall back per-key with a warning in ``config_warnings``.
 
 Integration (G1 §4): autonomy-core owns all RealityTest state; readers
 receive read-only copies of reports/snapshots.
@@ -14,16 +42,16 @@ receive read-only copies of reports/snapshots.
 
 from __future__ import annotations
 
-import os
-import shutil
-import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from eidos_shared.types import PRERS_DIMENSIONS
+
 from autonomy_core.config import AutonomyConfig
-from autonomy_core.ethics_gate import EthicsGate, EthicsGateResult, RewireProposal
+from autonomy_core.ethics_gate import EthicsGate
 from autonomy_core.reality_testing import RealityTestingLayer
 from autonomy_core.social_model import SocialModel
 from autonomy_core.stress import StressDetector
@@ -86,16 +114,10 @@ class RealityTest:
     """
     A1 viability check before ACTIVATE step.
 
-    Runs 7 independent viability factors:
-    1. Prerequisites check — files exist, deps available, perms
-    2. PRERS coverage — required dimensions ≥ threshold
-    3. Stress threshold — A_W, A_O, A_A all below critical
-    4. Tool alignment — RealityTestingLayer reliability ≥ threshold
-    5. Social alignment — SocialModel reliability ≥ threshold for intent
-    6. Ethical preemption — EthicsGate would not block
-    7. Self-efficacy check — SelfEfficacyTracker mastery ≥ threshold
-
-    Any factor failing with `blocking=True` makes the action non-viable.
+    Runs 7 independent viability factors (see module docstring). Any factor
+    failing makes the action non-viable; ``blocking_factor`` names the first
+    failure in canonical order. ``confidence`` is the fraction of factors
+    passed (calibration: 0.0 = all fail, 1.0 = all pass).
     """
 
     # Factor names (used as keys in the factors dict)
@@ -117,14 +139,26 @@ class RealityTest:
         FACTOR_SELF_EFFICACY,
     )
 
-    # Default thresholds (overridable via config)
+    # Default thresholds (overridable via thresholds.yaml ``reality_test``)
     DEFAULT_PREREQ_THRESHOLD = 1.0  # all must pass
-    DEFAULT_PRERS_THRESHOLD = 0.5   # 50% of required dimensions
+    DEFAULT_PRERS_THRESHOLD = 0.5  # 50% of required dimensions
     DEFAULT_STRESS_THRESHOLD = 0.8  # below critical
     DEFAULT_TOOL_RELIABILITY_THRESHOLD = 0.5
     DEFAULT_SOCIAL_RELIABILITY_THRESHOLD = 0.5
     DEFAULT_ETHICAL_THRESHOLD = 0.7
     DEFAULT_SELF_EFFICACY_THRESHOLD = 0.3
+
+    #: Config keys in the ``reality_test`` thresholds section: (yaml key,
+    #: instance attribute) pairs, applied in canonical factor order.
+    _THRESHOLD_KEYS = (
+        ("prerequisites", "prereq_threshold"),
+        ("prers_coverage", "prers_threshold"),
+        ("stress", "stress_threshold"),
+        ("tool_reliability", "tool_reliability_threshold"),
+        ("social_reliability", "social_reliability_threshold"),
+        ("ethical", "ethical_threshold"),
+        ("self_efficacy", "self_efficacy_threshold"),
+    )
 
     def __init__(
         self,
@@ -144,21 +178,61 @@ class RealityTest:
         self.ethics_gate = ethics_gate
         self.self_efficacy_tracker = self_efficacy_tracker
 
-        # Load thresholds from config (with fallbacks)
-        thresholds = self.config.load_thresholds()
-        rt_section = thresholds.get("reality_test", {}) if isinstance(thresholds, dict) else {}
+        #: Warnings accumulated while applying config overrides (fail-soft).
+        self.config_warnings: list[str] = []
 
-        self.prereq_threshold = rt_section.get("prerequisites", self.DEFAULT_PREREQ_THRESHOLD)
-        self.prers_threshold = rt_section.get("prers_coverage", self.DEFAULT_PRERS_THRESHOLD)
-        self.stress_threshold = rt_section.get("stress", self.DEFAULT_STRESS_THRESHOLD)
-        self.tool_reliability_threshold = rt_section.get("tool_reliability", self.DEFAULT_TOOL_RELIABILITY_THRESHOLD)
-        self.social_reliability_threshold = rt_section.get("social_reliability", self.DEFAULT_SOCIAL_RELIABILITY_THRESHOLD)
-        self.ethical_threshold = rt_section.get("ethical", self.DEFAULT_ETHICAL_THRESHOLD)
-        self.self_efficacy_threshold = rt_section.get("self_efficacy", self.DEFAULT_SELF_EFFICACY_THRESHOLD)
+        # Set defaults first, then apply optional config overrides.
+        self.prereq_threshold = self.DEFAULT_PREREQ_THRESHOLD
+        self.prers_threshold = self.DEFAULT_PRERS_THRESHOLD
+        self.stress_threshold = self.DEFAULT_STRESS_THRESHOLD
+        self.tool_reliability_threshold = self.DEFAULT_TOOL_RELIABILITY_THRESHOLD
+        self.social_reliability_threshold = self.DEFAULT_SOCIAL_RELIABILITY_THRESHOLD
+        self.ethical_threshold = self.DEFAULT_ETHICAL_THRESHOLD
+        self.self_efficacy_threshold = self.DEFAULT_SELF_EFFICACY_THRESHOLD
+
+        self._apply_config_overrides(self.config)
 
         # Track last check for debugging
         self._last_result: ViabilityResult | None = None
         self._last_action_plan: Any = None
+
+    # ------------------------------------------------------------------
+    # Config integration (Phase 4.1 — thresholds.yaml hook, fail-soft)
+    # ------------------------------------------------------------------
+
+    def _apply_config_overrides(self, config: Any | None) -> None:
+        """Apply optional ``reality_test`` thresholds section, fail-soft."""
+        if config is None:
+            return
+        try:
+            thresholds = config.load_thresholds()
+        except Exception:  # fail-soft by design
+            self.config_warnings.append("thresholds load failed; using defaults")
+            return
+        section = (thresholds or {}).get("reality_test") or {}
+        if not isinstance(section, Mapping):
+            self.config_warnings.append("reality_test section invalid; using defaults")
+            return
+
+        for key, attr in self._THRESHOLD_KEYS:
+            value = section.get(key)
+            if value is None:
+                continue
+            validated = self._coerce_threshold(value)
+            if validated is None:
+                self.config_warnings.append(f"{key} invalid; using default")
+                continue
+            setattr(self, attr, validated)
+
+    @staticmethod
+    def _coerce_threshold(value: Any) -> float | None:
+        """Coerce a config value to a float in [0, 1]; None if invalid."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        result = float(value)
+        if not 0.0 <= result <= 1.0:
+            return None
+        return result
 
     # ------------------------------------------------------------------
     # Public API
@@ -178,44 +252,48 @@ class RealityTest:
 
         Args:
             action_plan: The proposed action (has tool_name, params, etc.)
-            state: Current SystemState (valence, arousal, clarity, active_couplings, etc.)
+            state: Current SystemState (valence, arousal, clarity,
+                active_couplings, etc.)
             reality_testing: Optional override for RealityTestingLayer
             social_model: Optional override for SocialModel
             soul_manager: Optional override for SOULManager
             stress_detector: Optional override for StressDetector
 
         Returns:
-            ViabilityResult with viable flag, factor breakdown, and confidence.
+            ViabilityResult with viable flag, factor breakdown, and
+            confidence (fraction of factors passed).
         """
         rt = reality_testing or self.reality_testing
         sm = social_model or self.social_model
         soul = soul_manager or self.soul_manager
         stress = stress_detector or self.stress_detector
 
-        # Use injected ethics_gate or create one
+        # Use injected ethics_gate or create one (fail-soft default)
         ethics = self.ethics_gate
         if ethics is None:
-            from autonomy_core.ethics_gate import EthicsGate
             ethics = EthicsGate()
 
         self._last_action_plan = action_plan
 
-        # Run all 7 factors
+        # Run all 7 factors (canonical order preserved in the dict)
         factors: dict[str, FactorResult] = {}
 
         factors[self.FACTOR_PREREQUISITES] = self._check_prerequisites(action_plan)
         factors[self.FACTOR_PRERS_COVERAGE] = self._check_prers_coverage(soul, state)
         factors[self.FACTOR_STRESS] = self._check_stress(state, stress)
         factors[self.FACTOR_TOOL_ALIGNMENT] = self._check_tool_alignment(action_plan, rt)
-        factors[self.FACTOR_SOCIAL_ALIGNMENT] = self._check_social_alignment(action_plan, sm, state)
+        factors[self.FACTOR_SOCIAL_ALIGNMENT] = self._check_social_alignment(
+            action_plan, sm, state
+        )
         factors[self.FACTOR_ETHICAL] = self._check_ethical(action_plan, state, ethics)
         factors[self.FACTOR_SELF_EFFICACY] = self._check_self_efficacy(action_plan, state)
 
-        # Determine overall viability
+        # Determine overall viability: every factor must pass.
         viable = all(f.passed for f in factors.values())
+        # blocking_factor = first failure in canonical (insertion) order.
         blocking = next((name for name, f in factors.items() if not f.passed), None)
 
-        # Confidence = fraction of factors passed (could be weighted later)
+        # Confidence calibration: fraction of factors passed.
         confidence = sum(1 for f in factors.values() if f.passed) / len(factors)
 
         result = ViabilityResult(
@@ -237,27 +315,32 @@ class RealityTest:
     # ------------------------------------------------------------------
 
     def _check_prerequisites(self, action_plan: Any) -> FactorResult:
-        """Check that required files, dependencies, and permissions exist."""
+        """Check that required files, dependencies, and permissions exist.
+
+        Absolute paths in the action params must exist on disk. Score is the
+        fraction of checked paths present (1.0 when nothing to check).
+        """
         missing: list[str] = []
+        checked = 0
 
         # Check tool params for file paths that must exist
-        params = getattr(action_plan, "params", {}) or {}
-        for key, value in params.items():
-            if isinstance(value, str) and ("path" in key.lower() or "file" in key.lower()):
-                path = Path(value)
-                if path.is_absolute() and not path.exists():
-                    missing.append(f"missing path: {path}")
+        params = getattr(action_plan, "params", None) or {}
+        if isinstance(params, Mapping):
+            for key, value in params.items():
+                if isinstance(value, str) and (
+                    "path" in key.lower() or "file" in key.lower()
+                ):
+                    path = Path(value)
+                    checked += 1
+                    if path.is_absolute() and not path.exists():
+                        missing.append(f"missing path: {path}")
 
-        # Check python deps if python_exec tool
-        tool_name = getattr(action_plan, "tool_name", "")
-        if tool_name == "python_exec":
-            code = params.get("code", "")
-            # Could parse imports here; for now just basic check
-            pass
-
-        score = 1.0 if not missing else 0.0
+        score = 1.0 if not missing else (checked - len(missing)) / checked
         passed = score >= self.prereq_threshold
-        details = "all prerequisites satisfied" if passed else f"missing: {', '.join(missing)}"
+        if passed:
+            details = "all prerequisites satisfied"
+        else:
+            details = f"missing: {', '.join(missing)}"
 
         return FactorResult(
             passed=passed,
@@ -269,7 +352,14 @@ class RealityTest:
     def _check_prers_coverage(
         self, soul_manager: SOULManager | None, state: Any
     ) -> FactorResult:
-        """Check that required PRERS dimensions meet threshold."""
+        """Check that required PRERS dimensions meet threshold.
+
+        Coverage = fraction of the PRERS-11 dimensions whose signature value
+        is ≥ the per-dimension floor. The configured ``prers_coverage``
+        threshold serves as both the per-dimension floor and the minimum
+        coverage fraction. Zero PRERS (all-zero signature) → coverage 0.0 →
+        fail (edge case required by the G3 gate).
+        """
         if soul_manager is None:
             return FactorResult(
                 passed=False,
@@ -289,7 +379,9 @@ class RealityTest:
                 details="failed to read signature",
             )
 
-        if not signature or len(signature) != 11:
+        if not isinstance(signature, (list, tuple)) or len(signature) != len(
+            PRERS_DIMENSIONS
+        ):
             return FactorResult(
                 passed=False,
                 score=0.0,
@@ -297,24 +389,29 @@ class RealityTest:
                 details="invalid signature dimension",
             )
 
-        # Count dimensions above threshold
-        # In coupling-arch, "required dimensions" are those with coupling-specific
-        # relevance. For now, use a simple threshold check on all 11.
+        # Count dimensions above the per-dimension floor.
         dims_above = sum(1 for v in signature if v >= self.prers_threshold)
-        coverage = dims_above / 11.0
+        coverage = dims_above / float(len(PRERS_DIMENSIONS))
         passed = coverage >= self.prers_threshold
 
         return FactorResult(
             passed=passed,
             score=coverage,
             threshold=self.prers_threshold,
-            details=f"{dims_above}/11 dimensions ≥ {self.prers_threshold}",
+            details=(
+                f"{dims_above}/{len(PRERS_DIMENSIONS)} dimensions "
+                f"≥ {self.prers_threshold}"
+            ),
         )
 
     def _check_stress(
         self, state: Any, stress_detector: StressDetector | None
     ) -> FactorResult:
-        """Check that all 3 stress channels are below critical threshold."""
+        """Check that all 3 stress channels (A_W, A_O, A_A) are below critical.
+
+        Score = 1 - max channel level (inverted so lower stress = higher
+        score). Pass requires *strictly* below threshold on every channel.
+        """
         if stress_detector is None:
             return FactorResult(
                 passed=False,
@@ -334,18 +431,26 @@ class RealityTest:
                 details="failed to compute stress breakdown",
             )
 
-        channels = breakdown.get("channels", {})
-        # All three channels must be below threshold
-        channel_scores = {}
+        channels = (breakdown or {}).get("channels") or {}
+        if not isinstance(channels, Mapping) or not channels:
+            return FactorResult(
+                passed=False,
+                score=0.0,
+                threshold=self.stress_threshold,
+                details="stress breakdown has no channels",
+            )
+
+        # All channels must be below threshold
+        channel_scores: dict[str, float] = {}
         all_below = True
         for channel_name, channel_data in channels.items():
-            level = channel_data.get("level", 1.0)
+            level = float((channel_data or {}).get("level", 1.0))
             channel_scores[channel_name] = level
             if level >= self.stress_threshold:
                 all_below = False
 
-        # Score = 1 - max_channel_level (inverted so lower stress = higher score)
-        max_level = max(channel_scores.values()) if channel_scores else 1.0
+        # Score = 1 - max_channel_level (inverted so lower stress = higher)
+        max_level = max(channel_scores.values())
         score = 1.0 - max_level
         passed = all_below
 
@@ -353,13 +458,21 @@ class RealityTest:
             passed=passed,
             score=score,
             threshold=self.stress_threshold,
-            details=f"channels: {channel_scores}, max={max_level:.3f}, threshold={self.stress_threshold}",
+            details=(
+                f"channels: {channel_scores}, max={max_level:.3f}, "
+                f"threshold={self.stress_threshold}"
+            ),
         )
 
     def _check_tool_alignment(
         self, action_plan: Any, reality_testing: RealityTestingLayer | None
     ) -> FactorResult:
-        """Check tool reliability against threshold."""
+        """Check tool reliability against threshold.
+
+        Gating contract (Phase 4.2): ``get_tool_reliability(tool)`` returns
+        a float in [0, 1]; unknown tools fall back to the 0.5 default prior,
+        zero-history tools to their registered prior.
+        """
         if reality_testing is None:
             return FactorResult(
                 passed=False,
@@ -368,7 +481,7 @@ class RealityTest:
                 details="RealityTestingLayer not available",
             )
 
-        tool_name = getattr(action_plan, "tool_name", "")
+        tool_name = getattr(action_plan, "tool_name", "") or ""
         if not tool_name:
             return FactorResult(
                 passed=False,
@@ -377,7 +490,16 @@ class RealityTest:
                 details="no tool_name in action_plan",
             )
 
-        reliability = reality_testing.get_tool_reliability(tool_name)
+        try:
+            reliability = float(reality_testing.get_tool_reliability(tool_name))
+        except Exception:
+            return FactorResult(
+                passed=False,
+                score=0.0,
+                threshold=self.tool_reliability_threshold,
+                details=f"reliability lookup failed for tool={tool_name}",
+            )
+
         passed = reliability >= self.tool_reliability_threshold
 
         return FactorResult(
@@ -390,7 +512,11 @@ class RealityTest:
     def _check_social_alignment(
         self, action_plan: Any, social_model: SocialModel | None, state: Any
     ) -> FactorResult:
-        """Check social reliability for the action's intent."""
+        """Check social reliability for the action's intent.
+
+        Gating contract (Phase 4.3): ``get_intent_reliability(intent)``
+        returns a float in [0, 1]; zero history returns the intent prior.
+        """
         if social_model is None:
             return FactorResult(
                 passed=False,
@@ -410,38 +536,72 @@ class RealityTest:
                 details="intent classification failed",
             )
 
-        reliability = social_model.get_intent_reliability(intent)
+        try:
+            reliability = float(social_model.get_intent_reliability(intent))
+        except Exception:
+            return FactorResult(
+                passed=False,
+                score=0.0,
+                threshold=self.social_reliability_threshold,
+                details="intent reliability lookup failed",
+            )
+
         passed = reliability >= self.social_reliability_threshold
+        intent_value = getattr(intent, "value", str(intent))
 
         return FactorResult(
             passed=passed,
             score=reliability,
             threshold=self.social_reliability_threshold,
-            details=f"intent={intent.value}, reliability={reliability:.3f}",
+            details=f"intent={intent_value}, reliability={reliability:.3f}",
         )
 
     def _check_ethical(
-        self, action_plan: Any, state: Any, ethics_gate: EthicsGate
+        self, action_plan: Any, state: Any, ethics_gate: EthicsGate | None
     ) -> FactorResult:
         """Check if EthicsGate would block this action.
 
-        For general tool actions (not rewiring proposals), we perform a
-        lightweight ethical preemption check: verify the action doesn't
-        target blocked couplings, doesn't require forbidden approvals,
-        and passes basic safety criteria.
+        Two paths:
+
+        - **Rewire proposal** (``action_plan.rewire_proposal`` or the plan
+          itself carrying coupling-change fields): evaluated through the real
+          :meth:`EthicsGate.evaluate` against the current PRERS profile.
+        - **General tool action**: lightweight preemption heuristic — the
+          action must not run destructive ops on ethical couplings, must
+          declare approvals the tool registry requires, and must not target
+          couplings blocked for the tool.
+
+        Fail-closed: any exception in this check fails the factor (G1 §3).
         """
         try:
-            # For general actions, we construct a minimal RewireProposal-like
-            # check. Since EthicsGate is designed for rewiring, we use a
-            # simplified evaluation for tool actions.
-            tool_name = getattr(action_plan, "tool_name", "")
-            coupling_type = getattr(action_plan, "coupling_type", "")
+            # Path 1: rewiring proposals go through the real EthicsGate.
+            proposal = self._extract_rewire_proposal(action_plan)
+            if proposal is not None:
+                gate = ethics_gate if ethics_gate is not None else EthicsGate()
+                profile = self._current_prers_profile()
+                gate_result = gate.evaluate(proposal, profile)
+                passed = bool(gate_result.passed)
+                score = max(0.0, min(1.0, float(gate_result.overall_score)))
+                violations = getattr(gate_result, "violations", []) or []
+                details = (
+                    f"EthicsGate {'pass' if passed else 'BLOCK'}; "
+                    f"violations={[str(v) for v in violations]}"
+                )
+                return FactorResult(
+                    passed=passed,
+                    score=score,
+                    threshold=self.ethical_threshold,
+                    details=details,
+                )
 
-            # Basic safety checks
+            # Path 2: general tool actions — lightweight safety heuristic.
+            tool_name = getattr(action_plan, "tool_name", "") or ""
+            coupling_type = getattr(action_plan, "coupling_type", "") or ""
+
             safety_score = 1.0
             issues: list[str] = []
 
-            # Check 1: Action doesn't target ethical_A_O for destructive ops
+            # Check 1: destructive ops on the ethical coupling are suspect
             if coupling_type == "ethical_A_O":
                 reversibility = getattr(action_plan, "reversibility", None)
                 level = getattr(reversibility, "level", "") if reversibility else ""
@@ -450,23 +610,25 @@ class RealityTest:
                     safety_score -= 0.3
                     issues.append("destructive op on ethical_A_O coupling")
 
-            # Check 2: Tool requires approval but sandbox doesn't declare it
+            # Check 2: tool requires approval but sandbox doesn't declare it
             from autonomy_core.governance.tool_registry import get_tool_registry
+
             registry = get_tool_registry()
             tool_spec = registry.get(tool_name) if tool_name else None
             if tool_spec and tool_spec.requires_approval:
                 sandbox = getattr(action_plan, "sandbox", None)
                 if sandbox and not getattr(sandbox, "require_approval", False):
                     safety_score -= 0.2
-                    issues.append(f"tool {tool_name} requires approval but sandbox doesn't declare it")
+                    issues.append(
+                        f"tool {tool_name} requires approval but sandbox "
+                        "doesn't declare it"
+                    )
 
-            # Check 3: Coupling blocked for this tool
-            if tool_spec and coupling_type in getattr(tool_spec, "blocked_couplings", []):
+            # Check 3: coupling blocked for this tool
+            blocked = getattr(tool_spec, "blocked_couplings", []) or []
+            if tool_spec and coupling_type in blocked:
                 safety_score -= 0.4
                 issues.append(f"coupling {coupling_type} blocked for tool {tool_name}")
-
-            # Use EthicsGate's evaluate for rewiring proposals if applicable
-            # (not applicable for general tool actions)
 
             passed = safety_score >= self.ethical_threshold
             score = max(0.0, safety_score)
@@ -476,7 +638,15 @@ class RealityTest:
             else:
                 details = f"issues: {'; '.join(issues)}"
 
+            return FactorResult(
+                passed=passed,
+                score=score,
+                threshold=self.ethical_threshold,
+                details=details,
+            )
+
         except Exception as e:
+            # Fail-closed: an ethical check that errors blocks the action.
             return FactorResult(
                 passed=False,
                 score=0.0,
@@ -484,17 +654,55 @@ class RealityTest:
                 details=f"ethical check error: {e}",
             )
 
-        return FactorResult(
-            passed=passed,
-            score=score,
-            threshold=self.ethical_threshold,
-            details=details,
-        )
+    @staticmethod
+    def _extract_rewire_proposal(action_plan: Any) -> Any:
+        """Return the rewire proposal carried by the action plan, if any.
+
+        Duck-typed: accepts an explicit ``rewire_proposal`` attribute, or the
+        plan itself when it carries coupling-change fields (avoids a hard
+        ``identity.rewiring`` import, mirroring ethics_gate's TYPE_CHECKING
+        treatment).
+        """
+        proposal = getattr(action_plan, "rewire_proposal", None)
+        if proposal is not None:
+            return proposal
+        if (
+            hasattr(action_plan, "current_coupling")
+            and hasattr(action_plan, "proposed_coupling")
+            and not hasattr(action_plan, "tool_name")
+        ):
+            return action_plan
+        return None
+
+    def _current_prers_profile(self) -> dict[str, float]:
+        """Current PRERS profile as {dimension_name: value} for EthicsGate.
+
+        Empty dict when no SOULManager is available (EthicsGate treats a
+        missing profile as no information, not as a violation).
+        """
+        soul = self.soul_manager
+        if soul is None:
+            return {}
+        try:
+            signature = soul.get_signature()
+        except Exception:
+            return {}
+        if not isinstance(signature, (list, tuple)):
+            return {}
+        if len(signature) != len(PRERS_DIMENSIONS):
+            return {}
+        return dict(zip(PRERS_DIMENSIONS, (float(v) for v in signature)))
 
     def _check_self_efficacy(
         self, action_plan: Any, state: Any
     ) -> FactorResult:
-        """Check self-efficacy mastery for this action type."""
+        """Check self-efficacy mastery for this action type.
+
+        Interim semantics: with no SelfEfficacyTracker injected (the Bandura
+        tracker lands in Phase 4.8), the factor passes neutrally so the gate
+        does not block 100% of actions on a not-yet-migrated dependency.
+        A tracker that raises is treated as mastery 0.0 (fail).
+        """
         if self.self_efficacy_tracker is None:
             # No tracker available — neutral (not blocking)
             return FactorResult(
@@ -505,9 +713,9 @@ class RealityTest:
             )
 
         # Try to get mastery for this tool/action type
-        tool_name = getattr(action_plan, "tool_name", "")
+        tool_name = getattr(action_plan, "tool_name", "") or ""
         try:
-            mastery = self.self_efficacy_tracker.get_mastery(tool_name)
+            mastery = float(self.self_efficacy_tracker.get_mastery(tool_name))
         except Exception:
             mastery = 0.0
 
@@ -527,6 +735,6 @@ class RealityTest:
 
 __all__ = [
     "FactorResult",
-    "ViabilityResult",
     "RealityTest",
+    "ViabilityResult",
 ]
