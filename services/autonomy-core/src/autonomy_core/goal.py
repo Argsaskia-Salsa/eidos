@@ -19,12 +19,13 @@ from eidos_shared.types import GoalPriority, GoalSpec, SystemState
 from autonomy_core.teleological_config import (
     ATROPHY_WARNING_RATE,
     CRITICAL_ATROPHY_RATE,
+    ETHICAL_CRITICAL_IDLE_HOURS,
+    ETHICAL_IDLE_THRESHOLD,
     HIGH_ERROR_THRESHOLD,
     NEGATIVE_VALENCE_THRESHOLD,
     PRER11_ACTIVATION_BASELINE,
     get_prers_mapping,
 )
-from autonomy_core.teleological_config import ETHICAL_CRITICAL_IDLE_HOURS as ETHICAL_IDLE_THRESHOLD
 
 
 @dataclass
@@ -41,6 +42,15 @@ class Goal:
     success_criteria: str  # how to know it's done
     source: str  # "atrophy" | "ethical_idle" | "valence" | "prer11" | "error_pressure"
     timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+def _active_goals(state: SystemState) -> list[Goal]:
+    """Active goals attached to state, if any.
+
+    SystemState does not always carry an ``active_goals`` attribute
+    (active goals live on the agenda in core.py); treat missing as empty.
+    """
+    return list(getattr(state, "active_goals", None) or [])
 
 
 # ============================================================================
@@ -94,14 +104,19 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
         )
         used_sources.add("atrophy")
 
-    # 3. ETHICAL IDLE (>12h) — Miyuki's invariant
-    # When ethical_A_O idle > 12h, generate self_diagnostic (hard override) INSTEAD of regular ethical_idle
+    # 3. ETHICAL IDLE — Miyuki's invariant
+    # 6h < idle <= 12h: regular ethical_idle re-engagement goal (plan §3.3.2).
+    # idle > 12h: self_diagnostic hard override INSTEAD (removes ethical_idle goals).
     if (
-        state.ethical_A_O_idle_hours > ETHICAL_IDLE_THRESHOLD
+        state.ethical_A_O_idle_hours > ETHICAL_CRITICAL_IDLE_HOURS
         and "self_diagnostic" not in used_sources
     ):
         # Hard override: remove any existing ethical_idle goals from active_goals
-        state.active_goals = [g for g in state.active_goals if g.source != "ethical_idle"]
+        # (SystemState may not carry active_goals — generator is stateless w.r.t. agenda)
+        if hasattr(state, "active_goals"):
+            state.active_goals = [
+                g for g in state.active_goals if g.source != "ethical_idle"
+            ]
 
         goals.append(
             Goal(
@@ -117,6 +132,26 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
             )
         )
         used_sources.add("self_diagnostic")
+    elif (
+        ETHICAL_IDLE_THRESHOLD
+        < state.ethical_A_O_idle_hours
+        <= ETHICAL_CRITICAL_IDLE_HOURS
+        and "ethical_idle" not in used_sources
+    ):
+        goals.append(
+            Goal(
+                id=f"ethical_idle_reengagement_{uuid.uuid4().hex[:8]}",
+                description=f"Ethical_A_O idle {state.ethical_A_O_idle_hours:.1f}h — re-engage ethical coupling via PRER-2/6 validation before dereliction threshold",
+                motive="ethical_A_O",
+                priority=GoalPriority.HIGH,
+                valence="protection",
+                prers_dimensions=get_prers_mapping()["ethical_idle"],
+                estimated_effort=0.3,
+                success_criteria="Ethical_A_O re-engaged: idle < 6h, ethical_A_O valence > 0",
+                source="ethical_idle",
+            )
+        )
+        used_sources.add("ethical_idle")
 
     # 4. HIGH PREDICTION ERROR PRESSURE
     if state.prediction_error_rate > HIGH_ERROR_THRESHOLD and "error_pressure" not in used_sources:
@@ -143,7 +178,7 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
 
     # 6. PRER-11 CONTINUAL LEARNING (always generate if no active prer11 goal)
     if state.prer11_activation > PRER11_ACTIVATION_BASELINE and "prer11" not in used_sources:
-        if not any(g.source == "prer11" for g in state.active_goals):
+        if not any(g.source == "prer11" for g in _active_goals(state)):
             goals.append(
                 Goal(
                     id=f"prer11_exploration_{uuid.uuid4().hex[:8]}",
@@ -159,49 +194,46 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
             )
             used_sources.add("prer11")
 
-        # 7. EPISTEMIC GOALS (Active Inference: uncertainty reduction)
-        # Trigger: meaning_store empty + formation_rate low + no active epistemic goal
-        # Engages PRER-11 (continual learning), PRER-9 (causal), PRER-10 (meta-learning)
-        # Access meaning stats from meaning_engine if available
-        meaning_stats = getattr(state, "meaning_stats", {})
-        meanings_extracted = meaning_stats.get("total_meanings", 0)
-        episodes_processed = meaning_stats.get("episodes_processed", 0)
+    # 7. EPISTEMIC GOALS (Active Inference: uncertainty reduction)
+    # Trigger: meaning_store empty + formation_rate low + no active epistemic goal.
+    # Independent of PRER-11 activation (plan §3.3.2).
+    # Engages PRER-11 (continual learning), PRER-9 (causal), PRER-10 (meta-learning)
+    meaning_stats = getattr(state, "meaning_stats", {})
+    meanings_extracted = meaning_stats.get("total_meanings", 0)
+    episodes_processed = meaning_stats.get("episodes_processed", 0)
 
-        # Trigger epistemic goals when: no meanings extracted + low formation + no active epistemic goal
-        epistemic_triggered = (
-            meanings_extracted == 0
-            and state.coupling_formation_rate < 1.0
-            and "epistemic" not in used_sources
-            and not any(g.source == "epistemic" for g in state.active_goals)
-        )
+    epistemic_triggered = (
+        meanings_extracted == 0
+        and state.coupling_formation_rate < 1.0
+        and "epistemic" not in used_sources
+        and not any(g.source == "epistemic" for g in _active_goals(state))
+    )
 
-        if epistemic_triggered:
-            goals.append(
-                Goal(
-                    id=f"epistemic_exploration_{uuid.uuid4().hex[:8]}",
-                    description=(
-                        f"EPISTEMIC: Zero meanings extracted ({episodes_processed} episodes processed) "
-                        f"with formation rate {state.coupling_formation_rate:.2f}/hr — "
-                        f"generate controlled perturbations to surface novel prediction errors "
-                        f"and extract meaning via active inference"
-                    ),
-                    motive="adaptive_A_A",  # Epistemic goals driven by adaptive meta-learning
-                    priority=GoalPriority.HIGH,
-                    valence="growth",
-                    prers_dimensions=["PRER-11", "PRER-9", "PRER-10", "PRER-4", "PRER-7"],
-                    estimated_effort=0.4,
-                    success_criteria="meaning_store.total_meanings > 0, meaning_extraction_rate > 0.1/hr",
-                    source="epistemic",
-                )
+    if epistemic_triggered:
+        goals.append(
+            Goal(
+                id=f"epistemic_exploration_{uuid.uuid4().hex[:8]}",
+                description=(
+                    f"EPISTEMIC: Zero meanings extracted ({episodes_processed} episodes processed) "
+                    f"with formation rate {state.coupling_formation_rate:.2f}/hr — "
+                    f"generate controlled perturbations to surface novel prediction errors "
+                    f"and extract meaning via active inference"
+                ),
+                motive="adaptive_A_A",  # Epistemic goals driven by adaptive meta-learning
+                priority=GoalPriority.HIGH,
+                valence="growth",
+                prers_dimensions=["PRER-11", "PRER-9", "PRER-10", "PRER-4", "PRER-7"],
+                estimated_effort=0.4,
+                success_criteria="meaning_store.total_meanings > 0, meaning_extraction_rate > 0.1/hr",
+                source="epistemic",
             )
-            used_sources.add("epistemic")
-
-        used_sources.add("prer11")
+        )
+        used_sources.add("epistemic")
 
     # 7. LETTER SCHEDULED (Future-Letters integration)
     if getattr(state, "letter_schedule_due", False) and "letter_scheduled" not in used_sources:
         # Also check active_goals for existing letter_scheduled goal
-        if not any(g.source == "letter_scheduled" for g in state.active_goals):
+        if not any(g.source == "letter_scheduled" for g in _active_goals(state)):
             goals.append(
                 Goal(
                     id=f"letter_scheduled_{uuid.uuid4().hex[:8]}",
@@ -221,7 +253,7 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
     if (
         getattr(state, "verification_completed", False)
         and "verification_report" not in used_sources
-    ) and not any(g.source == "verification_report" for g in state.active_goals):
+    ) and not any(g.source == "verification_report" for g in _active_goals(state)):
         goals.append(
             Goal(
                 id=f"verification_report_{uuid.uuid4().hex[:8]}",
@@ -254,27 +286,7 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
         )
         used_sources.add("meaning_sharing")
 
-    # 10. SELF-DIAGNOSTIC (hard override: ethical_A_O idle > 12h)
-    if (
-        state.ethical_A_O_idle_hours > ETHICAL_IDLE_THRESHOLD
-        and "self_diagnostic" not in used_sources
-    ):
-        goals.append(
-            Goal(
-                id=f"self_diagnostic_{uuid.uuid4().hex[:8]}",
-                description=f"MANDATORY: Self-diagnostic letter (ethical_A_O idle {state.ethical_A_O_idle_hours:.1f}h — silence = dereliction)",
-                motive="ethical_A_O",
-                priority=GoalPriority.CRITICAL,
-                valence="protection",
-                prers_dimensions=get_prers_mapping()["self_diagnostic"],
-                estimated_effort=0.4,
-                success_criteria="Self-diagnostic letter written, ethical_A_O fired",
-                source="self_diagnostic",
-            )
-        )
-        used_sources.add("self_diagnostic")
-
-    # 11. MAINTENANCE GOALS (healthy baseline)
+    # 10. MAINTENANCE GOALS (healthy baseline)
     # 12. INTRINSIC DESIRES (from IntrinsicDesireEngine via notes.md)
     if getattr(state, "intrinsic_desires_processed", False) is False:
         # Read intrinsic desires from notes.md
@@ -292,7 +304,6 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
         if intrinsic_desires:
             for letter in intrinsic_desires:
                 trigger = letter.get("trigger", "") or ""
-                letter.get("letter_id", "")
 
                 # Determine desire type from trigger
                 if "valence_gap" in trigger or "stagnation" in trigger:
@@ -328,9 +339,9 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
 
                 goal = Goal(
                     id=f"intrinsic_{desire_type}_{uuid.uuid4().hex[:8]}",
-                    description=letter.get(
-                        "suggested_goal", letter.get("action_required", "Pursue intrinsic desire")
-                    ) or "Pursue intrinsic desire",
+                    description=letter.get("suggested_goal")
+                    or letter.get("action_required")
+                    or "Pursue intrinsic desire",
                     motive=motive,
                     priority=priority,
                     valence="growth",
@@ -508,6 +519,7 @@ class AutonomousGoalGenerator:
             # Map Goal source to letter_type (matches template keys in future_letters_notes.py)
             letter_type_map = {
                 "atrophy": "strategic_perturbation",
+                "ethical_idle": "ethical_idle",
                 "self_diagnostic": "self_diagnostic",
                 "error_pressure": "error_pressure_report",
                 "valence": "valence_recovery",
