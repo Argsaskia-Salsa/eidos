@@ -425,3 +425,144 @@ class TestEpisodePipeline:
         assert isinstance(meaning, Meaning)
         assert meaning.supporting_episodes == ["traj_goal"]
         assert meaning.valence_impact  # motive -> delta populated
+
+
+# ============================================================================
+# Multi-tick simulation — 3.4.8: evaluate_all across simulated
+# progress / stall ticks over realistic Goal + CouplingState fixtures
+# ============================================================================
+
+
+def _tick_state(formation_rate: float, strategic_valence: float, **overrides):
+    """SystemState at one simulated tick: strategic_A_W leads throughout."""
+    gradients = {
+        "strategic_A_W": strategic_valence,
+        "ethical_A_O": 0.1,
+        "adaptive_A_A": 0.2,
+        "pattern_A_W": 0.0,
+        "exploratory_A_W": 0.0,
+    }
+    return make_system_state(
+        coupling_formation_rate=formation_rate,
+        leading_motive="strategic_A_W",
+        valence_gradients=gradients,
+        **overrides,
+    )
+
+
+class TestMultiTickSimulation:
+    def test_recovery_ticks_escalate_to_completed(self):
+        # Atrophy rescue (criteria: formation rate > 1.0/hr) across four
+        # ticks of simulated recovery: collapsed -> recovering -> near -> met.
+        goal = critical_topology_rescue()
+        monitor = GoalPursuitMonitor()
+
+        ticks = [
+            (0.02, -0.4),  # formation collapsed, motive valence negative
+            (0.3, 0.0),    # recovery underway (score blends fr + valence)
+            (0.9, 0.2),    # near target, criteria still unmet
+            (1.2, 0.3),    # target exceeded -> success criteria fire
+        ]
+        statuses = []
+        for fr, val in ticks:
+            cs = system_state_to_coupling_state(_tick_state(fr, val))
+            evs = monitor.evaluate_all([goal], cs)
+            statuses.append(evs[0].status)
+
+        assert statuses == [
+            GoalStatus.STALLED,
+            GoalStatus.PROGRESSING,
+            GoalStatus.PROGRESSING,
+            GoalStatus.COMPLETED,
+        ]
+        assert len(monitor.evaluation_history) == 4
+
+        trends = monitor.get_evaluation_trends(goal.id)
+        assert trends["evaluations_count"] == 4
+        assert trends["progress_trend"] == "improving"
+        assert trends["valence_trend"] == "improving"
+        assert trends["status_sequence"] == [s.value for s in statuses]
+
+        # The completing tick yields a MeaningEngine-consumable Episode.
+        final_cs = system_state_to_coupling_state(_tick_state(*ticks[-1]))
+        episode = monitor.create_episode_from_completed_goal(
+            goal, monitor.evaluation_history[-1], final_cs
+        )
+        assert isinstance(episode, Episode)
+        assert episode.success_criteria_met is True
+        assert episode.outcome == "completed"
+        assert episode.goal_id == goal.id
+
+    def test_stall_ticks_hold_stalled_and_decisions_hit_valence_cliff(self):
+        # Error-pressure goal pinned at high error: progress formula clamps
+        # to 0.0 every tick (STALLED), while the decision layer escalates
+        # once motive valence crosses the -0.5 critical cliff.
+        goal = strategic_recalibration_goal()
+        monitor = GoalPursuitMonitor()
+
+        ticks = [(0.35, -0.3), (0.35, -0.55), (0.35, -0.6)]
+        for error, val in ticks:
+            state = make_system_state(
+                prediction_error_rate=error,
+                leading_motive="strategic_A_W",
+                valence_gradients={"strategic_A_W": val},
+            )
+            monitor.evaluate_and_decide([goal], system_state_to_coupling_state(state))
+
+        assert len(monitor.evaluation_history) == 3
+        assert all(
+            e.progress_score == pytest.approx(0.0) for e in monitor.evaluation_history
+        )
+        assert {e.status for e in monitor.evaluation_history} == {GoalStatus.STALLED}
+        assert {e.recommendation for e in monitor.evaluation_history} == {"abandon"}
+
+        trends = monitor.get_evaluation_trends(goal.id)
+        assert trends["progress_trend"] == "declining"  # flat scores -> not improving
+        assert trends["status_sequence"] == ["stalled"] * 3
+
+        # Decision history: tick 0 still continues (valence -0.3 above the
+        # -0.5 cliff, no stagnation branch for error_pressure sources);
+        # ticks 1-2 abandon on critical valence drop.
+        assert len(monitor.decision_history) == 3
+        assert [d["action"] for d in monitor.decision_history] == [
+            "continue",
+            "abandon",
+            "abandon",
+        ]
+        for d in monitor.decision_history:
+            assert d["reason"]
+            assert d["goal_id"] == goal.id
+
+    def test_mixed_portfolio_tracks_per_goal_trends(self):
+        # Two goals (atrophy + valence recovery, same motive) evaluated over
+        # three recovery ticks: history interleaves per tick and trends are
+        # computed per goal_id from the shared evaluation_history.
+        atrophy = critical_topology_rescue()
+        valence = valence_recovery_goal("strategic_A_W")
+        monitor = GoalPursuitMonitor()
+
+        ticks = [(0.1, -0.2), (0.4, 0.0), (0.7, 0.1)]
+        for fr, val in ticks:
+            cs = system_state_to_coupling_state(_tick_state(fr, val))
+            monitor.evaluate_all([atrophy, valence], cs)
+
+        assert len(monitor.evaluation_history) == 6  # 2 goals x 3 ticks
+
+        at_trends = monitor.get_evaluation_trends(atrophy.id)
+        val_trends = monitor.get_evaluation_trends(valence.id)
+        assert at_trends["evaluations_count"] == 3
+        assert val_trends["evaluations_count"] == 3
+        assert at_trends["progress_trend"] == "improving"
+        assert val_trends["progress_trend"] == "improving"
+
+        # Atrophy: stalled -> progressing -> progressing (fr 0.7 < 1.0 target).
+        assert at_trends["status_sequence"] == [
+            "stalled",
+            "progressing",
+            "progressing",
+        ]
+        # Valence goal: stalled -> active -> completed (its criteria parse the
+        # "formation rate > 0.5/hr" clause; fr 0.7 > 0.5 fires it at tick 3).
+        assert val_trends["status_sequence"] == ["stalled", "active", "completed"]
+
+        assert monitor.get_evaluation_trends("no_such_goal") == {}
