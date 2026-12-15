@@ -193,3 +193,93 @@ class TestSessionRestartContinuity:
 
         p2 = TeleologicalPersistence(storage_path=storage)
         assert [g.id for g in p2.active_goals] == ["g_new"]
+
+
+class TestCanonicalAndMultiSessionRestart:
+    def test_canonical_hierarchy_survives_restart(self, tmp_path: Path):
+        # REGRESSION lane: full dict-signature path through save → restart.
+        storage = tmp_path / "state.json"
+        hierarchy = MotiveHierarchy(auto_load=True)
+        for i, sig_id in enumerate(MotiveHierarchy.CANONICAL_SIGNATURES):
+            hierarchy.signatures[sig_id].valence = 0.1 * (i + 1)
+        hierarchy.previous_leading = hierarchy.signatures["pattern_A_W"]
+
+        p1 = TeleologicalPersistence(storage_path=storage, motive_hierarchy=hierarchy)
+        p1.end_of_session_save()
+
+        p2 = TeleologicalPersistence(storage_path=storage)
+        assert set(p2.motive_hierarchy.signatures) == set(MotiveHierarchy.CANONICAL_SIGNATURES)
+        assert p2.motive_hierarchy.signatures["pattern_A_W"].valence == pytest.approx(0.4)
+        assert p2.motive_hierarchy.signatures["strategic_A_W"].valence == pytest.approx(0.1)
+        assert p2.motive_hierarchy.previous_leading is not None
+        assert p2.motive_hierarchy.previous_leading.id == "pattern_A_W"
+        # valence_gradients keyed by all 5 canonical ids (dict regression)
+        state = p2._get_system_state()
+        assert set(state["valence_gradients"]) == set(MotiveHierarchy.CANONICAL_SIGNATURES)
+
+    def test_three_session_accumulation(self, tmp_path: Path):
+        storage = tmp_path / "state.json"
+
+        p1 = TeleologicalPersistence(storage_path=storage, active_goals=[make_goal("g1")])
+        p1.meaning_engine.meaning_store.append(
+            make_meaning("m1", MeaningType.STRATEGIC_INSIGHT)
+        )
+        p1.end_of_session_save()
+
+        p2 = TeleologicalPersistence(storage_path=storage)
+        p2.active_goals.append(make_goal("g2", priority=GoalPriority.MEDIUM))
+        p2.end_of_session_save()
+
+        p3 = TeleologicalPersistence(storage_path=storage)
+        assert [g.id for g in p3.active_goals] == ["g1", "g2"]
+        assert len(p3.meaning_engine.meaning_store) == 1
+        assert p3.meaning_engine.meaning_store[0].type is MeaningType.STRATEGIC_INSIGHT
+
+    def test_drift_ignores_signature_added_after_save(self, tmp_path: Path):
+        p1, storage, log = build_session_1_state(tmp_path)
+        p1.end_of_session_save()
+        previous_hierarchy = p1.motive_hierarchy
+
+        p2 = TeleologicalPersistence(storage_path=storage)
+        assert p2.start_of_session_load() is True
+        # New signature with no baseline in the previous hierarchy
+        p2.motive_hierarchy.signatures["exploratory_A_W"] = make_signature(
+            "exploratory_A_W", valence=0.5
+        )
+        p2.end_of_session_save()
+        p2.log_continuity_metrics(
+            previous_hierarchy=previous_hierarchy, log_path=log
+        )
+
+        entry = json.loads(log.read_text().strip().splitlines()[-1])
+        assert set(entry["drift"]) == {"strategic_A_W", "ethical_A_O"}
+        assert entry["current_signatures"]["exploratory_A_W"]["valence"] == 0.5
+
+    def test_future_letters_after_restart(self, tmp_path: Path):
+        p1, storage, _ = build_session_1_state(tmp_path)
+        p1.end_of_session_save()
+
+        p2 = TeleologicalPersistence(storage_path=storage)
+        assert p2.start_of_session_load() is True
+        notes = tmp_path / "notes.md"
+        p2.write_future_letters_snapshot(notes_path=notes)
+        content = notes.read_text()
+        assert "Leading Motive: strategic_A_W" in content
+        assert '"id": "g1"' in content  # restored goals present
+        assert '"id": "g2"' in content
+        assert "- Total Meanings: 1" in content
+        assert "- Strategic Insights: 1" in content
+
+    def test_hindsight_payload_after_session_save(self, tmp_path: Path):
+        p1, storage, _ = build_session_1_state(tmp_path)
+        p1.end_of_session_save()
+        assert p1._hindsight_context == "teleological_persistence"
+        assert "Leading Motive: strategic_A_W" in p1._hindsight_content
+
+        p2 = TeleologicalPersistence(storage_path=storage)
+        assert p2.start_of_session_load() is True
+        p2.end_of_session_save()
+        # Payload reflects restored state, not just in-memory session state
+        assert "Active Goals: 2" in p2._hindsight_content
+        assert p2._hindsight_content.count("Goal: ") == 2
+        assert "teleological" in p2._hindsight_tags

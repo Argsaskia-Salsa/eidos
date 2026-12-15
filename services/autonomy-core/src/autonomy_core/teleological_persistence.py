@@ -302,10 +302,12 @@ class TeleologicalPersistence:
             ``context`` (str) — or None if preparation failed.
         """
         try:
+            sigs = snapshot.motive_hierarchy.get("signatures", [])
+            leading_id = sigs[0].get("id", "unknown") if sigs else "unknown"
             content_parts = [
                 f"Teleological State Snapshot — {snapshot.timestamp.isoformat()}",
-                f"Leading Motive: {snapshot.motive_hierarchy.get('signatures', [{}])[0].get('id', 'unknown')}",
-                f"Valence Gradients: {json.dumps({s['id']: s['valence'] for s in snapshot.motive_hierarchy.get('signatures', [])})}",
+                f"Leading Motive: {leading_id}",
+                f"Valence Gradients: {json.dumps({s['id']: s['valence'] for s in sigs})}",
                 f"Active Goals: {len(snapshot.active_goals)}",
                 f"Meaning Count: {len(snapshot.meaning_store.get('meanings', []))}",
             ]

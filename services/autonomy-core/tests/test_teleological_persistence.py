@@ -667,3 +667,386 @@ class TestFutureLettersSnapshot:
         content = notes.read_text()
         for sig_id in MotiveHierarchy.CANONICAL_SIGNATURES:
             assert f'"{sig_id}"' in content
+
+
+# ---------------------------------------------------------------------------
+# Gap coverage (audit pass): optional-key defaults, list-signature tolerance,
+# drift edges, hindsight failure path, multi-session cycles
+# ---------------------------------------------------------------------------
+
+
+class TestMotiveHierarchyEdgeCases:
+    def test_deserialize_missing_optional_signature_keys(self):
+        data = {
+            "signatures": [
+                {
+                    "id": "strategic_A_W",
+                    "activation": 0.6,
+                    "valence": 0.1,
+                    "ethical_weight": 0.2,
+                }
+            ],
+            "previous_leading_id": None,
+        }
+        restored = deserialize_motive_hierarchy(data)
+        sig = restored.signatures["strategic_A_W"]
+        assert sig.prers_profile == {}
+        assert sig.stress_triggers == {}
+        assert sig.last_fired_hours_ago == 0.0
+        assert sig.valence_trend == 0.0
+
+    def test_previous_leading_may_be_any_signature(self):
+        hierarchy = make_hierarchy(
+            make_signature("strategic_A_W"),
+            make_signature("pattern_A_W", activation=0.3),
+        )
+        hierarchy.previous_leading = hierarchy.signatures["pattern_A_W"]
+        restored = deserialize_motive_hierarchy(serialize_motive_hierarchy(hierarchy))
+        # REGRESSION: previous_leading resolved by id lookup, not position
+        assert restored.previous_leading is not None
+        assert restored.previous_leading.id == "pattern_A_W"
+        assert restored.signatures["pattern_A_W"].activation == 0.3
+
+    def test_canonical_roundtrip_preserves_per_signature_values(self):
+        hierarchy = MotiveHierarchy(auto_load=True)
+        expected: dict[str, tuple[float, float, float, float]] = {}
+        for i, sig_id in enumerate(MotiveHierarchy.CANONICAL_SIGNATURES):
+            sig = hierarchy.signatures[sig_id]
+            sig.activation = 0.1 * (i + 1)
+            sig.valence = -0.5 + 0.25 * i
+            sig.ethical_weight = 0.1 * (i + 1)
+            sig.valence_trend = 0.01 * (i + 1)
+            expected[sig_id] = (
+                sig.activation,
+                sig.valence,
+                sig.ethical_weight,
+                sig.valence_trend,
+            )
+        hierarchy.previous_leading = hierarchy.signatures["exploratory_A_W"]
+
+        restored = deserialize_motive_hierarchy(serialize_motive_hierarchy(hierarchy))
+        assert set(restored.signatures) == set(MotiveHierarchy.CANONICAL_SIGNATURES)
+        for sig_id, vals in expected.items():
+            got = restored.signatures[sig_id]
+            assert (
+                got.activation,
+                got.valence,
+                got.ethical_weight,
+                got.valence_trend,
+            ) == pytest.approx(vals)
+        assert restored.previous_leading is not None
+        assert restored.previous_leading.id == "exploratory_A_W"
+
+
+class TestActiveGoalsEdgeCases:
+    @pytest.mark.parametrize("priority", list(GoalPriority))
+    def test_priority_roundtrip(self, priority: GoalPriority):
+        goals = [make_goal("g_p", priority=priority)]
+        restored = deserialize_active_goals(serialize_active_goals(goals))
+        assert restored[0].priority is priority
+
+    def test_deserialize_missing_optional_keys(self):
+        data = [
+            {
+                "id": "g_min",
+                "description": "d",
+                "motive": "m",
+                "priority": "LOW",
+                "valence": "growth",
+            }
+        ]
+        goal = deserialize_active_goals(data)[0]
+        assert goal.prers_dimensions == []
+        assert goal.estimated_effort == 0.5
+        assert goal.success_criteria == ""
+        assert goal.source == "unknown"
+        assert goal.timestamp.tzinfo is not None
+
+    def test_serialize_none_timestamp_falls_back_to_now(self):
+        goal = make_goal("g_none_ts")
+        goal.timestamp = None  # type: ignore[assignment]
+        data = serialize_active_goals([goal])
+        ts = datetime.fromisoformat(data[0]["timestamp"])
+        assert ts.tzinfo is not None
+        assert (datetime.now(UTC) - ts).total_seconds() < 60
+
+    def test_unicode_and_special_chars_roundtrip(self):
+        goal = make_goal(
+            "g_uni",
+            description="Проверка — «кавычки» & <tags> \"quoted\" ✓",
+            success_criteria="PE < 0.3 & drift ≥ 0.1",
+        )
+        restored = deserialize_active_goals(serialize_active_goals([goal]))
+        assert restored[0].description == goal.description
+        assert restored[0].success_criteria == goal.success_criteria
+
+
+class TestMeaningStoreEdgeCases:
+    @pytest.mark.parametrize("meaning_type", list(MeaningType))
+    def test_type_roundtrip(self, meaning_type: MeaningType):
+        engine = make_engine(make_meaning("m_t", meaning_type))
+        restored = deserialize_meaning_store(serialize_meaning_store(engine))
+        assert restored.meaning_store[0].type is meaning_type
+
+    def test_deserialize_missing_optional_keys(self):
+        data = {
+            "meanings": [
+                {
+                    "id": "m_min",
+                    "type": "pattern",
+                    "description": "d",
+                    "abstraction_level": 1,
+                }
+            ],
+            "generalized": [],
+        }
+        m = deserialize_meaning_store(data).meaning_store[0]
+        assert m.supporting_episodes == []
+        assert m.applicable_contexts == []
+        assert m.confidence == 0.5
+        assert m.valence_impact == {}
+        assert m.prers_dimensions == []
+        assert m.timestamp.tzinfo is not None
+
+    def test_none_timestamp_serialize_fallback(self):
+        engine = make_engine(make_meaning("m_none"))
+        engine.meaning_store[0].timestamp = None  # type: ignore[assignment]
+        data = serialize_meaning_store(engine)
+        ts = datetime.fromisoformat(data["meanings"][0]["timestamp"])
+        assert ts.tzinfo is not None
+
+    def test_generalized_only_engine(self):
+        engine = make_engine(generalized=[make_meaning("g1", MeaningType.HEURISTIC)])
+        data = serialize_meaning_store(engine)
+        assert data["meanings"] == []
+        restored = deserialize_meaning_store(data)
+        assert restored.meaning_store == []
+        assert restored.generalized_meanings[0].type is MeaningType.HEURISTIC
+
+
+class TestSnapshotEdgeCases:
+    def test_to_dict_timestamp_isoformat(self):
+        ts = datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC)
+        data = TeleologicalSnapshot(timestamp=ts).to_dict()
+        assert data["timestamp"] == "2026-12-15T12:00:00+00:00"
+
+    def test_from_dict_z_suffix_timestamp(self):
+        snap = TeleologicalSnapshot.from_dict({"timestamp": "2026-12-15T12:00:00Z"})
+        assert snap.timestamp == datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC)
+
+    def test_default_timestamp_is_recent_utc(self):
+        before = datetime.now(UTC)
+        snap = TeleologicalSnapshot()
+        after = datetime.now(UTC)
+        assert snap.timestamp.tzinfo is not None
+        assert before <= snap.timestamp <= after
+
+
+class TestSaveLoadEdgeCases:
+    def test_save_creates_nested_parent_dirs(self, tmp_path: Path):
+        storage = tmp_path / "deep" / "nested" / "state.json"
+        p = TeleologicalPersistence(storage_path=storage)
+        p.end_of_session_save()
+        assert storage.exists()
+
+    def test_second_save_overwrites_not_appends(
+        self, populated_persistence: TeleologicalPersistence, storage: Path
+    ):
+        populated_persistence.save_snapshot()
+        populated_persistence.active_goals.append(make_goal("g3"))
+        populated_persistence.save_snapshot()
+        # Must parse as a single JSON object (overwrite, not append)
+        data = json.loads(storage.read_text())
+        assert len(data["active_goals"]) == 3
+
+    def test_three_session_cycle(self, storage: Path):
+        p1 = TeleologicalPersistence(storage_path=storage, active_goals=[make_goal("g1")])
+        p1.end_of_session_save()
+
+        p2 = TeleologicalPersistence(storage_path=storage)
+        p2.active_goals.append(make_goal("g2"))
+        p2.end_of_session_save()
+
+        p3 = TeleologicalPersistence(storage_path=storage)
+        assert [g.id for g in p3.active_goals] == ["g1", "g2"]
+
+
+class TestListSignatureTolerance:
+    """Duck-typed doubles may hold signatures as a plain list everywhere."""
+
+    @staticmethod
+    def _list_hierarchy() -> MotiveHierarchy:
+        h = MotiveHierarchy(auto_load=False)
+        h.signatures = [  # type: ignore[assignment]
+            make_signature("strategic_A_W", valence=0.3),
+            make_signature("ethical_A_O", valence=-0.2),
+        ]
+        return h
+
+    def test_get_system_state_keyed_by_id(self, tmp_path: Path):
+        p = TeleologicalPersistence(
+            storage_path=tmp_path / "s.json",
+            motive_hierarchy=self._list_hierarchy(),
+        )
+        state = p._get_system_state()
+        assert set(state["valence_gradients"]) == {"strategic_A_W", "ethical_A_O"}
+        assert state["valence_gradients"]["strategic_A_W"]["valence"] == 0.3
+
+    def test_log_continuity_metrics(self, tmp_path: Path):
+        p = TeleologicalPersistence(
+            storage_path=tmp_path / "s.json",
+            motive_hierarchy=self._list_hierarchy(),
+        )
+        log = tmp_path / "c.jsonl"
+        p.log_continuity_metrics(log_path=log)
+        entry = json.loads(log.read_text().strip())
+        assert set(entry["current_signatures"]) == {"strategic_A_W", "ethical_A_O"}
+
+    def test_write_future_letters_snapshot(self, tmp_path: Path):
+        p = TeleologicalPersistence(
+            storage_path=tmp_path / "s.json",
+            motive_hierarchy=self._list_hierarchy(),
+        )
+        notes = tmp_path / "notes.md"
+        p.write_future_letters_snapshot(notes_path=notes)
+        content = notes.read_text()
+        assert "Leading Motive: strategic_A_W" in content
+        assert '"strategic_A_W": 0.3' in content
+
+
+class TestContinuityDriftEdges:
+    def test_drift_partial_overlap(
+        self, populated_persistence: TeleologicalPersistence, tmp_path: Path
+    ):
+        # previous has strategic_A_W + an obsolete sig; current has
+        # strategic_A_W + ethical_A_O — drift only where ids intersect.
+        previous = make_hierarchy(
+            make_signature("strategic_A_W", valence=0.0),
+            make_signature("obsolete_A_W", valence=0.9),
+        )
+        log = tmp_path / "c.jsonl"
+        populated_persistence.log_continuity_metrics(
+            previous_hierarchy=previous, log_path=log
+        )
+        entry = json.loads(log.read_text().strip())
+        assert set(entry["drift"]) == {"strategic_A_W"}
+
+    def test_drift_no_overlap_yields_empty(
+        self, populated_persistence: TeleologicalPersistence, tmp_path: Path
+    ):
+        previous = make_hierarchy(make_signature("obsolete_A_W"))
+        log = tmp_path / "c.jsonl"
+        populated_persistence.log_continuity_metrics(
+            previous_hierarchy=previous, log_path=log
+        )
+        entry = json.loads(log.read_text().strip())
+        assert entry["drift"] == {}
+
+    def test_metrics_timestamp_is_utc_iso(
+        self, populated_persistence: TeleologicalPersistence, tmp_path: Path
+    ):
+        log = tmp_path / "c.jsonl"
+        populated_persistence.log_continuity_metrics(log_path=log)
+        entry = json.loads(log.read_text().strip())
+        ts = datetime.fromisoformat(entry["timestamp"])
+        assert ts.tzinfo is not None
+
+
+class TestHindsightEdges:
+    def test_persist_returns_none_on_malformed_snapshot(
+        self, populated_persistence: TeleologicalPersistence
+    ):
+        snap = TeleologicalSnapshot(
+            timestamp=datetime.now(UTC),
+            motive_hierarchy={"signatures": "broken"},
+        )
+        assert populated_persistence._persist_to_hindsight(snap) is None
+
+    def test_payload_empty_hierarchy(self, populated_persistence: TeleologicalPersistence):
+        snap = TeleologicalSnapshot(
+            timestamp=datetime.now(UTC),
+            motive_hierarchy={"signatures": [], "previous_leading_id": None},
+            active_goals=[],
+            meaning_store={"meanings": [], "generalized": []},
+        )
+        payload = populated_persistence._persist_to_hindsight(snap)
+        assert payload is not None
+        assert "Leading Motive: unknown" in payload["content"]
+        assert "Active Goals: 0" in payload["content"]
+        assert "Meaning Count: 0" in payload["content"]
+
+
+class TestFutureLettersEdges:
+    def test_default_notes_path_under_home(
+        self,
+        populated_persistence: TeleologicalPersistence,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        populated_persistence.write_future_letters_snapshot()
+        assert (tmp_path / ".hermes" / "skills" / "future-letters" / "notes.md").exists()
+
+    def test_previous_leading_line(
+        self, populated_persistence: TeleologicalPersistence, tmp_path: Path
+    ):
+        populated_persistence.motive_hierarchy.previous_leading = (
+            populated_persistence.motive_hierarchy.signatures["ethical_A_O"]
+        )
+        notes = tmp_path / "notes.md"
+        populated_persistence.write_future_letters_snapshot(notes_path=notes)
+        assert "Previous Leading: ethical_A_O" in notes.read_text()
+
+    def test_goals_block_is_parseable_json(
+        self, populated_persistence: TeleologicalPersistence, tmp_path: Path
+    ):
+        notes = tmp_path / "notes.md"
+        populated_persistence.write_future_letters_snapshot(notes_path=notes)
+        content = notes.read_text()
+        block = (
+            content.split("## Active Goals (2 total)\n", 1)[1]
+            .split("## Meaning Store Summary", 1)[0]
+            .strip()
+        )
+        goals = json.loads(block)
+        assert [g["id"] for g in goals] == ["g1", "g2"]
+        assert goals[1]["priority"] == "CRITICAL"
+        assert goals[1]["source"] == "atrophy"
+
+    def test_other_meaning_types_not_counted(self, tmp_path: Path):
+        engine = make_engine(
+            make_meaning("m1", MeaningType.HEURISTIC),
+            make_meaning("m2", MeaningType.PATTERN),
+        )
+        p = TeleologicalPersistence(storage_path=tmp_path / "s.json", meaning_engine=engine)
+        notes = tmp_path / "notes.md"
+        p.write_future_letters_snapshot(notes_path=notes)
+        content = notes.read_text()
+        assert "- Total Meanings: 2" in content
+        assert "- Strategic Insights: 0" in content
+        assert "- Failure Lessons: 0" in content
+
+
+class TestStoragePathConfigEdges:
+    def test_config_path_expanduser(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        config = replace(
+            TeleologicalConfig(), TELEOLOGICAL_STORAGE_PATH="~/teleo_state.json"
+        )
+        p = TeleologicalPersistence(teleological_config=config)
+        assert p.storage_path == tmp_path / "teleo_state.json"
+
+    def test_factory_passes_through_state(self, storage: Path):
+        hierarchy = make_hierarchy(make_signature())
+        engine = make_engine(make_meaning())
+        p = create_teleological_persistence(
+            storage_path=storage,
+            motive_hierarchy=hierarchy,
+            active_goals=[make_goal("g1")],
+            meaning_engine=engine,
+        )
+        assert p.motive_hierarchy is hierarchy
+        assert p.meaning_engine is engine
+        assert [g.id for g in p.active_goals] == ["g1"]
