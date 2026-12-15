@@ -26,6 +26,10 @@ from autonomy_core.governance import (
     get_tool_registry,
 )
 from autonomy_core.motive import MotiveHierarchy
+from autonomy_core.goal import AutonomousGoalGenerator
+from autonomy_core.goal_monitor import GoalPursuitMonitor
+from autonomy_core.meaning import MeaningGenerationEngine
+from autonomy_core.teleological_persistence import create_teleological_persistence
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import StressDetector
@@ -90,9 +94,27 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
 
     state, persistence = create_state_vector(config)
 
-    agenda = AgendaEngine(config)
-    desire_engine = IntrinsicDesireEngine(config)
     motive_hierarchy = MotiveHierarchy(soul_manager=None, coupling_monitor=None)
+
+    # Teleological Layer (Phase 3.8): shared instances wired into core + agenda.
+    goal_monitor = GoalPursuitMonitor()
+    goal_generator = AutonomousGoalGenerator()
+    meaning_engine = MeaningGenerationEngine()
+
+    # Phase 3.8.4: TeleologicalPersistence.load_snapshot() at service startup —
+    # the constructor performs the initial load from TELEOLOGICAL_STORAGE_PATH,
+    # restoring motive hierarchy signatures, active goals, and the meaning store
+    # from the previous session. AutonomousCore.__init__ then syncs the loaded
+    # goals into the agenda (restart continuity).
+    teleological_persistence = create_teleological_persistence(
+        motive_hierarchy=motive_hierarchy,
+        goal_generator=goal_generator,
+        goal_monitor=goal_monitor,
+        meaning_engine=meaning_engine,
+    )
+
+    agenda = AgendaEngine(config=config, goal_monitor=goal_monitor)
+    desire_engine = IntrinsicDesireEngine(config)
 
     # Initialize tool registry for governance (config-driven policy path;
     # None = package default config/policies/tools.yaml)
@@ -141,6 +163,10 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         reflexd_client=reflexd_client,
         temporal_store_client=temporal_store_client,
         curiosity_client=curiosity_client,
+        goal_monitor=goal_monitor,
+        teleological_persistence=teleological_persistence,
+        goal_generator=goal_generator,
+        meaning_engine=meaning_engine,
     )
 
     # Phase 2 §13.2: component contract validation at startup.

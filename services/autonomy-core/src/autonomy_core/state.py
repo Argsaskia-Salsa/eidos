@@ -60,6 +60,13 @@ class StateVector:
     mice_registry: dict[str, dict] = field(default_factory=dict)
     voice_coupling_matrix: dict[str, dict[str, float]] = field(default_factory=dict)
 
+    # Teleological Layer (Phase 3.8): goal + meaning continuity across sessions.
+    # active_goals holds serialized goal dicts (see teleological_persistence.
+    # serialize_active_goals); meaning_stats mirrors MeaningGenerationEngine
+    # .get_meaning_stats(). valence_gradients already exists above.
+    active_goals: list[dict] = field(default_factory=list)
+    meaning_stats: dict[str, Any] = field(default_factory=dict)
+
     def to_system_state(self) -> SystemState:
         """Convert to SystemState for MCP calls."""
         return SystemState(
@@ -76,6 +83,7 @@ class StateVector:
             prediction_error_rate=self.prediction_error_rate,
             prers_scores=self.prers_scores,
             active_couplings=self.active_couplings,
+            meaning_stats=dict(self.meaning_stats) if self.meaning_stats else None,
         )
 
     def update_from_system_state(self, state: SystemState) -> None:
@@ -93,6 +101,7 @@ class StateVector:
         self.prediction_error_rate = state.prediction_error_rate
         self.prers_scores = state.prers_scores
         self.active_couplings = state.active_couplings
+        self.meaning_stats = dict(getattr(state, "meaning_stats", None) or {})
 
     def desire_cycle_due(self, interval_hours: int = 6) -> bool:
         """Check if desire cycle is due."""
@@ -151,7 +160,7 @@ class StateVector:
             'curiosity_components', 'curiosity_safety_gate', 'curiosity_modulations',
             'pixie_weight_modulation', 'goal_spawn_threshold',
             'phi_history', 'concept_crystallization_log', 'mice_registry',
-            'voice_coupling_matrix'
+            'voice_coupling_matrix', 'active_goals', 'meaning_stats'
         }
         # Remove unknown fields
         filtered_data = {k: v for k, v in data.items() if k in known_fields}

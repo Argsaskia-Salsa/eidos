@@ -40,9 +40,11 @@ from autonomy_core.social import (EmpathyEngine, MirrorNeuronSystem, TheoryOfMin
                                   CulturalUnit, CulturalUnitType)
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector, StressSignal
-from autonomy_core.goal import AutonomousGoalGenerator
+from autonomy_core.goal import AutonomousGoalGenerator, Goal
 from autonomy_core.goal_monitor import GoalPursuitMonitor, system_state_to_coupling_state
-from autonomy_core.teleological_persistence import TeleologicalPersistence, create_teleological_persistence
+from autonomy_core.teleological_persistence import (TeleologicalPersistence,
+                                                     create_teleological_persistence,
+                                                     serialize_active_goals)
 
 
 @dataclass
@@ -73,6 +75,10 @@ class TickResult:
     motive_shift: str | None = None
     motive_rationale: str | None = None
     motive_scores: dict[str, float] | None = None
+    # Teleological Layer (Phase 3.8)
+    autonomous_goals_generated: int = 0  # goals from AutonomousGoalGenerator (DESIRE SYNC)
+    goals_evaluated: int = 0             # goals evaluated by GoalPursuitMonitor (MONITOR step)
+    teleological_snapshot_saved: bool = False
 
 
 class AutonomousCore:
@@ -95,6 +101,8 @@ class AutonomousCore:
         curiosity_client: CuriosityClient | None = None,
         goal_monitor: GoalPursuitMonitor | None = None,
         teleological_persistence: TeleologicalPersistence | None = None,
+        goal_generator: AutonomousGoalGenerator | None = None,
+        meaning_engine: MeaningGenerationEngine | None = None,
     ):
         self.config = config
         self.agenda = agenda_engine
@@ -110,23 +118,35 @@ class AutonomousCore:
         self.temporal_store_client = temporal_store_client
         self.curiosity_client = curiosity_client
 
-        # Teleological Layer P3
+        # Teleological Layer P3 (Phase 3.8 wiring): single shared instances so
+        # the tick loop, the agenda engine, and persistence all operate on the
+        # same goal generator / monitor / meaning engine / motive hierarchy.
         self.goal_monitor = goal_monitor or GoalPursuitMonitor()
+        self.goal_generator = goal_generator or AutonomousGoalGenerator()
+        self.meaning_engine = meaning_engine or MeaningGenerationEngine()
         self.teleological_persistence = teleological_persistence or create_teleological_persistence(
             motive_hierarchy=motive_hierarchy,
-            meaning_engine=MeaningGenerationEngine(),
+            goal_generator=self.goal_generator,
+            goal_monitor=self.goal_monitor,
+            meaning_engine=self.meaning_engine,
         )
-        # Meaning Generation Engine (Teleological Layer P3)
-        self.meaning_engine = MeaningGenerationEngine()
         # Track coupling state snapshots for active intents (goal_id -> list of snapshots)
         self._intent_coupling_history: dict[str, list[dict]] = {}
         # Track intent start times (goal_id -> start_time)
         self._intent_start_times: dict[str, datetime] = {}
 
-        # Load teleological state from persistence
+        # Load teleological state from persistence (Phase 3.8.4 — startup load;
+        # TeleologicalPersistence also loads in its constructor, this refreshes
+        # after any DI-provided instance was built)
         self.teleological_persistence.start_of_session_load()
+        # Meaning-store continuity (Phase 3.8): adopt the deserialized meaning
+        # engine so extraction this session appends to the loaded store and
+        # tick-end snapshots carry meanings across restarts.
+        self.meaning_engine = self.teleological_persistence.meaning_engine
         # Sync loaded goals to agenda
         for goal in self.teleological_persistence.active_goals:
+            if goal.id in self.agenda.goals:
+                continue
             agenda_goal = AgendaGoal.from_goal(goal)
             self.agenda.add_goal(agenda_goal)
 
@@ -187,6 +207,14 @@ class AutonomousCore:
             print("[DEBUG] Building system state")
             system_state = self._build_system_state()
 
+            # Teleological sync (Phase 3.8): expose live agenda goals and meaning
+            # stats on the system state so AutonomousGoalGenerator can dedupe
+            # against active goals and epistemic triggers can read stats.
+            # SystemState has no active_goals field; it is a plain dataclass
+            # attribute set here for the teleological layer (goal.py reads it).
+            system_state.active_goals = [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+            system_state.meaning_stats = self.meaning_engine.get_meaning_stats()
+
             # INVARIANTS: Take before snapshot for invariant checking
             from autonomy_core.governance import get_invariant_registry
             invariant_registry = get_invariant_registry()
@@ -230,8 +258,13 @@ class AutonomousCore:
             affect_result = await self._process_affect(system_state, external_input, result)
             result.affect = affect_result
 
-            desire_cycle_run, goals_generated = await self._maybe_run_desire_cycle(system_state)
+            (
+                desire_cycle_run,
+                goals_generated,
+                autonomous_goals_generated,
+            ) = await self._maybe_run_desire_cycle(system_state)
             result.desire_cycle_run = desire_cycle_run
+            result.autonomous_goals_generated = autonomous_goals_generated
 
             # Run curiosity tick if enabled and due
             curiosity_cycle_run = await self._maybe_run_curiosity_tick(system_state, result.coherence)
@@ -247,14 +280,21 @@ class AutonomousCore:
             
             result.goals_generated = goals_generated
 
+            # Phase 3.8.5: AgendaEngine.reprioritize() — recompute priorities
+            # for all active goals on every tick
             self.agenda.reprioritize(system_state)
 
-            # Teleological Layer: Goal Monitor evaluation
+            # Phase 3.8.2: MONITOR step — GoalPursuitMonitor.evaluate_all()
+            # on EVERY tick: progress evaluation for every active goal
             coupling_state = system_state_to_coupling_state(system_state)
-            monitor_result = self.goal_monitor.evaluate_and_decide(
-                [g.to_legacy_goal() for g in self.agenda.get_active_goals()],
-                coupling_state
-            )
+            active_legacy_goals = [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+            evaluations = self.goal_monitor.evaluate_all(active_legacy_goals, coupling_state)
+            result.goals_evaluated = len(evaluations)
+
+            # Phase 3.8.5: AgendaEngine.evaluate_and_decide() — continue /
+            # modify / abandon decisions for the same goal set (delegates to
+            # the shared GoalPursuitMonitor; evaluation history is capped)
+            monitor_result = self.agenda.evaluate_and_decide(coupling_state)
             # Handle abandoned goals
             for item in monitor_result.get("abandon", []):
                 goal_id = item["goal_id"]
@@ -280,14 +320,26 @@ class AutonomousCore:
             await self._learn(system_state, preventive_plans, top_action)
             result.learn_signal = {"status": "completed"}
 
+            # Phase 3.8.6: mirror teleological state onto the persisted
+            # StateVector (active_goals + meaning_stats; valence_gradients
+            # are already carried by the motive step)
+            self.state.active_goals = serialize_active_goals(
+                [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+            )
+            self.state.meaning_stats = dict(self.meaning_engine.get_meaning_stats())
+
             self.state_persistence.save(self.state)
             result.state_persisted = True
 
-            # Teleological Layer: Save snapshot at tick end
+            # Phase 3.8.3: TeleologicalPersistence.save_snapshot() at tick end
             self.teleological_persistence.active_goals = [
                 g.to_legacy_goal() for g in self.agenda.get_active_goals()
             ]
-            self.teleological_persistence.end_of_session_save()
+            # Snapshot the LIVE motive hierarchy (load_snapshot may have
+            # replaced persistence's reference with a deserialized copy)
+            self.teleological_persistence.motive_hierarchy = self.motive_hierarchy
+            self.teleological_persistence.save_snapshot()
+            result.teleological_snapshot_saved = True
 
             # INVARIANTS: Check invariants after action execution
             try:
@@ -868,7 +920,7 @@ class AutonomousCore:
 
         return leading_result
 
-    async def _maybe_run_desire_cycle(self, system_state: SystemState) -> tuple[bool, int]:
+    async def _maybe_run_desire_cycle(self, system_state: SystemState) -> tuple[bool, int, int]:
         """Run desire cycle if due (DESIRE SYNC step, >6h interval).
 
         The motive step (_run_motive_step) runs on EVERY tick and updates
@@ -876,11 +928,15 @@ class AutonomousCore:
         system_state.valence_gradients. This method only generates desires
         and creates goals when the desire cycle interval is due.
 
+        Phase 3.8.1: also invokes AutonomousGoalGenerator.generate_goals() —
+        teleological goals arising from system state without external prompts
+        (atrophy, ethical idle, valence gradients, PRER-11).
+
         Returns:
-            tuple: (cycle_ran: bool, goals_generated: int)
+            tuple: (cycle_ran: bool, desire_goals: int, autonomous_goals: int)
         """
         if not self.state.desire_cycle_due(self.config.desire_cycle_interval_hours):
-            return False, 0
+            return False, 0, 0
 
         # system_state already has leading_motive, valence, valence_gradients
         # from the motive step that runs every tick
@@ -893,9 +949,22 @@ class AutonomousCore:
         for goal in goal_specs:
             self.agenda.enqueue(goal)
 
+        # Phase 3.8.1: AutonomousGoalGenerator — teleological goal generation.
+        # Goals are added as AgendaGoal entries (monitored by the MONITOR step);
+        # dedupe against goals already tracked in the agenda.
+        autonomous_goals: list[Goal] = self.goal_generator.generate_goals(system_state)
+        new_autonomous = 0
+        for goal in autonomous_goals:
+            if goal.id in self.agenda.goals:
+                continue
+            self.agenda.add_goal(AgendaGoal.from_goal(goal))
+            new_autonomous += 1
+        # Keep system_state.active_goals in sync for downstream steps this tick
+        system_state.active_goals = [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+
         goals_generated = len(goal_specs)
         self.state.last_desire_cycle = datetime.now(UTC)
-        return True, goals_generated
+        return True, goals_generated, new_autonomous
 
     async def _predict(self, system_state: SystemState) -> list[Any]:
         """Call predict-learn service for preventive branching."""
@@ -1183,10 +1252,11 @@ class AutonomousCore:
         self._running = False
         self.state_persistence.save(self.state)
 
-        # Teleological Layer: Save final snapshot
+        # Teleological Layer: Save final snapshot (Phase 3.8.3 — session end)
         self.teleological_persistence.active_goals = [
             g.to_legacy_goal() for g in self.agenda.get_active_goals()
         ]
+        self.teleological_persistence.motive_hierarchy = self.motive_hierarchy
         self.teleological_persistence.end_of_session_save()
         self.teleological_persistence.log_continuity_metrics()
 

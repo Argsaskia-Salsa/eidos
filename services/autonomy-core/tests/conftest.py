@@ -10,6 +10,33 @@ from eidos_shared.types import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_teleological_storage(tmp_path, monkeypatch):
+    """Keep teleological snapshots out of the real ~/.hermes path in tests.
+
+    AutonomousCore's default construction and tick.py's create_core() both
+    resolve TeleologicalPersistence to TELEOLOGICAL_STORAGE_PATH
+    (~/.hermes/teleological_state.json). Without isolation, every test run
+    loads and re-saves that file, accumulating artifacts (goals/meanings)
+    across sessions and leaking them into assertions. Tests that inject an
+    explicit storage_path or monkeypatch HOME are unaffected.
+    """
+    from autonomy_core import core as core_module
+    from autonomy_core import tick as tick_module
+    from autonomy_core.teleological_persistence import (
+        create_teleological_persistence as real_factory,
+    )
+
+    isolated = tmp_path / "teleological_state.json"
+
+    def factory(**kwargs):
+        kwargs.setdefault("storage_path", isolated)
+        return real_factory(**kwargs)
+
+    monkeypatch.setattr(core_module, "create_teleological_persistence", factory)
+    monkeypatch.setattr(tick_module, "create_teleological_persistence", factory)
+
+
 @pytest.fixture
 def event_loop():
     loop = asyncio.new_event_loop()
