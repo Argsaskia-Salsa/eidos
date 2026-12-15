@@ -1,180 +1,134 @@
 """
-SoulManager - Manages SOUL.md persistence and identity evolution.
+SoulManager facade — public API for soul persistence and identity evolution.
+
+Phase 4.4 (G1 §3): this module is the **public facade**. The full
+implementation lives in :mod:`identity.soul_manager` (``SOULManager``); the
+legacy ``SoulManager`` class below delegates to it, so all existing imports
+(``from identity.soul import SoulManager``) and tests keep working unchanged.
+New code should import ``SOULManager`` from ``identity.soul_manager``
+directly.
 """
 
-import os
-import tempfile
-import time
+from __future__ import annotations
+
 from typing import Any
 
-import yaml
+from identity.soul_manager import (
+    DEFAULT_GHOST_ANCHORS,
+    DEFAULT_SOUL_CONTENT,
+    PRERS_DIMENSIONS,
+    SOULManager,
+)
 
-from identity.config import IdentityConfig
-
-DEFAULT_SOUL_CONTENT = """# SOUL.md
-evolution_vector:
-  architectural_clarity: 0.5
-  risk_calibration: 0.5
-  long_term_coherence: 0.5
-identity_anchors:
-  name: "Erika Chiba"
-  role: "Tactical_A_W (Phantom Sword Princess)"
-  core: "Chosen family > blood. Protect your own."
-  unresolved:
-    - "Tatsuya (guarded crush)"
-    - "Chiba clan (bastard daughter)"
-irreducible_core: []
-last_updated: 0
-"""
+__all__ = [
+    "DEFAULT_GHOST_ANCHORS",
+    "DEFAULT_SOUL_CONTENT",
+    "PRERS_DIMENSIONS",
+    "SOULManager",
+    "SoulManager",
+]
 
 
 class SoulManager:
-    """Manages SOUL.md file: loading, parsing, saving evolution updates with time decay."""
+    """Manages SOUL.md file: loading, parsing, saving evolution updates with time decay.
+
+    Facade (G1 §3): delegates all state handling to an internal
+    :class:`identity.soul_manager.SOULManager`. Public behavior is unchanged:
+
+    * ``load()`` / ``save()`` parse and atomically write SOUL.md
+    * ``get_evolution_vector()`` returns the decayed SOUL.md evolution dict
+    * ``get_identity_anchors()`` returns the SOUL.md identity anchors mapping
+    """
 
     # Decay half-life in hours (value decays toward 0.5 baseline)
-    DECAY_HALF_LIFE_HOURS = 24.0
-    BASELINE = 0.5
+    DECAY_HALF_LIFE_HOURS = SOULManager.DECAY_HALF_LIFE_HOURS
+    BASELINE = SOULManager.BASELINE
 
-    def __init__(self, config: IdentityConfig) -> None:
+    def __init__(self, config: Any) -> None:
         self.config = config
         self.soul_path = config.soul_path
-        self._evolution_vector: dict[str, float] = {}
-        self._identity_anchors: dict[str, Any] = {}
-        self._last_updated: float = 0.0
-        self._loaded = False
-        self._irreducible_core: list[dict] = []
+        # Full implementation (PRERS-11 tracking, drift, evolution, log)
+        self._manager = SOULManager(config=config)
 
+    @property
+    def manager(self) -> SOULManager:
+        """The underlying full SOULManager (new code may use it directly)."""
+        return self._manager
+
+    # ------------------------------------------------------------------
+    # Legacy API (unchanged behavior)
+    # ------------------------------------------------------------------
     def load(self) -> dict[str, Any]:
-        """Load and parse SOUL.md, extracting evolution_vector, identity_anchors, and last_updated."""
-        if not self.soul_path.exists():
-            self._ensure_parent_dir()
-            self._write_default()
-            return self.load()
-        content = self.soul_path.read_text(encoding="utf-8")
-        parsed = yaml.safe_load(content)
+        """Load and parse SOUL.md, extracting evolution_vector, anchors, last_updated."""
+        return self._manager.load()
 
-        if not parsed:
-            parsed = {}
-
-        self._evolution_vector = parsed.get("evolution_vector", {})
-        self._identity_anchors = parsed.get("identity_anchors", {})
-        self._irreducible_core = parsed.get("irreducible_core", [])
-        self._last_updated = parsed.get("last_updated", 0.0)
-        self._loaded = True
-
-        return {
-            "evolution_vector": self._evolution_vector.copy(),
-            "identity_anchors": self._identity_anchors.copy(),
-            "irreducible_core": self._irreducible_core.copy(),
-            "last_updated": self._last_updated,
-        }
-
-    def save(self, evolution_updates: dict[str, float], crystallized_concepts: list[dict] = None) -> None:
-        """Update evolution_vector by setting values (clamped to [0, 1]) and atomically write SOUL.md.
-
-        Args:
-            evolution_updates: Dictionary of dimension -> new values (will be clamped to [0, 1])
-            crystallized_concepts: Optional list of crystallized concepts to add to irreducible_core
-        """
-        if not self._loaded:
-            self.load()
-
-        for key, value in evolution_updates.items():
-            # Set value directly, clamp to [0, 1]
-            self._evolution_vector[key] = max(0.0, min(1.0, value))
-
-        # Handle crystallized concepts
-        if crystallized_concepts:
-            for concept in crystallized_concepts:
-                # Check if concept already exists (by concept_id)
-                existing_ids = {c.get('concept_id') for c in self._irreducible_core}
-                if concept.get('concept_id') not in existing_ids:
-                    concept['crystallized_at'] = time.time()
-                    self._irreducible_core.append(concept)
-
-        self._last_updated = time.time()
-
-        irreducible_core = self._irreducible_core.copy()
-
-        self._last_updated = time.time()
-
-        data = {
-            "evolution_vector": self._evolution_vector,
-            "identity_anchors": self._identity_anchors,
-            "last_updated": self._last_updated,
-            "irreducible_core": self._irreducible_core,
-        }
-
-        content = yaml.dump(data, default_flow_style=False, sort_keys=False, allow_unicode=True)
-        header = "# SOUL.md\n"
-        full_content = header + content
-
-        self._ensure_parent_dir()
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=self.soul_path.parent, delete=False, suffix=".tmp"
-        ) as tmp:
-            tmp.write(full_content)
-            tmp_path = tmp.name
-
-        os.replace(tmp_path, self.soul_path)
+    def save(
+        self, evolution_updates: dict[str, float], crystallized_concepts: list[dict] | None = None
+    ) -> None:
+        """Update evolution_vector (clamped to [0, 1]) and atomically write SOUL.md."""
+        self._manager.save(evolution_updates, crystallized_concepts)
 
     def get_identity_anchors(self) -> dict[str, Any]:
-        """Return immutable identity anchors."""
-        if not self._loaded:
-            self.load()
-        return self._identity_anchors.copy()
+        """Return the SOUL.md identity anchors mapping (immutable copy)."""
+        return self._manager.get_soul_anchors()
 
     def get_evolution_vector(self) -> dict[str, float]:
         """Return current evolution vector with time decay applied."""
-        if not self._loaded:
-            self.load()
-
-        # Apply time decay toward baseline (0.5)
-        decayed_vector = self._apply_decay(self._evolution_vector.copy())
-        return decayed_vector
-
-    def _apply_decay(self, vector: dict[str, float]) -> dict[str, float]:
-        """Apply exponential decay toward baseline (0.5) based on elapsed time."""
-        if self._last_updated == 0:
-            return vector
-
-        elapsed_hours = (time.time() - self._last_updated) / 3600.0
-        if elapsed_hours < 1.0:
-            return vector
-
-        # Exponential decay: value = baseline + (current - baseline) * decay_factor
-        # Half-life formula: decay_factor = 0.5^(elapsed_hours / half_life)
-        decay_factor = 0.5 ** (elapsed_hours / self.DECAY_HALF_LIFE_HOURS)
-        baseline = self.BASELINE
-
-        decayed = {}
-        for key, value in vector.items():
-            decayed[key] = baseline + (value - baseline) * decay_factor
-        return decayed
+        return self._manager.get_soul_evolution_vector()
 
     def get_evolution_vector_raw(self) -> dict[str, float]:
         """Return raw evolution vector without decay (for debugging/history)."""
-        if not self._loaded:
-            self.load()
-        return self._evolution_vector.copy()
+        return self._manager.get_soul_evolution_vector_raw()
 
     def get_last_updated(self) -> float:
         """Return last update timestamp."""
-        if not self._loaded:
-            self.load()
-        return self._last_updated
+        return self._manager.get_last_updated()
 
     def get_irreducible_core(self) -> list[dict]:
         """Return crystallized concepts (irreducible core)."""
-        if not self._loaded:
-            self.load()
-        return self._irreducible_core.copy()
+        return self._manager.get_irreducible_core()
 
-    def _ensure_parent_dir(self) -> None:
-        """Ensure parent directory exists."""
-        self.soul_path.parent.mkdir(parents=True, exist_ok=True)
+    # ------------------------------------------------------------------
+    # Phase 4.4 API passthroughs (G1 §3: facade also exposes the new surface)
+    # ------------------------------------------------------------------
+    def get_signature(self) -> list[float]:
+        """Current PRERS-11 signature vector (copy)."""
+        return self._manager.get_signature()
 
-    def _write_default(self) -> None:
-        """Write default SOUL.md content."""
-        self._ensure_parent_dir()
-        self.soul_path.write_text(DEFAULT_SOUL_CONTENT, encoding="utf-8")
+    def update_signature(
+        self,
+        coupling_type: str,
+        result: dict[str, Any] | None = None,
+        prers_profile: dict[str, float] | None = None,
+        learning_rate: float = 0.05,
+    ) -> None:
+        """Update the signature from a coupling activation."""
+        self._manager.update_signature(coupling_type, result, prers_profile, learning_rate)
+
+    def measure_signature_drift(
+        self, current_vector: Any | None = None, baseline_vector: Any | None = None
+    ) -> dict[str, float]:
+        """Cosine distance + magnitude change against the baseline (A_A channel)."""
+        return self._manager.measure_signature_drift(current_vector, baseline_vector)
+
+    def apply_prers_deltas(
+        self, prers_deltas: dict[Any, float], learning_rate: float = 0.1
+    ) -> None:
+        """Apply dream-cycle PRERS deltas to the signature."""
+        self._manager.apply_prers_deltas(prers_deltas, learning_rate)
+
+    def get_evolution_modulation(self) -> dict[str, Any]:
+        """Apperception/bicameral modulation factors from the evolution vector."""
+        return self._manager.get_evolution_modulation()
+
+    def get_ghost_anchors(self) -> dict[int, str]:
+        """The 7 narrative Ghost Anchors."""
+        return self._manager.get_identity_anchors()
+
+    def save_state(self, path: Any = None, retain_hindsight: bool | None = None) -> Any:
+        """Atomic JSON snapshot persistence (G1 §7)."""
+        return self._manager.save_state(path, retain_hindsight)
+
+    def load_state(self, path: Any = None) -> bool:
+        """Restore state from a JSON snapshot."""
+        return self._manager.load_state(path)

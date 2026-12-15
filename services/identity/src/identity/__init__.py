@@ -12,6 +12,7 @@ from identity.rewiring import (
     import_metrics,
 )
 from identity.soul import SoulManager
+from identity.soul_manager import SOULManager
 from identity.voices.base import BaseVoice, DeliberationResult
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "get_metrics",
     "export_metrics",
     "import_metrics",
+    "SOULManager",
     "SoulManager",
     "SynthesisResult",
 ]
