@@ -86,20 +86,20 @@
 - [ ] **3.4.8** Integration test: evaluate_all with realistic goals + CouplingState
 
 ### 5. TELEOLOGICAL PERSISTENCE — New `autonomy_core/teleological_persistence.py`
-- [ ] **3.5.1** Port `TeleologicalSnapshot` dataclass (timestamp, motive_hierarchy, active_goals, meaning_store, system_state)
-- [ ] **3.5.2** Implement serialization: `serialize_motive_hierarchy`, `deserialize_motive_hierarchy`
-- [ ] **3.5.3** Implement serialization: `serialize_active_goals`, `deserialize_active_goals`
-- [ ] **3.5.4** Implement serialization: `serialize_meaning_store`, `deserialize_meaning_store` (MeaningGenerationEngine from Phase 1)
-- [ ] **3.5.4** Implement `TeleologicalPersistence` class:
-  - [ ] `storage_path` configurable via `TeleologicalConfig` (not hardcoded `~/.hermes/teleological_state.json`)
-  - [ ] `save_snapshot()` → JSON file + Hindsight persistence format
-  - [ ] `load_snapshot()` → restores hierarchy, goals, meaning_engine
-  - [ ] `_persist_to_hindsight()` — structured content for `hindsight_retain` tool
-  - [ ] `_get_system_state()` — formation stats + valence gradients
-- [ ] **3.5.5** Implement session handoff: `end_of_session_save()`, `start_of_session_load()`, `log_continuity_metrics()`
-- [ ] **3.5.6** Implement Future-Letters integration: `write_future_letters_snapshot()` → notes.md
-- [ ] **3.5.7** Unit tests: serialization roundtrip, snapshot save/load, Hindsight format, configurable storage_path
-- [ ] **3.5.8** Integration test: full session save → restart → load continuity
+- [x] **3.5.1** Port `TeleologicalSnapshot` dataclass (timestamp, motive_hierarchy, active_goals, meaning_store, system_state)
+- [x] **3.5.2** Implement serialization: `serialize_motive_hierarchy`, `deserialize_motive_hierarchy`
+- [x] **3.5.3** Implement serialization: `serialize_active_goals`, `deserialize_active_goals`
+- [x] **3.5.4** Implement serialization: `serialize_meaning_store`, `deserialize_meaning_store` (MeaningGenerationEngine from Phase 1)
+- [x] **3.5.4** Implement `TeleologicalPersistence` class:
+  - [x] `storage_path` configurable via `TeleologicalConfig` (not hardcoded `~/.hermes/teleological_state.json`)
+  - [x] `save_snapshot()` → JSON file + Hindsight persistence format
+  - [x] `load_snapshot()` → restores hierarchy, goals, meaning_engine
+  - [x] `_persist_to_hindsight()` — structured content for `hindsight_retain` tool
+  - [x] `_get_system_state()` — formation stats + valence gradients
+- [x] **3.5.5** Implement session handoff: `end_of_session_save()`, `start_of_session_load()`, `log_continuity_metrics()`
+- [x] **3.5.6** Implement Future-Letters integration: `write_future_letters_snapshot()` → notes.md
+- [x] **3.5.7** Unit tests: serialization roundtrip, snapshot save/load, Hindsight format, configurable storage_path
+- [x] **3.5.8** Integration test: full session save → restart → load continuity
 
 ### 6. AGENDA ENGINE — Extend `autonomy_core/agenda.py`
 - [ ] **3.6.1** Add `AgendaGoal` extending `Goal` with queue fields: `deadline`, `coupling_strength`, `feasibility`, `status`, `progress`, `intensity`, `urgency`, `user_value`, `computed_priority`

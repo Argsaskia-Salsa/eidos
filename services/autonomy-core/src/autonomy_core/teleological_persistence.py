@@ -288,11 +288,18 @@ class TeleologicalPersistence:
         # Persist to Hindsight for cross-session semantic search
         self._persist_to_hindsight(snapshot)
 
-    def _persist_to_hindsight(self, snapshot: TeleologicalSnapshot) -> bool:
-        """Persist teleological snapshot to Hindsight for semantic search across sessions.
+    def _persist_to_hindsight(self, snapshot: TeleologicalSnapshot) -> dict | None:
+        """Prepare teleological snapshot for Hindsight persistence.
 
-        Note: Hindsight integration is via Hermes Agent tool system (hindsight_retain).
-        This method provides a structured format that can be used with the tool.
+        Hindsight integration is via the Hermes Agent tool system
+        (``hindsight_retain``); this method builds the structured payload
+        (content, tags, context) ready to pass to that tool, and also stashes
+        it on the instance (``_hindsight_content`` / ``_hindsight_tags`` /
+        ``_hindsight_context``).
+
+        Returns:
+            dict with keys ``content`` (str), ``tags`` (list[str]),
+            ``context`` (str) — or None if preparation failed.
         """
         try:
             content_parts = [
@@ -318,9 +325,13 @@ class TeleologicalPersistence:
             ]
             self._hindsight_context = "teleological_persistence"
 
-            return True
+            return {
+                "content": self._hindsight_content,
+                "tags": self._hindsight_tags,
+                "context": self._hindsight_context,
+            }
         except Exception:
-            return False
+            return None
 
     def load_snapshot(self) -> bool:
         """Load teleological state from storage"""
@@ -382,10 +393,19 @@ class TeleologicalPersistence:
         return self.load_snapshot()
 
     def log_continuity_metrics(
-        self, previous_hierarchy: MotiveHierarchy | None = None
+        self,
+        previous_hierarchy: MotiveHierarchy | None = None,
+        log_path: Path | None = None,
     ) -> None:
-        """Log continuity metrics for session handoff analysis"""
-        log_path = Path.home() / ".hermes" / "logs" / "continuity_metrics.jsonl"
+        """Log continuity metrics for session handoff analysis.
+
+        Args:
+            previous_hierarchy: Optional prior hierarchy for drift computation.
+            log_path: JSONL destination; defaults to
+                ``~/.hermes/logs/continuity_metrics.jsonl``.
+        """
+        if log_path is None:
+            log_path = Path.home() / ".hermes" / "logs" / "continuity_metrics.jsonl"
         log_path.parent.mkdir(parents=True, exist_ok=True)
 
         cur_sigs = self.motive_hierarchy.signatures
@@ -432,15 +452,19 @@ class TeleologicalPersistence:
 
         notes_path.parent.mkdir(parents=True, exist_ok=True)
 
-        leading_motive = "unknown"
-        if self.motive_hierarchy.signatures:
-            leading_motive = self.motive_hierarchy.signatures[0].id
+        # ``signatures`` is dict[str, CouplingSignature]; tolerate plain lists
+        # for duck-typed/test doubles.
+        sigs = self.motive_hierarchy.signatures
+        sig_values = list(sigs.values()) if isinstance(sigs, dict) else list(sigs)
 
-        valence_gradients = {s.id: s.valence for s in self.motive_hierarchy.signatures}
+        leading_motive = sig_values[0].id if sig_values else "unknown"
+        valence_gradients = {s.id: s.valence for s in sig_values}
         meaning_summary = {
             "total_meanings": len(self.meaning_engine.meaning_store),
             "strategic_insights": sum(
-                1 for m in self.meaning_engine.meaning_store if m.type == MeaningType.STRATEGIC
+                1
+                for m in self.meaning_engine.meaning_store
+                if m.type == MeaningType.STRATEGIC_INSIGHT
             ),
             "failure_lessons": sum(
                 1 for m in self.meaning_engine.meaning_store if m.type == MeaningType.FAILURE_LESSON
