@@ -11,7 +11,11 @@ Two generations live here:
   SocialModel / SOULManager integration, priority resolution
   (A_A > A_W > A_O), per-channel cooldown (anti-flapping), the ARC-AGI-3
   action-efficiency metric, and voice profile updates from
-  ``config/stress_detector.yaml``.
+  ``config/stress_detector.yaml``. Phase 4.12 additionally modulates the A_A
+  channel with :class:`~autonomy_core.self_efficacy.SelfEfficacyTracker`
+  (low mastery = higher identity stress) and
+  :class:`~autonomy_core.rumination.RuminationDetector` (detected stuck
+  loops raise A_A by severity).
 
 Storage (G1 §5): emitted events are appended as JSONL to
 ``~/.config/eidos/stress_events.jsonl`` (rotating, 10k entries) for the
@@ -199,6 +203,11 @@ DEFAULT_STRESS_THRESHOLDS: dict[str, float] = {"A_W": 0.3, "A_O": 0.4, "A_A": 0.
 DEFAULT_COOLDOWN_SECONDS: float = 30.0
 DEFAULT_MAX_EVENTS: int = 10_000
 DEFAULT_EVENTS_RELPATH = Path("~/.config/eidos/stress_events.jsonl")
+
+#: Mastery level below which the A_A channel ramps on low self-efficacy
+#: (Phase 4.12.5; mirrors the RealityTest factor-7 default threshold;
+#: overridable via ``stress_detector.yaml`` ``self_efficacy.mastery_threshold``).
+DEFAULT_SELF_EFFICACY_MASTERY_THRESHOLD: float = 0.3
 
 #: Default voice profile updates (4.6.9) when config omits the section.
 DEFAULT_VOICE_PROFILES: dict[str, dict[str, Any]] = {
@@ -439,11 +448,18 @@ class CouplingStressDetector(StressDetector):
         thresholds: dict[str, float] | None = None,
         cooldown_seconds: float | None = None,
         max_events: int = DEFAULT_MAX_EVENTS,
+        self_efficacy_tracker: Any | None = None,
+        rumination_detector: Any | None = None,
     ):
         super().__init__(config)
         self.reality_testing = reality_testing
         self.social_model = social_model
         self.soul_manager = soul_manager
+        # Phase 4.12 — A_A channel modulation inputs (duck-typed; both
+        # optional and fail-soft): low self-efficacy mastery and detected
+        # rumination both raise identity stress.
+        self.self_efficacy_tracker = self_efficacy_tracker
+        self.rumination_detector = rumination_detector
         self.voice_id = str(voice_id)
         self._clock = clock or time.time
         self.max_events = int(max_events)
@@ -459,6 +475,8 @@ class CouplingStressDetector(StressDetector):
         self.cooldown_seconds = DEFAULT_COOLDOWN_SECONDS
         self.arc_agi3_enabled = True
         self.arc_agi3_efficiency_threshold = 0.7
+        # Phase 4.12 — A_A modulation: mastery below this ramps stress.
+        self.self_efficacy_mastery_threshold = DEFAULT_SELF_EFFICACY_MASTERY_THRESHOLD
         self.voice_profiles = parse_voice_profiles(DEFAULT_VOICE_PROFILES)
         self._load_settings(config, thresholds, cooldown_seconds)
 
@@ -488,7 +506,9 @@ class CouplingStressDetector(StressDetector):
                 self.cooldown_seconds = float(config.stress_cooldown_seconds)
                 self.arc_agi3_enabled = bool(config.arc_agi3_enabled)
                 self.arc_agi3_efficiency_threshold = float(config.arc_agi3_efficiency_threshold)
-                profiles_raw = config.load_stress_detector_config().get("voice_profiles")
+                stress_config = config.load_stress_detector_config()
+                profiles_raw = stress_config.get("voice_profiles")
+                self._apply_self_efficacy_settings(stress_config)
             except Exception:  # fail-soft: defaults stay in place
                 profiles_raw = DEFAULT_VOICE_PROFILES
         if thresholds:
@@ -501,12 +521,37 @@ class CouplingStressDetector(StressDetector):
             profiles_raw = DEFAULT_VOICE_PROFILES
         self.voice_profiles = parse_voice_profiles(profiles_raw)
 
+    def _apply_self_efficacy_settings(self, stress_config: Any) -> None:
+        """Apply optional ``self_efficacy`` section (Phase 4.12, fail-soft).
+
+        Reads ``self_efficacy.mastery_threshold`` — the mastery level below
+        which the A_A channel starts ramping on low self-efficacy.
+        """
+        if not isinstance(stress_config, dict):
+            return
+        section = stress_config.get("self_efficacy")
+        if not isinstance(section, dict):
+            return
+        value = section.get("mastery_threshold")
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and 0.0 < float(value) <= 1.0
+        ):
+            self.self_efficacy_mastery_threshold = float(value)
+
     @property
     def has_upstream(self) -> bool:
         """True when at least one coupling-grounded upstream module is wired."""
         return any(
             module is not None
-            for module in (self.reality_testing, self.social_model, self.soul_manager)
+            for module in (
+                self.reality_testing,
+                self.social_model,
+                self.soul_manager,
+                self.self_efficacy_tracker,
+                self.rumination_detector,
+            )
         )
 
     # ------------------------------------------------------------------
@@ -569,7 +614,27 @@ class CouplingStressDetector(StressDetector):
         return _clamp01(max(1.0 - min_reliability, error))
 
     def _aa_level(self) -> float:
-        """A_A (identity) stress from SOULManager signature drift (4.6.5)."""
+        """A_A (identity) stress: signature drift, low mastery, rumination.
+
+        Phase 4.12.5 composition: the channel level is the maximum of
+
+        * SOULManager signature cosine drift (4.6.5),
+        * the low-self-efficacy ramp (:meth:`_self_efficacy_stress`),
+        * detected-rumination severity (:meth:`_rumination_stress`),
+
+        so any wired 4.12 upstream can raise identity stress without
+        diluting the drift signal.
+        """
+        return _clamp01(
+            max(
+                self._aa_drift_level(),
+                self._self_efficacy_stress(),
+                self._rumination_stress(),
+            )
+        )
+
+    def _aa_drift_level(self) -> float:
+        """A_A signature-drift component from SOULManager (4.6.5)."""
         manager = self.soul_manager
         if manager is None:
             return 0.0
@@ -580,6 +645,51 @@ class CouplingStressDetector(StressDetector):
         if not isinstance(drift, dict):
             return 0.0
         return _clamp01(float(drift.get("cosine_distance", 0.0)))
+
+    def _self_efficacy_stress(self) -> float:
+        """A_A stress ramp from low self-efficacy mastery (4.12.5).
+
+        Zero when mastery is at/above ``self_efficacy_mastery_threshold``;
+        otherwise the tracker's linear ramp (1.0 at mastery 0.0). Fail-soft:
+        a missing or raising tracker contributes 0.0.
+        """
+        tracker = self.self_efficacy_tracker
+        if tracker is None:
+            return 0.0
+        try:
+            return _clamp01(
+                float(
+                    tracker.get_stress_level(self.self_efficacy_mastery_threshold)
+                )
+            )
+        except Exception:
+            return 0.0
+
+    def _rumination_stress(self) -> float:
+        """A_A stress from detected rumination (4.12.5).
+
+        Detected stuck loops raise the channel by their severity; no
+        detection (or a missing/raising detector) contributes 0.0.
+        """
+        detector = self.rumination_detector
+        if detector is None:
+            return 0.0
+        try:
+            result = detector.detect()
+        except Exception:
+            return 0.0
+        if isinstance(result, dict):
+            detected = bool(result.get("detected"))
+            severity = result.get("severity", 0.0)
+        else:
+            detected = bool(getattr(result, "detected", False))
+            severity = getattr(result, "severity", 0.0)
+        if not detected:
+            return 0.0
+        try:
+            return _clamp01(float(severity))
+        except (TypeError, ValueError):
+            return 0.0
 
     # ------------------------------------------------------------------
     # Thresholds: evolution modulation + voice profile scale
@@ -763,13 +873,46 @@ class CouplingStressDetector(StressDetector):
                 if least and isinstance(least[0], dict):
                     context["intent_type"] = least[0].get("intent")
                     context["intent_reliability"] = least[0].get("reliability")
-            elif channel == CHANNEL_A_A and self.soul_manager is not None:
-                event = self.soul_manager.drift_stress_event()
-                if isinstance(event, dict) and isinstance(event.get("context"), dict):
-                    context.update(event["context"])
+            elif channel == CHANNEL_A_A:
+                if self.soul_manager is not None:
+                    event = self.soul_manager.drift_stress_event()
+                    if isinstance(event, dict) and isinstance(event.get("context"), dict):
+                        context.update(event["context"])
+                # Phase 4.12.5 — attribute A_A stress to its true upstream
+                # (self-efficacy / rumination) in addition to SOUL drift.
+                self._augment_aa_context(context)
         except Exception:
             return {}
         return context
+
+    def _augment_aa_context(self, context: dict[str, Any]) -> None:
+        """Add self-efficacy + rumination attribution to an A_A context.
+
+        Fail-soft per source: a raising tracker/detector simply omits its
+        keys and never wipes the drift context already collected.
+        """
+        if self.self_efficacy_tracker is not None:
+            try:
+                context["self_efficacy_score"] = float(
+                    self.self_efficacy_tracker.get_mastery_score()
+                )
+            except Exception:
+                pass
+        if self.rumination_detector is not None:
+            try:
+                result = self.rumination_detector.detect()
+                if isinstance(result, dict):
+                    context["rumination_detected"] = bool(result.get("detected"))
+                    context["rumination_severity"] = float(result.get("severity", 0.0))
+                    context["rumination_pattern"] = result.get("pattern", "")
+                else:
+                    context["rumination_detected"] = bool(getattr(result, "detected", False))
+                    context["rumination_severity"] = float(
+                        getattr(result, "severity", 0.0)
+                    )
+                    context["rumination_pattern"] = str(getattr(result, "pattern", ""))
+            except Exception:
+                pass
 
     def _trim_events(self) -> None:
         if len(self._events) > self.max_events:

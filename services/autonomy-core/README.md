@@ -157,6 +157,57 @@ Tests: `tests/reality_grounding/test_reality_test.py`
 
 Tests: `tests/reality_grounding/test_stress_detector.py`
 
+## Rumination & Self-Efficacy (Phase 4.12)
+
+`autonomy_core.rumination` / `autonomy_core.self_efficacy` — stuck-loop
+detection and Bandura self-efficacy (PHASE4_KANBAN.md §12, 4.12.1-4.12.6):
+
+- **RuminationDetector** — detects stuck thought loops in an apperception
+  history of ThoughtVector-shaped records (duck-typed: objects or mappings;
+  no cross-service import, ADR 003). A loop requires repetition (mean
+  pairwise cosine similarity ≥ 0.7) **plus** a disengagement-failure signal
+  (low `ground_alignment` ≤ 0.3, high `persistence` ≥ 0.7, or negative
+  affect from the SystemState); a well-grounded, decaying recurrent thought
+  is focused attention, not rumination. `detect(state,
+  apperception_history)` → `RuminationResult(detected, severity, pattern)`
+  with per-signal scores; `observe()` maintains the rolling window
+  (default 10). Severity blends the signals (0.45 repetition / 0.25 ground /
+  0.15 persistence / 0.15 affect).
+- **SelfEfficacyTracker** — Bandura four-source efficacy model: mastery
+  experiences (most potent, EWMA α=0.1), vicarious experiences and verbal
+  persuasion (credibility-scaled), physiological states (global; high
+  arousal/stress interpreted debilitatively). Per-domain efficacy belief =
+  weighted blend (mastery 0.45 / vicarious 0.25 / verbal 0.15 /
+  physiological 0.15); unobserved sources and domains hold the neutral
+  prior 0.5, so a fresh tracker neither blocks nor boosts.
+  `update_mastery()` / `update_vicarious()` / `update_verbal_persuasion()` /
+  `update_physiological()`; `get_mastery(domain)` (RealityTest factor-7
+  contract) and `get_mastery_score()` (mean across domains).
+- **RealityTest factor 7 (4.12.5)** — wire via
+  `RealityTest(self_efficacy_tracker=...)`: actions on domains with
+  sustained negative evidence fall below `self_efficacy_threshold` (0.3)
+  and are blocked; untracked tools pass on the neutral prior.
+- **Stress A_A channel (4.12.5)** — `CouplingStressDetector(
+  self_efficacy_tracker=..., rumination_detector=...)`: A_A level is
+  max(signature drift, low-mastery ramp, rumination severity). The ramp is
+  zero at/above `self_efficacy.mastery_threshold` (stress_detector.yaml)
+  and 1.0 at mastery 0.0; emitted A_A events carry
+  `self_efficacy_score` / `rumination_detected` / `rumination_severity` /
+  `rumination_pattern` context for true-upstream attribution.
+- **StateVector contract (G1 §4)** — `sync_to_state_vector()` writes
+  `StateVector.rumination_status` and `StateVector.self_efficacy_scores`.
+- **Persistence (G1 §7)** — `save_state()` / `load_state()` for both modules
+  share the `~/.config/eidos/reality_grounding/snapshot_<session_id>.json`
+  file (`rumination.history` / `self_efficacy.mastery_scores` sections,
+  atomic temp → rename, foreign sections preserved, fail-soft loads) and
+  prepare Hindsight payloads for `hindsight_retain`.
+- **Config hooks (Phase 4.1, fail-soft)** — `rumination` and `self_efficacy`
+  sections in thresholds.yaml (window/thresholds/weights; alpha/prior/
+  source_weights) with per-key fallback + `config_warnings`.
+
+Tests: `tests/reality_grounding/test_rumination.py`,
+`tests/reality_grounding/test_self_efficacy.py`
+
 ## Coupling Monitor & Factory (Phase 4.13)
 
 `autonomy_core.coupling_monitor` / `autonomy_core.coupling_factory` —

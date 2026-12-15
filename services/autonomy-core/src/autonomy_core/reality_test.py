@@ -26,9 +26,10 @@ Failure semantics:
 - Missing hard dependency (RealityTestingLayer, SocialModel, StressDetector,
   SOULManager) → factor fails → action non-viable (fail-closed, G1 §3).
 - Ethical check raising an exception → factor fails (fail-closed).
-- No SelfEfficacyTracker injected → factor passes neutrally (interim: the
-  Bandura tracker lands in Phase 4.8; blocking on its absence would gate
-  out 100% of actions until then).
+- No SelfEfficacyTracker injected → factor passes neutrally (backward
+  compatibility: the Bandura tracker — ``autonomy_core.self_efficacy
+  .SelfEfficacyTracker``, Phase 4.12 — is optional; blocking on its absence
+  would gate out 100% of actions for deployments that do not wire it).
 
 Thresholds (G1 §1 — thresholds.yaml single source): all factor thresholds
 come from the optional ``reality_test`` section of ``thresholds.yaml``.
@@ -698,9 +699,13 @@ class RealityTest:
     ) -> FactorResult:
         """Check self-efficacy mastery for this action type.
 
-        Interim semantics: with no SelfEfficacyTracker injected (the Bandura
-        tracker lands in Phase 4.8), the factor passes neutrally so the gate
-        does not block 100% of actions on a not-yet-migrated dependency.
+        With no SelfEfficacyTracker injected the factor passes neutrally
+        (backward compatibility). Wire the real Bandura tracker
+        (``autonomy_core.self_efficacy.SelfEfficacyTracker``, Phase 4.12)
+        via the ``self_efficacy_tracker`` constructor kwarg to gate on
+        mastery experiences: its ``get_mastery(tool_name)`` returns the
+        per-domain efficacy belief (neutral prior 0.5 for untracked tools,
+        so new tools are not blocked).
         A tracker that raises is treated as mastery 0.0 (fail).
         """
         if self.self_efficacy_tracker is None:

@@ -281,3 +281,37 @@ coupling_types:
     entropy_baseline: 0.7
     priority: 3
     description: "Epistemic coupling: information gain and model refinement"
+
+# ============================================================
+# Rumination Detection (Phase 4.12) — autonomy_core/rumination.py
+# Stuck thought-loop detector: repeated ThoughtVectors + disengagement
+# failure signals (low ground alignment / high persistence / negative affect)
+# ============================================================
+rumination:
+  window: 10                    # thought records analyzed
+  min_history: 3                # minimum records for a detection
+  similarity_threshold: 0.7     # mean cosine similarity above → repetition signal
+  ground_threshold: 0.3         # mean ground_alignment below → misalignment signal
+  persistence_threshold: 0.7    # mean persistence above → stuck-persistence signal
+  affect_threshold: 0.5         # affect score at/above → negative-affect signal
+  severity_weights:             # blend weights (must sum > 0)
+    repetition: 0.45
+    ground: 0.25
+    persistence: 0.15
+    affect: 0.15
+
+# ============================================================
+# Self-Efficacy Tracking (Phase 4.12) — autonomy_core/self_efficacy.py
+# Bandura four-source efficacy model (mastery / vicarious / verbal /
+# physiological). Consumed by RealityTest factor 7 and the stress
+# detector A_A channel (its A_A ramp threshold lives in
+# stress_detector.yaml `self_efficacy.mastery_threshold`).
+# ============================================================
+self_efficacy:
+  alpha: 0.1                    # EWMA smoothing factor (0, 1]
+  prior: 0.5                    # neutral efficacy prior for unobserved sources
+  source_weights:               # Bandura potency ordering (must sum > 0)
+    mastery: 0.45
+    vicarious: 0.25
+    verbal: 0.15
+    physiological: 0.15

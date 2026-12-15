@@ -41,3 +41,10 @@ voice_profiles:
   pixie:
     prer_boost: {}
     threshold_scale: 1.0
+
+# Phase 4.12 — self-efficacy modulation of the A_A identity channel:
+# mastery below mastery_threshold ramps A_A stress linearly (1.0 at
+# mastery 0.0); at/above threshold the contribution is zero. Mirrors the
+# RealityTest factor-7 default threshold.
+self_efficacy:
+  mastery_threshold: 0.3

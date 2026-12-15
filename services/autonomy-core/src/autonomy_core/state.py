@@ -38,6 +38,11 @@ class StateVector:
     # (A_W / A_O / A_A levels, thresholds, dominant channel). Written by
     # CouplingStressDetector.sync_to_state_vector(); read-only for other services.
     stress_3channel: dict[str, Any] = field(default_factory=dict)
+    # Phase 4.12 / G1 §4: rumination + self-efficacy state. Written by
+    # RuminationDetector.sync_to_state_vector() and
+    # SelfEfficacyTracker.sync_to_state_vector(); read-only for other services.
+    rumination_status: dict[str, Any] = field(default_factory=dict)
+    self_efficacy_scores: dict[str, Any] = field(default_factory=dict)
     leading_motive: str = "growth"
     coupling_formation_rate: float = 0.0
     ethical_A_O_idle_hours: float = 0.0
@@ -165,7 +170,7 @@ class StateVector:
             'pixie_weight_modulation', 'goal_spawn_threshold',
             'phi_history', 'concept_crystallization_log', 'mice_registry',
             'voice_coupling_matrix', 'active_goals', 'meaning_stats',
-            'stress_3channel'
+            'stress_3channel', 'rumination_status', 'self_efficacy_scores'
         }
         # Remove unknown fields
         filtered_data = {k: v for k, v in data.items() if k in known_fields}
