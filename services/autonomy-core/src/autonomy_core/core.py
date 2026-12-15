@@ -16,7 +16,7 @@ from eidos_shared.logging import setup_logging
 
 logger = setup_logging("autonomy-core", log_level="INFO")
 
-from autonomy_core.agenda import AgendaEngine
+from autonomy_core.agenda import AgendaEngine, AgendaGoal
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import GovernanceEngine
@@ -40,6 +40,9 @@ from autonomy_core.social import (EmpathyEngine, MirrorNeuronSystem, TheoryOfMin
                                   CulturalUnit, CulturalUnitType)
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector, StressSignal
+from autonomy_core.goal import AutonomousGoalGenerator
+from autonomy_core.goal_monitor import GoalPursuitMonitor, system_state_to_coupling_state
+from autonomy_core.teleological_persistence import TeleologicalPersistence, create_teleological_persistence
 
 
 @dataclass
@@ -90,6 +93,8 @@ class AutonomousCore:
         reflexd_client: ReflexdClient,
         temporal_store_client: TemporalStoreClient,
         curiosity_client: CuriosityClient | None = None,
+        goal_monitor: GoalPursuitMonitor | None = None,
+        teleological_persistence: TeleologicalPersistence | None = None,
     ):
         self.config = config
         self.agenda = agenda_engine
@@ -105,12 +110,25 @@ class AutonomousCore:
         self.temporal_store_client = temporal_store_client
         self.curiosity_client = curiosity_client
 
+        # Teleological Layer P3
+        self.goal_monitor = goal_monitor or GoalPursuitMonitor()
+        self.teleological_persistence = teleological_persistence or create_teleological_persistence(
+            motive_hierarchy=motive_hierarchy,
+            meaning_engine=MeaningGenerationEngine(),
+        )
         # Meaning Generation Engine (Teleological Layer P3)
         self.meaning_engine = MeaningGenerationEngine()
         # Track coupling state snapshots for active intents (goal_id -> list of snapshots)
         self._intent_coupling_history: dict[str, list[dict]] = {}
         # Track intent start times (goal_id -> start_time)
         self._intent_start_times: dict[str, datetime] = {}
+
+        # Load teleological state from persistence
+        self.teleological_persistence.start_of_session_load()
+        # Sync loaded goals to agenda
+        for goal in self.teleological_persistence.active_goals:
+            agenda_goal = AgendaGoal.from_goal(goal)
+            self.agenda.add_goal(agenda_goal)
 
         # Phase 2A: Social Cognition modules
         self.theory_of_mind = TheoryOfMind(self_agent_id="autonomy_core")
@@ -231,6 +249,28 @@ class AutonomousCore:
 
             self.agenda.reprioritize(system_state)
 
+            # Teleological Layer: Goal Monitor evaluation
+            coupling_state = system_state_to_coupling_state(system_state)
+            monitor_result = self.goal_monitor.evaluate_and_decide(
+                [g.to_legacy_goal() for g in self.agenda.get_active_goals()],
+                coupling_state
+            )
+            # Handle abandoned goals
+            for item in monitor_result.get("abandon", []):
+                goal_id = item["goal_id"]
+                decision = item["decision"]
+                self.agenda.update_goal(goal_id, status="abandoned")
+                self.teleological_persistence.active_goals = [
+                    g for g in self.teleological_persistence.active_goals if g.id != goal_id
+                ]
+                logger.info(f"Goal abandoned: {goal_id} - {decision.reason}")
+            # Handle modified goals
+            for item in monitor_result.get("modify", []):
+                goal_id = item["goal_id"]
+                decision = item["decision"]
+                self.agenda.update_goal(goal_id, status="blocked")  # blocked pending clarification
+                logger.info(f"Goal modified: {goal_id} - {decision.reason}")
+
             top_action = await self._govern_and_activate(system_state, preventive_plans)
             result.top_action = top_action.get("tool") if top_action else None
             result.governance_passed = top_action is not None
@@ -242,6 +282,12 @@ class AutonomousCore:
 
             self.state_persistence.save(self.state)
             result.state_persisted = True
+
+            # Teleological Layer: Save snapshot at tick end
+            self.teleological_persistence.active_goals = [
+                g.to_legacy_goal() for g in self.agenda.get_active_goals()
+            ]
+            self.teleological_persistence.end_of_session_save()
 
             # INVARIANTS: Check invariants after action execution
             try:
@@ -1136,6 +1182,13 @@ class AutonomousCore:
         """Graceful shutdown."""
         self._running = False
         self.state_persistence.save(self.state)
+
+        # Teleological Layer: Save final snapshot
+        self.teleological_persistence.active_goals = [
+            g.to_legacy_goal() for g in self.agenda.get_active_goals()
+        ]
+        self.teleological_persistence.end_of_session_save()
+        self.teleological_persistence.log_continuity_metrics()
 
         # Close MCP clients
         if hasattr(self, 'apperception_client'):

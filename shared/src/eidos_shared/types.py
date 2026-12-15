@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, StrEnum
-from typing import Any
+from typing import Any, Optional
 
 
 class Voice(StrEnum):
@@ -23,10 +23,11 @@ class DeliveryPriority(Enum):
 
 
 class GoalPriority(Enum):
-    CRITICAL = 0
-    HIGH = 1
+    """Goal priority levels (matching coupling-architecture: 1=LOW, 2=MEDIUM, 3=HIGH, 4=CRITICAL)."""
+    LOW = 1
     MEDIUM = 2
-    LOW = 3
+    HIGH = 3
+    CRITICAL = 4
 
 
 class CouplingType(Enum):
@@ -51,6 +52,16 @@ class ApperceptionMode(Enum):
     COHERENCE_BREAK = "coherence_break"
 
 
+class GoalStatus(Enum):
+    """Goal pursuit status for GoalPursuitMonitor."""
+    ACTIVE = "active"
+    PROGRESSING = "progressing"
+    STALLED = "stalled"
+    COMPLETED = "completed"
+    ABANDONED = "abandoned"
+    MODIFIED = "modified"
+
+
 @dataclass
 class SystemState:
     timestamp: datetime
@@ -71,16 +82,23 @@ class SystemState:
     curiosity_drive: float = 0.3
     curiosity_safety_gate: bool = True
     prer11_activation: float = 0.0
+    # Teleological layer extensions (Phase 3)
+    meaning_stats: Optional[dict[str, Any]] = None  # For epistemic goal trigger
+
+    def __post_init__(self):
+        if self.meaning_stats is None:
+            self.meaning_stats = {}
 
 
 @dataclass
 class GoalSpec:
+    """Specification for a goal to be scheduled and delivered (FL-002 Variant V)."""
     id: str
     letter_type: str
     description: str
     motive: str
     priority: GoalPriority
-    valence: str
+    valence: str  # "growth" | "protection" | "maintenance"
     prers_dimensions: list[str]
     estimated_effort: float
     success_criteria: str
@@ -162,3 +180,44 @@ class VoiceContract:
     role: str
     capabilities: list[str]
     constraints: list[str]
+
+
+# ============================================================================
+# Goal Monitor Types (Phase 3)
+# ============================================================================
+
+
+@dataclass
+class GoalEvaluation:
+    """Result of goal progress evaluation."""
+    goal_id: str
+    status: GoalStatus
+    progress_score: float  # 0.0-1.0
+    coupling_indicators: dict[str, float]  # A_W, A_O, A_A changes
+    recommendation: str  # "continue" | "modify" | "abandon"
+    rationale: str
+    valence_change: float  # valence delta since goal start
+    timestamp: datetime
+
+
+@dataclass
+class CouplingState:
+    """Current coupling state for evaluation."""
+    formation_rate: float = 1.0
+    strategic_A_W_valence: float = 0.0
+    ethical_A_O_valence: float = 0.0
+    adaptive_A_A_valence: float = 0.0
+    pattern_A_W_valence: float = 0.0
+    exploratory_A_W_valence: float = 0.0
+    A_W_prediction_error: float = 0.0
+    A_O_prediction_error: float = 0.0
+    A_A_signature_drift: float = 0.0
+    leading_motive: str = "adaptive_A_A"
+
+
+@dataclass
+class Decision:
+    """Abandon/modify decision."""
+    action: str  # "continue" | "modify" | "abandon"
+    reason: str
+    suggested_modification: str | None = None

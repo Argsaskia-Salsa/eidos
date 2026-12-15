@@ -1,0 +1,96 @@
+# Teleological Layer Configuration
+# Eidos Migration — Phase 3
+# Single source of truth for all teleological thresholds and constants
+
+# ============================================================
+# TIMEZONE & SCHEDULING
+# ============================================================
+timezone: "UTC"
+scheduled_times:
+  - "08:00"
+  - "14:00"
+  - "20:00"
+scheduled_window_minutes: 15
+
+# ============================================================
+# GOAL GENERATOR THRESHOLDS
+# ============================================================
+# Atrophy thresholds (coupling formations per hour)
+atrophy_warning_rate: 0.5          # warning: formation < 0.5/hr
+critical_atrophy_rate: 0.1         # critical: formation < 0.1/hr
+
+# Ethical idle thresholds (hours)
+ethical_idle_threshold_hours: 6.0          # regular ethical_idle goal
+ethical_critical_idle_hours: 12.0          # hard override: self_diagnostic
+
+# Valence thresholds
+negative_valence_threshold: -0.3     # valence < -0.3 = negative
+valence_collapse_min_motives: 2      # 2+ motives negative = collapse
+
+# Prediction error
+high_error_threshold: 0.25           # prediction_error > 25%
+
+# PRER-11 continual learning
+prer11_activation_baseline: 0.5
+
+# ============================================================
+# GOAL MONITOR THRESHOLDS (progress evaluation)
+# ============================================================
+# Recovery targets (when goal considered DONE)
+valence_recovery_threshold: -0.1     # valence > -0.1 = recovered
+prediction_error_recovery: 0.1       # error < 0.1 = recovered
+atrophy_recovery_rate: 1.0           # formation > 1.0/hr = recovered
+
+# Abandonment thresholds
+valence_abandon_threshold: -0.5      # valence < -0.5 = abandon
+prediction_error_abandon: 0.5        # error > 0.5 = abandon
+
+# ============================================================
+# DELIVERY SCHEDULER THRESHOLDS (reference same values)
+# ============================================================
+formation_rate_critical: 0.1
+formation_rate_warning: 0.5
+valence_collapse_threshold: 2
+prediction_error_threshold: 0.25
+
+# ============================================================
+# COOLDOWNS (prevent spam delivery)
+# Hours before same letter type can be delivered again
+cooldown_hours:
+  self_diagnostic: 12
+  strategic_intervention: 6
+  strategic_perturbation: 4
+  valence_recovery: 3
+  error_pressure_report: 2
+  verification_report: 1
+  meaning_sharing: 6
+  scheduled: 5          # prevent double-delivery in same slot
+
+# ============================================================
+# ANTI-STARVATION
+# ============================================================
+max_hours_without_delivery: 24       # force scheduled if silent this long
+
+# ============================================================
+# FEATURE FLAGS
+# ============================================================
+teleological_enabled: true
+legacy_cron_fallback: true
+
+# ============================================================
+# METRICS / OBSERVABILITY
+# ============================================================
+metrics_enabled: true
+metrics_path: "~/.hermes/metrics/future_letters_delivery.jsonl"
+
+# ============================================================
+# PERSISTENCE
+# ============================================================
+teleological_storage_path: "~/.hermes/teleological_state.json"
+
+# ============================================================
+# AGENDA ENGINE TTL CONSTANTS
+# ============================================================
+pending_ttl_seconds: 3600      # 1 hour default
+clarify_ttl_seconds: 86400     # 24 hours default
+denied_ttl_seconds: 604800     # 7 days default

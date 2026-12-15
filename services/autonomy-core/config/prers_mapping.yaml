@@ -1,0 +1,87 @@
+# PRERS Mapping for Goal Sources
+# Eidos Migration — Phase 3
+# Single source of truth for PRERS dimensions per goal source
+# Used by: goal_generator, meaning_engine, goal_monitor
+
+# Core goal sources (from coupling-architecture)
+atrophy:
+  - "PRER-11"
+  - "PRER-7"
+  - "PRER-4"
+
+ethical_idle:
+  - "PRER-2"
+  - "PRER-6"
+  - "PRER-9"
+
+self_diagnostic:
+  - "PRER-2"
+  - "PRER-6"
+  - "PRER-9"
+  - "PRER-10"
+
+valence:
+  - "PRER-11"
+  - "PRER-1"
+  - "PRER-3"
+  - "PRER-4"
+
+error_pressure:
+  - "PRER-1"
+  - "PRER-3"
+  - "PRER-4"
+  - "PRER-7"
+
+prer11:
+  - "PRER-11"
+  - "PRER-9"
+  - "PRER-10"
+
+maintenance:
+  - "PRER-4"
+  - "PRER-7"
+
+# Future-Letters specific sources
+letter_scheduled:
+  - "PRER-11"
+  - "PRER-7"
+
+verification_report:
+  - "PRER-2"
+  - "PRER-6"
+  - "PRER-9"
+
+meaning_sharing:
+  - "PRER-11"
+  - "PRER-9"
+  - "PRER-10"
+
+meaning_sharing_alt:
+  - "PRER-4"
+  - "PRER-11"
+  - "PRER-8"   # alternative from architecture doc
+
+# Epistemic goals
+epistemic:
+  - "PRER-11"
+  - "PRER-9"
+  - "PRER-10"
+  - "PRER-4"
+  - "PRER-7"
+
+# Intrinsic desires
+intrinsic_desire:
+  - "PRER-11"
+  - "PRER-7"
+
+# Letter delivery and reflection
+letter_delivery:
+  - "PRER-10"
+  - "PRER-7"
+  - "PRER-4"
+
+letter_reflection:
+  - "PRER-2"
+  - "PRER-6"
+  - "PRER-9"
+  - "PRER-10"
