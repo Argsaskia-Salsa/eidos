@@ -804,6 +804,24 @@ class TestMeaningGenerationEngine:
         assert stats["avg_confidence"] > 0
         assert stats["meaning_extraction_rate"] == pytest.approx(1.0)
 
+    def test_stats_failure_lesson_count_explicit_key(self):
+        """GAP1-P1-1: get_meaning_stats() exposes failure_lesson_count for desire generation."""
+        engine = MeaningGenerationEngine()
+        engine.process_episode(make_episode(goal_id="g1"))
+        engine.process_episode(make_episode(goal_id="g2", outcome="abandoned"))
+        engine.process_episode(make_episode(goal_id="g3", outcome="abandoned"))
+        stats = engine.get_meaning_stats()
+        assert stats["failure_lesson_count"] == 2
+        assert stats["failure_lesson_count"] == stats["type_distribution"].get(
+            "failure_lesson", 0
+        )
+
+    def test_stats_failure_lesson_count_zero_when_no_failures(self):
+        engine = MeaningGenerationEngine()
+        engine.process_episode(make_episode(goal_id="g1"))
+        stats = engine.get_meaning_stats()
+        assert stats["failure_lesson_count"] == 0
+
     def test_engine_instance_generalization_methods(self):
         engine = MeaningGenerationEngine()
         meanings = [

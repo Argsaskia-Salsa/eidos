@@ -487,11 +487,20 @@ class MeaningGenerationEngine:
             meanings_extracted / episodes_processed if episodes_processed > 0 else 0.0
         )
 
+        # Explicit failure-lesson count for desire generation
+        # (gap report §5: high failure_lesson_count > 3 -> UNDERSTANDING desire)
+        failure_lesson_count = sum(
+            1
+            for m in all_meanings
+            if m.type == MeaningType.FAILURE_LESSON
+        )
+
         return {
             "total_meanings": len(all_meanings),
             "single_episode": len(self.meaning_store),
             "generalized": len(self.generalized_meanings),
             "type_distribution": dict(type_counts),
+            "failure_lesson_count": failure_lesson_count,
             "avg_confidence": sum(m.confidence for m in all_meanings) / len(all_meanings)
             if all_meanings
             else 0,
