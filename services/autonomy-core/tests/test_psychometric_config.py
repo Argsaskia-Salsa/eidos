@@ -77,7 +77,9 @@ class TestPsychometricYaml:
     def test_weekly_schedule(self):
         config = load_psychometric_config()
         assert config.schedule_cadence == "weekly"
-        assert config.schedule_cron == "0 4 * * 0"
+        # 5.6.9 alignment: card acceptance + PHASE5_KANBAN.md §6 specify Mon 02:00
+        # (parent 5.0.3 shipped Sun 04:00; single source realigned to the card).
+        assert config.schedule_cron == "0 2 * * 1"
         assert config.systemd_timer == "psychometric-validation.timer"
         assert config.samples_source == "prers_baseline_collector"
 

@@ -1,0 +1,21 @@
+[Unit]
+Description=Weekly PRERS Psychometric Validation (Phase 5.6.9)
+Documentation=https://github.com/eidos/eidos
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/eidos/services/autonomy-core
+ExecStart=%h/projects/eidos/.venv/bin/python -m autonomy_core.psychometric weekly-run
+Restart=on-failure
+RestartSec=60
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=psychometric-validation
+
+# Resource limits (joint-MLE IRT can be CPU-bound when participants >= 50)
+MemoryMax=2G
+CPUQuota=200%
+
+[Install]
+WantedBy=default.target

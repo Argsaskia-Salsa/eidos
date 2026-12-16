@@ -68,7 +68,7 @@ class PsychometricConfig:
     fairness_pass_cutoff: float = 0.5
     fairness_impact_ratio_min: float = 0.8
     schedule_cadence: str = "weekly"
-    schedule_cron: str = "0 4 * * 0"
+    schedule_cron: str = "0 2 * * 1"
     systemd_timer: str = "psychometric-validation.timer"
     samples_source: str = "prers_baseline_collector"
 
@@ -154,12 +154,12 @@ class PsychometricConfig:
             issues.append(f"{source}: schedule.cadence must be 'weekly', got {schedule_cadence!r}")
             schedule_cadence = "weekly"
 
-        schedule_cron = schedule.get("cron", "0 4 * * 0")
+        schedule_cron = schedule.get("cron", "0 2 * * 1")
         if not isinstance(schedule_cron, str) or not _CRON_FIELD_RE.match(schedule_cron):
             issues.append(
                 f"{source}: schedule.cron must be a 5-field cron expression, got {schedule_cron!r}"
             )
-            schedule_cron = "0 4 * * 0"
+            schedule_cron = "0 2 * * 1"
 
         systemd_timer = schedule.get("systemd_timer", "psychometric-validation.timer")
         if not isinstance(systemd_timer, str) or not systemd_timer:
