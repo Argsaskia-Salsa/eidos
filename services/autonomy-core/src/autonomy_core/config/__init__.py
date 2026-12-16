@@ -13,6 +13,7 @@ and ``load_config`` keep working unchanged via these re-exports.
 """
 
 from .base import AutonomyConfig, ConfigValidationError, load_config
+from .psychometric import PsychometricConfig, PsychometricConfigError, load_psychometric_config
 from .surfaces import FeatureGroup, SurfaceConfigError, SurfacesConfig
 from .watcher import MAX_PICKUP_SECONDS, ConfigWatcher, watch_autonomy_config
 
@@ -22,8 +23,11 @@ __all__ = [
     "ConfigValidationError",
     "ConfigWatcher",
     "FeatureGroup",
+    "PsychometricConfig",
+    "PsychometricConfigError",
     "SurfaceConfigError",
     "SurfacesConfig",
     "load_config",
+    "load_psychometric_config",
     "watch_autonomy_config",
 ]

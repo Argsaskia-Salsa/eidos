@@ -1,0 +1,34 @@
+# Phase 5.0.1 — VoiceIdentityStore configuration (single source of truth).
+# Ported from coupling_architecture.voice_identity (Phase 5 Dream Cycle Merge).
+# Consumed by: identity.config.IdentityConfig.load_voice_identity_config()
+#              (frozen dataclass identity.voice_config.VoiceIdentityStoreConfig).
+# No service-local overrides allowed (G1 §4 Config Isolation).
+version: 1
+
+store:
+  # Directory holding the cross-session state file (coupling-arch
+  # DEFAULT_IDENTITY_DIR = ~/.persona/identity).
+  persistence_path: "~/.persona/identity"
+  # State file name inside persistence_path (voice_identity.py line 201).
+  state_filename: "voice_identity_state.json"
+  # Multi-process safety: portalocker exclusive lock around every
+  # read-modify-write of the state file (Phase 5.1.3).
+  file_lock: true
+  lock_timeout_sec: 5.0
+  # Debounced flush interval (seconds) between dirty-mark and disk write.
+  flush_debounce_sec: 2.0
+
+history:
+  # Maximum drift history entries kept per voice (vector truncation).
+  drift_window: 100
+  # Maximum lucidity history entries kept per voice.
+  lucidity_window: 100
+
+evolution:
+  # Maximum evolution summary entries kept per voice.
+  summary_cap: 20
+
+formation_rate:
+  # Window (hours) over which coupling formation rate is computed
+  # (get_formation_rate default window_hours=24.0).
+  window_hours: 24.0

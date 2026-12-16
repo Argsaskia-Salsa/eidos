@@ -9,6 +9,12 @@ from eidos_shared.config import BaseServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
+from .psychometric import (
+    PsychometricConfig,
+    PsychometricConfigError,
+    load_psychometric_config,
+    validate_psychometric_data,
+)
 from .surfaces import SurfaceConfigError, SurfacesConfig
 
 logger = logging.getLogger(__name__)
@@ -155,6 +161,10 @@ class AutonomyConfig(BaseServiceSettings):
         default=Path(__file__).parents[3] / "config" / "surfaces.yaml",
         description="Path to surfaces.yaml (forward model input surface, Phase 4.1)",
     )
+    psychometric_path: Path = Field(
+        default=Path(__file__).parents[3] / "config" / "psychometric.yaml",
+        description="Path to psychometric.yaml (PsychometricValidator config, Phase 5.0.3)",
+    )
 
     # Phase 2 governance / deployment wiring (integration lane)
     metrics_port: int = Field(
@@ -183,6 +193,7 @@ class AutonomyConfig(BaseServiceSettings):
     _stress_detector_cache: dict[str, Any] | None = None
     _teleological_cache: dict[str, Any] | None = None
     _surfaces_cache: SurfacesConfig | None = None
+    _psychometric_cache: PsychometricConfig | None = None
 
     def load_teleological_config(self) -> dict[str, Any]:
         """Load and parse teleological.yaml configuration file."""
@@ -250,6 +261,32 @@ class AutonomyConfig(BaseServiceSettings):
             return self._surfaces_cache
         self._surfaces_cache = SurfacesConfig.from_yaml(self.surfaces_path)
         return self._surfaces_cache
+
+    # ============================================================
+    # Psychometric.yaml (Phase 5.0.3 — PsychometricValidator, library)
+    # ============================================================
+
+    def load_psychometric(self) -> PsychometricConfig:
+        """Load and validate psychometric.yaml (cached, Phase 5.0.4).
+
+        Returns:
+            Typed :class:`PsychometricConfig` (PRERS-11 dimensions, reliability
+            minimums, T10.2 conditional-execution gates, weekly schedule).
+
+        Raises:
+            FileNotFoundError / PsychometricConfigError: If the file is missing
+            or structurally invalid (including PRERS dimension drift against
+            ``eidos_shared.types.PRERS_DIMENSIONS``).
+        """
+        if self._psychometric_cache is not None:
+            return self._psychometric_cache
+        self._psychometric_cache = load_psychometric_config(self.psychometric_path)
+        return self._psychometric_cache
+
+    @property
+    def psychometric(self) -> PsychometricConfig:
+        """Typed PsychometricValidator configuration (psychometric.yaml)."""
+        return self.load_psychometric()
 
     @property
     def surfaces(self) -> SurfacesConfig:
@@ -604,13 +641,13 @@ class AutonomyConfig(BaseServiceSettings):
     # ============================================================
 
     def validate_configs(self) -> dict[str, Any]:
-        """Validate all four Phase 4 single-source configs at startup.
+        """Validate all five single-source configs at startup.
 
-        Loads thresholds.yaml, stress_detector.yaml, surfaces.yaml and
-        config/policies/tools.yaml fresh (bypassing caches) and checks their
-        structure. Raises :class:`ConfigValidationError` aggregating every
-        issue found; on success returns the loaded raw mappings (surfaces as
-        a typed :class:`SurfacesConfig`).
+        Loads thresholds.yaml, stress_detector.yaml, surfaces.yaml,
+        config/policies/tools.yaml and psychometric.yaml fresh (bypassing
+        caches) and checks their structure. Raises :class:`ConfigValidationError`
+        aggregating every issue found; on success returns the loaded raw
+        mappings (surfaces as a typed :class:`SurfacesConfig`).
         """
         issues: list[str] = []
         loaded: dict[str, Any] = {}
@@ -637,9 +674,17 @@ class AutonomyConfig(BaseServiceSettings):
             loaded["tool_policies"] = tools
             _validate_tools_data(tools, issues)
 
+        # Phase 5.0.3/5.0.4 — psychometric.yaml (PsychometricValidator)
+        psychometric = self._read_yaml_or_issue(self.psychometric_path, "psychometric", issues)
+        if psychometric is not None:
+            loaded["psychometric"] = psychometric
+            validate_psychometric_data(
+                psychometric, issues, source=str(self.psychometric_path)
+            )
+
         if issues:
             raise ConfigValidationError(issues)
-        logger.info("Startup config validation passed for all 4 Phase 4 configs")
+        logger.info("Startup config validation passed for all 5 single-source configs")
         return loaded
 
     def _read_yaml_or_issue(
@@ -670,7 +715,8 @@ class AutonomyConfig(BaseServiceSettings):
     def reload_configs(self) -> None:
         """Reload all configuration files atomically (clears caches).
 
-        Parses all four configs fresh, validates them, and only then swaps
+        Parses all five single-source configs fresh (thresholds, stress detector,
+        teleological, surfaces, psychometric), validates them, and only then swaps
         the caches — a failing reload leaves the previous (valid) configs in
         place and raises so the caller/watcher can log it (G1 §1).
         """
@@ -680,6 +726,7 @@ class AutonomyConfig(BaseServiceSettings):
                 self.stress_detector_path, "stress_detector", []
             )
             teleological = self._read_yaml_or_issue(self.teleological_path, "teleological", [])
+            psychometric = self._read_yaml_or_issue(self.psychometric_path, "psychometric", [])
             try:
                 surfaces = SurfacesConfig.from_yaml(self.surfaces_path)
             except (FileNotFoundError, SurfaceConfigError) as exc:
@@ -696,6 +743,16 @@ class AutonomyConfig(BaseServiceSettings):
                 issues.append("stress_detector config missing or unreadable")
             if teleological is None:
                 issues.append("teleological config missing or unreadable")
+            psychometric_typed: PsychometricConfig | None = None
+            if psychometric is not None:
+                try:
+                    psychometric_typed = PsychometricConfig.from_mapping(
+                        psychometric, source=str(self.psychometric_path)
+                    )
+                except PsychometricConfigError as exc:
+                    issues.extend(exc.issues)
+            else:
+                issues.append("psychometric config missing or unreadable")
             if issues:
                 raise ConfigValidationError(issues)
 
@@ -704,8 +761,10 @@ class AutonomyConfig(BaseServiceSettings):
             self._stress_detector_cache = stress
             self._teleological_cache = teleological
             self._surfaces_cache = surfaces
+            self._psychometric_cache = psychometric_typed
             logger.info(
-                "Configs reloaded and validated (thresholds, stress, teleological, surfaces)"
+                "Configs reloaded and validated "
+                "(thresholds, stress, teleological, surfaces, psychometric)"
             )
 
 
@@ -796,9 +855,10 @@ def load_config(config_path: Path | None = None) -> AutonomyConfig:
     """Load configuration from YAML file if provided, otherwise from env/defaults.
     Priority: env vars > YAML > defaults
 
-    Phase 4.1.5: validates all four single-source configs (thresholds,
-    stress detector, surfaces, tool policies) at startup; raises
-    :class:`ConfigValidationError` when any config is missing or malformed.
+    Phase 4.1.5 / Phase 5.0.4: validates all five single-source configs
+    (thresholds, stress detector, surfaces, tool policies, psychometric) at
+    startup; raises :class:`ConfigValidationError` when any config is missing
+    or malformed.
     """
     if config_path and config_path.exists():
         with config_path.open("r", encoding="utf-8") as f:

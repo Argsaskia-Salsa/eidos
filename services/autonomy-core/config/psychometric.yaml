@@ -1,0 +1,57 @@
+# Phase 5.0.3 — PsychometricValidator configuration (single source of truth).
+# Ported from coupling_architecture.psychometric_validation (Phase 5 §6).
+# PsychometricValidator is a LIBRARY in autonomy-core (G1 §1), NOT a
+# prers-service duplication.
+# Consumed by: autonomy_core.config.AutonomyConfig.load_psychometric()
+#              (frozen dataclass autonomy_core.config.psychometric.PsychometricConfig).
+# No service-local overrides allowed (G1 §4 Config Isolation).
+version: 1
+
+# PRERS-11 dimension names. The authoritative single source is
+# eidos_shared.types.PRERS_DIMENSIONS (indices are load-bearing — do not
+# reorder); startup validation in AutonomyConfig.validate_configs() asserts
+# exact equality with that list and fails on any drift.
+dimensions:
+  - PRER-1    # Objectness
+  - PRER-2    # Agentness
+  - PRER-3    # Geometry
+  - PRER-4    # Topology
+  - PRER-5    # Numbers
+  - PRER-6    # Social
+  - PRER-7    # Compositionality
+  - PRER-8    # Abstraction
+  - PRER-9    # Causal
+  - PRER-10   # Meta-learning / Continual
+  - PRER-11   # Recursive Self-Modeling
+
+reliability:
+  # CTT reliability always runs (G1 §7). Minimum acceptable internal
+  # consistency coefficients for the instrument to be considered valid.
+  cronbach_alpha_min: 0.7   # α ≥ 0.7
+  mcdonald_omega_min: 0.7   # ω ≥ 0.7
+
+irt:
+  # T10.2 conditional execution: IRT calibration (1PL/2PL/3PL, joint MLE)
+  # runs only when the participant count reaches this minimum.
+  min_participants: 50
+  models: ["1pl", "2pl", "3pl"]
+
+dif:
+  # T10.2 conditional execution: Mantel-Haenszel / logistic-regression DIF
+  # analysis runs only when every comparison group reaches this size.
+  min_group_size: 10
+
+fairness:
+  # Score cutoff (0-1) for pass/fail determination feeding the impact ratio.
+  pass_cutoff: 0.5
+  # 4/5 rule (coupling-arch psychometric_validation.py line 1379):
+  # overall impact ratio < 0.8 => adverse impact flagged.
+  impact_ratio_min: 0.8
+
+schedule:
+  # Weekly validation run fed by hourly PRERS baseline collector samples
+  # (Phase 5.6.9) via systemd timer — not ad-hoc (G1 §7).
+  cadence: weekly
+  cron: "0 4 * * 0"   # Sunday 04:00 UTC
+  systemd_timer: "psychometric-validation.timer"
+  samples_source: "prers_baseline_collector"

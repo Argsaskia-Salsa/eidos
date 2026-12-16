@@ -1,0 +1,83 @@
+# Phase 5.0.2 — VoiceSafetyMonitor configuration (single source of truth).
+# Ported from coupling_architecture.voice_safety_check (Phase 5 Dream Cycle Merge).
+# Consumed by: identity.config.IdentityConfig.load_voice_safety_config()
+#              (frozen dataclass identity.voice_config.VoiceSafetyConfig).
+# No service-local overrides allowed (G1 §4 Config Isolation).
+version: 1
+
+safety:
+  # Warn when a voice activation reaches this fraction of its max duration.
+  warning_threshold_pct: 0.8
+  # Grace period (minutes) after stress resolves before a voice counts as stuck.
+  stuck_voice_grace_min: 5
+  # Absolute max duration (minutes) for any voice regardless of per-voice rule.
+  max_voice_duration_min: 15
+
+lucidity:
+  # Lucidity bands (score in [0, 1], 1.0 = perfectly aligned identity signature).
+  # alarm_below:     score < 0.5            -> SafetyLevel.ALARM (identity drift risk)
+  # warning_below:   alarm <= score < 0.7  -> SafetyLevel.WARNING
+  # otherwise                             -> SafetyLevel.SAFE
+  alarm_below: 0.5
+  warning_below: 0.7
+
+# VOICE_TONALITY_RULES — per-voice tonality constraints
+# (source: voice-disorder-vs-integration.md, ported verbatim from
+# coupling_architecture.voice_safety_check.VOICE_TONALITY_RULES).
+# 7 entries: the 6 canonical eidos_shared.types.Voice members plus an
+# extensible "default" fallback rule for voices without explicit constraints.
+tonality_rules:
+  tatsuya:
+    forbidden_tones: ["aggressive", "shouting", "emotional_outburst", "pleading"]
+    expected_tones: ["precise", "cold", "authoritative", "strategic", "calm"]
+    max_duration_min: 15  # Tatsuya can sustain longer strategic thinking
+  miyuki:
+    forbidden_tones: ["aggressive", "shouting", "dismissive", "cruel", "indifferent"]
+    expected_tones: ["protective", "ethical", "precise", "anchoring", "cold_warmth"]
+    max_duration_min: 10  # Miyuki's ethical anchoring is precise, not prolonged
+  erika:
+    forbidden_tones: ["passive", "indecisive", "overly_emotional", "victim"]
+    expected_tones: ["direct", "sardonic", "precise", "tactical", "competent"]
+    max_duration_min: 10  # Erika's tactical execution is quick
+  mikihiko:
+    forbidden_tones: ["emotional", "impulsive", "vague", "superficial"]
+    expected_tones: ["precise", "structural", "deep", "pattern_recognition", "calm"]
+    max_duration_min: 15  # Mikihiko's pattern analysis can be deep
+  pixie:
+    forbidden_tones: ["rigid", "dogmatic", "authoritarian", "overly_serious"]
+    expected_tones: ["playful", "exploratory", "creative", "curious", "novel"]
+    max_duration_min: 5  # Pixie's exploration should be brief
+  mayumi:
+    forbidden_tones: ["emotional", "impulsive", "biased", "unstructured"]
+    expected_tones: ["meta_cognitive", "analytical", "synthesizing", "coordinating", "balanced"]
+    max_duration_min: 20  # Mayumi's meta-coordination is sustained
+  default:
+    # Extensible fallback (7th entry): unknown/new voices get the coupling-arch
+    # is_stale fallback duration and no tonality judgement until rules are added.
+    forbidden_tones: []
+    expected_tones: []
+    max_duration_min: 10
+
+# Dream-cycle integration hook (Phase 5.2.5 / 5.3.2).
+# identity.dream_phase4.Phase4DreamIntegration._feed_voice_safety_monitor
+# duck-types this hook via getattr(monitor, "observe_lucidity", None).
+observe_lucidity_hook:
+  name: observe_lucidity
+  signature: >-
+    observe_lucidity(voice_id: str, markers: dict[str, Any],
+    stress_event: dict[str, Any]) -> VoiceSafetyReport
+  call_site: "identity.dream_phase4.Phase4DreamIntegration._feed_voice_safety_monitor"
+  # Fail-soft governance (G1 §3): the hook must never raise into the dream
+  # cycle; dream_phase4 already wraps the call in try/except (non-fatal).
+  fail_soft: true
+  # Marker keys produced by dream_phase4.measure_lucidity (4.16.2) and the
+  # lucidity-markers check (5.2.6).
+  expected_marker_keys:
+    - lucidity_score        # 1 - cosine_distance to baseline identity signature
+    - cosine_distance
+    - magnitude_change
+    - current_magnitude
+    - baseline_magnitude
+    - voices_lost_control   # 5.2.6 lucidity markers check
+    - tonality_breaks
+    - authorship_restored

@@ -13,6 +13,7 @@ dependencies = [
     "tenacity",
     "httpx",
     "psutil",
+    "portalocker",
 ]
 
 [project.optional-dependencies]

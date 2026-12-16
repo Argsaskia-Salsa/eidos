@@ -313,8 +313,16 @@ class TestSurfaces:
 class TestStartupValidation:
     def test_validate_configs_passes_on_repo_configs(self, config):
         loaded = config.validate_configs()
-        assert set(loaded.keys()) == {"thresholds", "stress_detector", "surfaces", "tool_policies"}
+        # Phase 5.0.4: psychometric.yaml joins the single-source validation set.
+        assert set(loaded.keys()) == {
+            "thresholds",
+            "stress_detector",
+            "surfaces",
+            "tool_policies",
+            "psychometric",
+        }
         assert isinstance(loaded["surfaces"], SurfacesConfig)
+        assert loaded["psychometric"]["irt"]["min_participants"] == 50
 
     def test_load_config_validates_at_startup(self):
         # load_config() must not raise with the repo's valid configs
