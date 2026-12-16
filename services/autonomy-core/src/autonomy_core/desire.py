@@ -317,16 +317,6 @@ class IntrinsicDesire:
 Desire = IntrinsicDesire
 
 
-@dataclass
-class LeadingMotiveResult:
-    """Result of motive hierarchy selection."""
-
-    leading_motive: str
-    valence: float
-    confidence: float
-    active_drives: list[str]
-
-
 class IntrinsicDesireEngine:
     """Generates intrinsic desires based on system state."""
 
@@ -929,65 +919,6 @@ class IntrinsicDesireEngine:
             "type_distribution": type_counts,
             "avg_per_generation": total / len(self.generation_history),
         }
-
-
-class MotiveHierarchy:
-    """Selects leading motive based on context and drives."""
-
-    MOTIVE_PRIORITIES: ClassVar[dict[str, int]] = {
-        "error_correction": 10,
-        "ethical_alignment": 9,
-        "recovery": 8,
-        "continual_learning": 7,
-        "maintain_ethical_A_O": 7,
-        "maintain_tactical_A_W": 6,
-        "maintain_strategic_A_W": 6,
-        "maintain_pattern_A_W": 5,
-        "maintain_exploratory_A_W": 5,
-        "maintain_intrinsic_A_A": 5,
-        "maintain_tactical_A_A": 5,
-        "growth": 4,
-        "refinement": 3,
-        "expression": 2,
-    }
-
-    def __init__(self):
-        self._history: list[LeadingMotiveResult] = []
-
-    def select_leading(
-        self, system_state: SystemState, desires: list[IntrinsicDesire]
-    ) -> LeadingMotiveResult:
-        """Select the leading motive from active desires."""
-        if not desires:
-            return LeadingMotiveResult(
-                leading_motive="idle",
-                valence=system_state.valence,
-                confidence=0.1,
-                active_drives=[],
-            )
-
-        scored = []
-        for desire in desires:
-            base_priority = self.MOTIVE_PRIORITIES.get(desire.related_motive, 1)
-            valence_boost = desire.valence_gap * 2
-            intensity_boost = desire.intensity * 3
-            score = base_priority + valence_boost + intensity_boost
-            scored.append((score, desire))
-
-        scored.sort(key=lambda x: x[0], reverse=True)
-        top = scored[0][1]
-
-        active_drives = [d.related_motive for d in desires]
-        result = LeadingMotiveResult(
-            leading_motive=top.related_motive,
-            valence=top.valence_gap,
-            confidence=min(1.0, scored[0][0] / 15.0),
-            active_drives=active_drives,
-        )
-        self._history.append(result)
-        if len(self._history) > 100:
-            self._history = self._history[-100:]
-        return result
 
 
 # Factory function

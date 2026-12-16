@@ -259,8 +259,8 @@ class TestPackageSurfaceRegression:
     def test_motive_hierarchy_wired_from_motive_module(self):
         """Phase 1 split: the package export must point at autonomy_core.motive.
 
-        (desire.py keeps a legacy MotiveHierarchy class for backward compat;
-        the tick loop and package surface must use the motive.py version.)
+        (The legacy static-priority MotiveHierarchy was removed from
+        desire.py; motive.py is the single source for motive selection.)
         """
         import autonomy_core
         from autonomy_core.motive import MotiveHierarchy

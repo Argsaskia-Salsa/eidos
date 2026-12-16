@@ -12,7 +12,8 @@ from autonomy_core import AutonomousCore
 from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
 from autonomy_core.agenda import AgendaEngine
-from autonomy_core.desire import IntrinsicDesireEngine, MotiveHierarchy
+from autonomy_core.desire import IntrinsicDesireEngine
+from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
 from autonomy_core.stress import StressDetector
 from autonomy_core.state import create_state_vector

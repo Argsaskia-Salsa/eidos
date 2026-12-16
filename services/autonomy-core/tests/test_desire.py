@@ -8,7 +8,6 @@ from autonomy_core.desire import (
     IntrinsicDesire,
     IntrinsicDesireEngine,
     IntrinsicDesireType,
-    MotiveHierarchy,
 )
 
 
@@ -515,129 +514,6 @@ class TestIntrinsicDesireEngine:
         trigger_hashes_3 = {d.trigger_hash for d in desires3}
         # After reset, should be able to generate same triggers again
         assert len(trigger_hashes & trigger_hashes_3) > 0
-
-
-class TestMotiveHierarchy:
-    @pytest.fixture
-    def hierarchy(self):
-        return MotiveHierarchy()
-
-    @pytest.fixture
-    def base_state(self):
-        return SystemState(
-            timestamp=datetime.now(UTC),
-            valence=0.2,
-            arousal=0.5,
-            clarity=0.5,
-            stress_level=0.3,
-            stress_source="A_W",
-            leading_motive="growth",
-            coupling_formation_rate=0.1,
-            ethical_A_O_idle_hours=2.0,
-            valence_gradients={
-                "adaptive_A_A": 0.2,
-                "ethical_A_O": 0.2,
-                "strategic_A_W": 0.2,
-                "tactical_A_W": 0.2,
-            },
-            prediction_error_rate=0.2,
-            prers_scores={"clarity": 0.5, "ethical_clarity": 0.5},
-            active_couplings={
-                "tactical_A_W": 0.5,
-                "strategic_A_W": 0.5,
-                "ethical_A_O": 0.5,
-                "pattern_A_W": 0.5,
-                "exploratory_A_W": 0.5,
-                "intrinsic_A_A": 0.5,
-                "tactical_A_A": 0.5,
-            },
-        )
-
-    def test_select_leading_returns_result(self, hierarchy, base_state):
-        from autonomy_core.config import AutonomyConfig
-        from autonomy_core.desire import IntrinsicDesireEngine
-
-        engine = IntrinsicDesireEngine(AutonomyConfig())
-        engine.reset_seen_triggers()  # Ensure test isolation
-        desires = engine.generate_desires(base_state)
-
-        result = hierarchy.select_leading(base_state, desires)
-
-        assert result.leading_motive in [d.related_motive for d in desires]
-        assert 0 <= result.confidence <= 1.0
-        assert len(result.active_drives) == len(desires)
-
-    def test_select_leading_empty_desires(self, hierarchy, base_state):
-        result = hierarchy.select_leading(base_state, [])
-
-        assert result.leading_motive == "idle"
-        assert result.confidence == 0.1
-        assert result.active_drives == []
-
-    def test_error_correction_highest_priority(self, hierarchy, base_state):
-        desires = [
-            IntrinsicDesire(
-                id="1",
-                desire_type=IntrinsicDesireType.MASTERY,
-                intensity=0.5,
-                source="valence_gap",
-                description="",
-                related_motive="growth",
-                valence_gap=0.5,
-                suggested_goal="",
-                trigger_hash="h1",
-                created_at=datetime.now(UTC),
-            ),
-            IntrinsicDesire(
-                id="2",
-                desire_type=IntrinsicDesireType.MASTERY,
-                intensity=0.9,
-                source="valence_gap",
-                description="",
-                related_motive="error_correction",
-                valence_gap=0.5,
-                suggested_goal="",
-                trigger_hash="h2",
-                created_at=datetime.now(UTC),
-            ),
-        ]
-
-        result = hierarchy.select_leading(base_state, desires)
-        assert result.leading_motive == "error_correction"
-
-    def test_scoring_uses_intensity_and_valence_gap(self, hierarchy, base_state):
-        """Scoring should use intensity and valence_gap, not old urgency/valence."""
-        desires = [
-            IntrinsicDesire(
-                id="1",
-                desire_type=IntrinsicDesireType.MASTERY,
-                intensity=0.9,
-                source="valence_gap",
-                description="",
-                related_motive="growth",
-                valence_gap=0.8,
-                suggested_goal="",
-                trigger_hash="h1",
-                created_at=datetime.now(UTC),
-            ),
-            IntrinsicDesire(
-                id="2",
-                desire_type=IntrinsicDesireType.MASTERY,
-                intensity=0.3,
-                source="valence_gap",
-                description="",
-                related_motive="growth",
-                valence_gap=0.1,
-                suggested_goal="",
-                trigger_hash="h2",
-                created_at=datetime.now(UTC),
-            ),
-        ]
-
-        result = hierarchy.select_leading(base_state, desires)
-        # First desire has higher intensity and valence_gap, should win
-        assert result.leading_motive == "growth"
-        assert result.confidence > 0.5
 
 
 class TestIntrinsicDesireDataModel:
