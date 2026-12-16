@@ -172,8 +172,25 @@ class IntrinsicDesireEngine:
         # Sort by intensity (highest first)
         filtered.sort(key=lambda d: d.intensity, reverse=True)
 
-        # Limit to top N to avoid flooding
-        filtered = filtered[:5]
+        # Limit to top N to avoid flooding. Reserve one slot for the best
+        # mastery_refinement desire (source="mastery_refinement", intensity
+        # 0.3) so the novel refinement capability is not structurally starved
+        # when 5+ higher-intensity desires fire (Honoka architecture review
+        # finding, GAP1-P0-4). Stagnation refinements keep normal ranking.
+        max_per_cycle = 5
+        top = filtered[:max_per_cycle]
+        if not any(d.source == "mastery_refinement" for d in top):
+            promoted = next(
+                (
+                    d
+                    for d in filtered[max_per_cycle:]
+                    if d.source == "mastery_refinement"
+                ),
+                None,
+            )
+            if promoted is not None:
+                top[-1] = promoted
+        filtered = top
 
         # Write to notes.md (if future_letters integration available)
         for desire in filtered:

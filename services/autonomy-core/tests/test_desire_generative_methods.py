@@ -489,5 +489,85 @@ class TestPostProcessingPipeline:
         assert first == second
 
 
+class TestMasteryRefinementSlotReservation:
+    """Honoka architecture review finding: the refinement desire (intensity
+    0.3, lowest tier) must not be structurally starved by the top-5 cap when
+    5+ higher-intensity desires fire in the same cycle."""
+
+    def _inject_rich_engine(self, engine):
+        # 10 meanings, no failure lessons, no episodes -> no meaning-gap
+        # desires; 3+ meanings per negative motive -> no motive-gap desires.
+        engine._meaning_engine = StubMeaningEngine(
+            {
+                "total_meanings": 10,
+                "type_distribution": {},
+                "episodes_processed": 0,
+                "meaning_extraction_rate": 0.0,
+            },
+            motive_meanings={
+                "adaptive_A_A": ["a", "b", "c"],
+                "ethical_A_O": ["d", "e", "f"],
+            },
+        )
+
+    def _crowded_state(self):
+        # 6 desires above the refinement tier, nothing else firing:
+        # adaptive/ethical MASTERY 1.0, strategic/pattern CREATION 1.0,
+        # tactical CREATION 0.9, ethical PROTECTION 1.0 (valence < -0.2).
+        return make_state(
+            coupling_formation_rate=1.0,  # no UNDERSTANDING curiosity desire
+            ethical_A_O_idle_hours=0.0,  # no idle PROTECTION desire
+            prer11_activation=0.0,  # no EXPLORATION desire
+            valence_gradients={
+                "adaptive_A_A": -0.8,
+                "ethical_A_O": -0.7,
+                "strategic_A_W": 0.8,  # >0.5 -> refinement roll
+                "pattern_A_W": 0.7,  # >0.5 -> refinement roll
+                "tactical_A_W": 0.6,  # >0.5 -> refinement roll
+            },
+        )
+
+    def test_refinement_promoted_into_top5_when_crowded(
+        self, engine, monkeypatch
+    ):
+        monkeypatch.setattr("autonomy_core.desire.random.random", lambda: 0.1)
+        self._inject_rich_engine(engine)
+        desires = engine.generate_desires(self._crowded_state())
+
+        assert len(desires) <= 5, "top-5 cap must be preserved"
+        refinement = [
+            d
+            for d in desires
+            if d.desire_type == IntrinsicDesireType.MASTERY_REFINEMENT
+            and d.source == "mastery_refinement"
+        ]
+        assert len(refinement) >= 1, "refinement must not be starved by the cap"
+        intensities = [d.intensity for d in desires]
+        assert intensities == sorted(intensities, reverse=True)
+
+    def test_no_swap_when_no_refinement_desire_exists(self, engine, monkeypatch):
+        monkeypatch.setattr("autonomy_core.desire.random.random", lambda: 0.9)
+        self._inject_rich_engine(engine)
+        desires = engine.generate_desires(self._crowded_state())
+
+        assert len(desires) == 5, "top-5 should stay fully occupied"
+        assert all(d.intensity >= 0.9 for d in desires), "top-5 untouched"
+        assert not any(
+            d.desire_type == IntrinsicDesireType.MASTERY_REFINEMENT
+            and d.source == "mastery_refinement"
+            for d in desires
+        )
+
+    def test_swap_displaces_only_lowest_slot(self, engine, monkeypatch):
+        monkeypatch.setattr("autonomy_core.desire.random.random", lambda: 0.1)
+        self._inject_rich_engine(engine)
+        desires = engine.generate_desires(self._crowded_state())
+
+        # The promoted refinement replaces the 5th-ranked desire; the four
+        # strongest survive, and the displaced 0.9-intensity CREATION is gone.
+        assert sum(1 for d in desires if d.intensity >= 1.0) == 4
+        assert not any(d.related_motive == "tactical_A_W" for d in desires)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
