@@ -88,6 +88,18 @@ class SoulManager:
         """Return crystallized concepts (irreducible core)."""
         return self._manager.get_irreducible_core()
 
+    def get_archived_core(self) -> list[dict]:
+        """Return archived (atrophied) crystallized concepts (Phase 5.7.3)."""
+        return self._manager.get_archived_core()
+
+    def reinforce_irreducible_concept(self, concept_id: str, updates: dict[str, Any]) -> bool:
+        """Merge reinforcement updates into an existing core concept (5.7.4)."""
+        return self._manager.reinforce_irreducible_concept(concept_id, updates)
+
+    def archive_irreducible_concept(self, concept_id: str) -> bool:
+        """Move a core concept to ``archived_core`` (atrophy, Phase 5.7.3)."""
+        return self._manager.archive_irreducible_concept(concept_id)
+
     # ------------------------------------------------------------------
     # Phase 4.4 API passthroughs (G1 §3: facade also exposes the new surface)
     # ------------------------------------------------------------------

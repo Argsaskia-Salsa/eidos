@@ -354,6 +354,8 @@ class SOULManager:
         self._soul_evolution_vector: dict[str, float] = {}
         self._soul_anchors: dict[str, Any] = {}
         self._irreducible_core: list[dict[str, Any]] = []
+        # Phase 5.7.3: atrophied concepts moved out of irreducible_core
+        self._archived_core: list[dict[str, Any]] = []
         self._last_updated: float = 0.0
         self._loaded = False
         # Phase 5.4 (5.4.1): frontmatter metadata + evolution log config
@@ -921,6 +923,9 @@ class SOULManager:
             self._soul_evolution_vector = dict(parsed.get("evolution_vector") or {})
             self._soul_anchors = dict(parsed.get("identity_anchors") or {})
             self._irreducible_core = list(parsed.get("irreducible_core") or [])
+            # Phase 5.7.3: atrophied concepts (additive key; v1 snapshots
+            # without it load with an empty archive).
+            self._archived_core = list(parsed.get("archived_core") or [])
             self._last_updated = float(parsed.get("last_updated") or 0.0)
             raw_title = parsed.get("title")
             self._title = str(raw_title) if raw_title is not None else None
@@ -1044,6 +1049,13 @@ class SOULManager:
                         concept["crystallized_at"] = time.time()
                         self._irreducible_core.append(concept)
                         existing_ids.add(concept.get("concept_id"))
+                        # Phase 5.7.3 revival: a previously archived concept
+                        # that re-crystallizes leaves the archive.
+                        self._archived_core = [
+                            c
+                            for c in self._archived_core
+                            if c.get("concept_id") != concept.get("concept_id")
+                        ]
 
             self._last_updated = time.time()
             if evolution_updates:
@@ -1134,6 +1146,55 @@ class SOULManager:
         with self._lock:
             return [dict(c) for c in self._irreducible_core]
 
+    def get_archived_core(self) -> list[dict]:
+        """Return archived (atrophied) crystallized concepts (Phase 5.7.3)."""
+        self._ensure_loaded()
+        with self._lock:
+            return [dict(c) for c in self._archived_core]
+
+    def reinforce_irreducible_concept(
+        self, concept_id: str, updates: dict[str, Any]
+    ) -> bool:
+        """Merge reinforcement updates into an existing core concept (5.7.4).
+
+        Updates the named concept in ``irreducible_core`` in place (keys such
+        as ``last_reinforced``, ``reinforcement_count``, ``persistence_score``
+        are written as given; ``concept_id`` is never overwritten) and writes
+        SOUL.md. Returns ``False`` when no concept carries ``concept_id``.
+        """
+        with self._lock:
+            self._ensure_loaded()
+            for concept in self._irreducible_core:
+                if concept.get("concept_id") == concept_id:
+                    for key, value in updates.items():
+                        if key != "concept_id":
+                            concept[key] = value
+                    self._last_updated = time.time()
+                    self._write_soul_file_locked()
+                    return True
+            return False
+
+    def archive_irreducible_concept(self, concept_id: str) -> bool:
+        """Move a core concept to ``archived_core`` (atrophy, Phase 5.7.3).
+
+        The concept is removed from ``irreducible_core``, stamped with
+        ``archived_at`` + ``status="archived"`` and appended to
+        ``archived_core``; SOUL.md is written. Returns ``False`` when no
+        concept carries ``concept_id``.
+        """
+        with self._lock:
+            self._ensure_loaded()
+            for index, concept in enumerate(self._irreducible_core):
+                if concept.get("concept_id") == concept_id:
+                    removed = self._irreducible_core.pop(index)
+                    removed["archived_at"] = time.time()
+                    removed["status"] = "archived"
+                    self._archived_core.append(removed)
+                    self._last_updated = time.time()
+                    self._write_soul_file_locked()
+                    return True
+            return False
+
     def _apply_decay(self, vector: dict[str, float]) -> dict[str, float]:
         """Exponential decay toward baseline (0.5), half-life 24h."""
         if self._last_updated == 0:
@@ -1153,6 +1214,8 @@ class SOULManager:
             "evolution_vector": dict(self._soul_evolution_vector),
             "identity_anchors": dict(self._soul_anchors),
             "irreducible_core": [dict(c) for c in self._irreducible_core],
+            # Phase 5.7.3: atrophied concepts roundtrip with the snapshot
+            "archived_core": [dict(c) for c in self._archived_core],
             "last_updated": self._last_updated,
             "ghost_anchors": dict(self._ghost_anchors),
             "evolution_log": [entry.to_dict() for entry in self._evolution_log],
@@ -1182,6 +1245,9 @@ class SOULManager:
         frontmatter["identity_anchors"] = dict(self._soul_anchors)
         frontmatter["last_updated"] = self._last_updated
         frontmatter["irreducible_core"] = [dict(c) for c in self._irreducible_core]
+        # Phase 5.7.3: additive key — only written when the archive is non-empty
+        if self._archived_core:
+            frontmatter["archived_core"] = [dict(c) for c in self._archived_core]
         if self._ghost_anchors_overridden:
             frontmatter["ghost_anchors"] = dict(self._ghost_anchors)
         if self._ev_log_config:

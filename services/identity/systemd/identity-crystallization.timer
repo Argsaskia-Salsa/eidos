@@ -1,0 +1,16 @@
+[Unit]
+Description=Offline Crystallization Timer (daily 06:30, after the dream cycle)
+Documentation=https://github.com/eidos/eidos
+
+[Timer]
+# Daily 06:30 — PHASE5_KANBAN.md §7 / 5.7.5: "Cron 06:30 (after 06:00 dream
+# cycle) via identity-crystallization.timer". The shipped dream-cycle.timer
+# fires at 05:00 (+15m randomization), so 06:30 leaves ample margin for the
+# dream cycle to finish before consolidation runs.
+OnCalendar=06:30
+AccuracySec=1m
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

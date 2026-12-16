@@ -11,6 +11,10 @@ from starlette.routing import Route
 from identity.bicameral import BicameralOrchestrator
 from identity.config import IdentityConfig
 from identity.dream import DreamCycle
+from identity.offline_crystallization import (
+    DEFAULT_MAX_CONCEPTS,
+    OfflineCrystallizer,
+)
 from identity.soul import SoulManager
 from eidos_shared.llm_gateway_client import create_shared_llm_gateway
 
@@ -71,6 +75,27 @@ async def create_mcp_server() -> FastMCP:
         }
 
     @mcp.tool()
+    async def crystallize_identity(
+        max_concepts: int = DEFAULT_MAX_CONCEPTS, apply: bool = True
+    ) -> dict[str, Any]:
+        """Run offline crystallization (WhiteNoiseField synthesis) — Phase 5.7.
+
+        Processes the SOUL.md evolution log through stochastic-resonance
+        consolidation: crystallizes irreducible core concepts with
+        persistence scores, detects atrophy (7-day grace + exponential decay
+        → archived), and reinforces the PRERS signature from top concepts.
+
+        On-demand alternative to the daily 06:30 ``identity-crystallization``
+        timer (5.7.5). ``apply=False`` performs a dry run (result only, no
+        SOUL.md writes).
+        """
+        crystallizer = OfflineCrystallizer(max_concepts=max_concepts)
+        result = crystallizer.run(
+            manager=soul_manager, apply=apply, max_concepts=max_concepts
+        )
+        return result.to_dict()
+
+    @mcp.tool()
     async def health_check() -> dict[str, str]:
         """Health check endpoint."""
         return {"status": "healthy", "service": "identity"}
@@ -108,6 +133,9 @@ def main() -> None:
                 print(result.structured_content)
             elif args.tool == "get_identity":
                 result = await mcp.call_tool("get_identity", {})
+                print(result.structured_content)
+            elif args.tool == "crystallize_identity":
+                result = await mcp.call_tool("crystallize_identity", {})
                 print(result.structured_content)
             elif args.tool == "health_check":
                 result = await mcp.call_tool("health_check", {})

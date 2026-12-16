@@ -1,0 +1,15 @@
+[Unit]
+Description=Offline Crystallization — WhiteNoiseField synthesis (Phase 5.7)
+Documentation=https://github.com/eidos/eidos
+After=identity.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/eidos/services/identity
+ExecStart=%h/projects/eidos/.venv/bin/python scripts/run_crystallization.py
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=identity-crystallization
+
+[Install]
+WantedBy=default.target
