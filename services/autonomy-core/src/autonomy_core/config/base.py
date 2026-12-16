@@ -33,6 +33,7 @@ REQUIRED_THRESHOLD_SECTIONS = (
     "motive_step",
     "apperception",
     "desire_generation",
+    "desire_dedup",
     "goal_monitoring",
     "mayumi",
     "watchdog",
@@ -342,6 +343,18 @@ class AutonomyConfig(BaseServiceSettings):
     def desire_generation(self) -> dict[str, Any]:
         """Desire generation thresholds."""
         return self.load_thresholds().get("desire_generation", {})
+
+    @property
+    def desire_dedup(self) -> dict[str, Any]:
+        """Desire dedup / trigger-hash TTL and re-fire policy (GAP1-P2-3).
+
+        Cross-cycle recurrence policy for ``trigger_hash`` values. Within-cycle
+        dedup remains cycle-local (GAP1-P2-1); this section governs re-fire of
+        chronic gaps and TTL bounding of any tracked state. Engine code reads
+        keys fail-soft via ``config.desire_dedup.get(key, DEFAULT)`` so the
+        YAML section remains the single source of truth.
+        """
+        return self.load_thresholds().get("desire_dedup", {})
 
     @property
     def goal_monitoring(self) -> dict[str, Any]:

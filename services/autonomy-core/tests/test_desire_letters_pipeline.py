@@ -5,10 +5,13 @@ Covers GAP1-P1-2 acceptance criteria with the REAL future_letters pipeline
 
 - Letter creation via ``IntrinsicDesireEngine._write_desire_to_notes()``
 - ``intrinsic_desire`` template rendering from ``LETTER_TEMPLATES``
-- Deduplication: trigger-hash dedup is cycle-local (GAP1-P2-1) — recurring
-  conditions re-fire and append letters again; ``trigger_hash`` survives the
-  parse/compact round-trip so compaction stays dedup-safe (PENDING letters
-  are never dropped; long-term cleanup is compaction's job)
+- Deduplication: trigger-hash dedup is cycle-local for desire OUTPUT
+  (GAP1-P2-1) — recurring conditions re-fire every cycle; the ``notes.md``
+  letter-write path is window-gated by the GAP1-P2-3 TTL / re-fire policy
+  (duplicate PENDING letters suppressed, chronic gaps re-surface after
+  ``re_fire_after_cycles``). ``trigger_hash`` survives the parse/compact
+  round-trip so compaction stays dedup-safe (PENDING letters are never
+  dropped; long-term cleanup is compaction's job)
 """
 
 from datetime import UTC, datetime
@@ -73,7 +76,10 @@ def notes_path(tmp_path, monkeypatch):
 def engine(notes_path):
     """Engine writing letters to the isolated notes store (no ~/.config side effects).
 
-    GAP1-P2-1: dedup is cycle-local, so there is no trigger store to isolate.
+    GAP1-P2-1: generation dedup is cycle-local, so there is no trigger store to
+    isolate. GAP1-P2-3: the ``TriggerHashRegister`` is rebuilt from ``notes.md``
+    PENDING letters on first use, which the ``notes_path`` fixture already
+    redirects to a temp file.
     """
     return IntrinsicDesireEngine(AutonomyConfig())
 
@@ -180,15 +186,27 @@ class TestTemplateRendering:
 
 
 class TestDeduplication:
-    """trigger_hash dedup is cycle-local; compaction stays dedup-safe."""
+    """trigger_hash dedup is cycle-local for OUTPUT; letters are window-gated.
 
-    def test_same_state_twice_recreates_letters(self, engine, notes_path, fl_state):
-        """GAP1-P2-1: recurring conditions re-fire — letters are appended again.
+    GAP1-P2-1 keeps ``generate_desires()`` output recurrence intact (the same
+    conditions re-fire every cycle). GAP1-P2-3 governs the ``notes.md``
+    letter-write path: a duplicate PENDING letter is suppressed while the
+    re-fire threshold is unmet, and chronic conditions re-surface once the
+    configured window elapses.
+    """
 
-        The old permanent ``_seen_triggers`` suppressed repeated triggers
-        across cycles forever. Now the same state regenerates the same
-        triggers each cycle; long-term dedup is compaction's job on the
-        letters side (resolved letters get trimmed, PENDING ones survive).
+    def test_same_state_twice_keeps_output_but_suppresses_duplicate_letters(
+        self, engine, notes_path, fl_state
+    ):
+        """GAP1-P2-1 output recurrence + GAP1-P2-3 bounded letter suppression.
+
+        The old permanent ``_seen_triggers`` suppressed *generation* across
+        cycles forever. That is still gone: identical state regenerates the
+        same trigger hashes every cycle. What changed in GAP1-P2-3 is the
+        letter path — while a PENDING letter with the same ``trigger_hash``
+        exists and the re-fire threshold is unmet, no duplicate letter is
+        appended, so ``notes.md`` stays at roughly one letter per open
+        condition instead of one per cycle.
         """
         first = engine.generate_desires(fl_state)
         assert first, "expected at least one desire from fl_state"
@@ -199,15 +217,57 @@ class TestDeduplication:
             lt["letter_type"] == "INTRINSIC_DESIRE" for lt in letters_after_first
         )
 
-        # Second cycle with identical state: triggers recur (no permanent
-        # suppression), so the same trigger hashes must come back.
+        # Second cycle with identical state: triggers still recur in the OUTPUT
+        # (generation is never suppressed cross-cycle), but the letters are
+        # suppressed as duplicates within the re-fire window.
         second = engine.generate_desires(fl_state)
         assert {d.trigger_hash for d in second} == {d.trigger_hash for d in first}
 
         letters_after_second = parse_letters(config=config)
-        assert len(letters_after_second) == 2 * len(first), (
-            "recurring cycles append letters again; compaction handles long-term dedup"
+        assert len(letters_after_second) == len(first), (
+            "duplicate PENDING letters are suppressed while the re-fire "
+            "threshold is unmet (GAP1-P2-3)"
         )
+        assert all(lt["state"] == "PENDING" for lt in letters_after_second)
+
+    def test_chronic_state_refires_after_threshold_cycles(
+        self, engine, notes_path, fl_state
+    ):
+        """GAP1-P2-3 criterion 2: a lasting gap re-surfaces after N cycles.
+
+        With the configured ``re_fire_after_cycles`` (default 3) the same
+        ``trigger_hash`` persists: cycle 1 writes, cycle 2 suppresses, cycle 3
+        closes the stale letter as REFLECTED (with a successor reference) and
+        writes a fresh PENDING letter flagged ``re_fired``.
+        """
+        config = FutureLettersConfig(notes_path=notes_path)
+        first = engine.generate_desires(fl_state)
+        assert first
+        target = first[0]
+        target_hash = target.trigger_hash
+        # ``to_letter_dict()`` uses the desire id as the letter id.
+        target_id = target.id
+
+        engine.generate_desires(fl_state)  # cycle 2: suppressed
+        letters = parse_letters(config=config)
+        assert [lt["letter_id"] for lt in letters if lt["trigger_hash"] == target_hash] == [
+            target_id
+        ], "cycle 2 must not append a duplicate letter"
+
+        engine.generate_desires(fl_state)  # cycle 3: re-fire threshold met
+        letters = parse_letters(config=config)
+        same_hash = [lt for lt in letters if lt["trigger_hash"] == target_hash]
+        states = {lt["letter_id"]: lt["state"] for lt in same_hash}
+        assert states[target_id] == "REFLECTED", "stale letter is closed on re-fire"
+        pending = [lt for lt in same_hash if lt["state"] == "PENDING"]
+        assert len(pending) == 1, "exactly one fresh PENDING letter after re-fire"
+        successor = pending[0]
+        assert successor["re_fired"] == "True", "re-fire letter is flagged in frontmatter"
+        assert int(successor["re_fire_count"]) == 1
+        assert successor["letter_id"] != target_id
+        assert "re-fired as" in (
+            next(lt for lt in same_hash if lt["letter_id"] == target_id).get("reflected", "")
+        ), "closed letter carries the successor reference"
 
     def test_novel_trigger_writes_new_letter(self, engine, notes_path):
         engine._write_desire_to_notes(make_desire(id="d1", trigger_hash="hash-a"))

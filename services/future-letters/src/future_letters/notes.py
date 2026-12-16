@@ -337,6 +337,13 @@ def _format_letter_entry(letter: dict) -> str:
                 "completed",
                 "reflected",
                 "goal_id",
+                # GAP1-P2-3: trigger_hash re-fire provenance written by
+                # autonomy_core.desire_dedup (chronic conditions re-surface as
+                # a new letter after the configured window). Additive: only
+                # emitted when present, so existing letters are unchanged.
+                "re_fired",
+                "re_fired_at",
+                "re_fire_count",
             )
             and value is not None
         ):

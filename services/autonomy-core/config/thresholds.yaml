@@ -180,6 +180,42 @@ desire_generation:
   desire_max_count: 5
 
 # ============================================================
+# Desire Dedup / Trigger-Hash Policy (GAP1-P2-3)
+# Cross-cycle handling of recurring trigger_hash values.
+#
+# Dedup of desires within a single cycle stays cycle-local
+# (IntrinsicDesireEngine._deduplicate, GAP1-P2-1): the same
+# condition re-fires every cycle. This section governs what
+# happens across cycles and in notes.md:
+#
+#   * re-fire: when a gap condition persists beyond the
+#     configured threshold, re-surface it as a new letter
+#     instead of staying silent (chronic needs must nudge).
+#   * TTL: any tracked per-trigger_hash state expires after
+#     the configured window, bounding memory and restart-time
+#     state (no unbounded growth, no "once seen, never again").
+#
+# One cycle = one IntrinsicDesireEngine.generate_desires()
+# invocation (desire cycle, default 6 hours via
+# desire_cycle_interval_hours / goal_monitoring).
+# ============================================================
+desire_dedup:
+  enabled: true                       # Master switch for the TTL / re-fire policy.
+  re_fire_after_cycles: 3             # Re-issue the desire once the same trigger_hash
+                                      # has persisted this many consecutive cycles.
+  re_fire_after_hours: 0              # Wall-clock alternative: re-fire after this many
+                                      # hours of persistence (0 = use cycles only;
+                                      # hours are restart-safe via letter 'created' ts).
+  ttl_cycles: 100                     # Drop register entries not seen for this many
+                                      # cycles (bounds in-memory register state).
+  ttl_hours: 0                        # Wall-clock TTL alternative (0 = use cycles only).
+  suppress_duplicate_pending_letters: true  # Skip appending a new letter while a PENDING
+                                      # letter with the same trigger_hash exists and the
+                                      # re-fire threshold is not yet met.
+  re_fire_escalate_priority: true     # On re-fire, bump the letter priority one level
+                                      # (e.g. LOW -> MEDIUM) so chronic gaps stay visible.
+
+# ============================================================
 # Goal Monitoring Thresholds
 # ============================================================
 goal_monitoring:

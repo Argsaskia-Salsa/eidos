@@ -14,6 +14,11 @@ from eidos_shared.types import (
 )
 
 from autonomy_core.config import AutonomyConfig
+from autonomy_core.desire_dedup import (
+    TriggerHashPolicy,
+    apply_dedup_letter_annotation,
+    load_dedup_policy,
+)
 from autonomy_core.meaning import MeaningGenerationEngine
 
 
@@ -325,6 +330,12 @@ class IntrinsicDesireEngine:
         self.config = config or AutonomyConfig()
         self.generation_history: list[dict] = []
         self._meaning_engine: MeaningGenerationEngine | None = None  # Lazy init for MeaningGenerationEngine
+        # GAP1-P2-3: cross-cycle trigger_hash TTL / re-fire gate for the
+        # notes.md letter-write path. Built lazily on the first desire cycle so
+        # __init__ stays free of store I/O; the register is then rebuilt from
+        # notes.md PENDING letters (restart persistence). No JSON trigger store
+        # is recreated (GAP1-P2-1 removed the permanent _seen_triggers set).
+        self._dedup_policy: TriggerHashPolicy | None = None
 
     def _deduplicate(self, desires: list[IntrinsicDesire]) -> list[IntrinsicDesire]:
         """Suppress duplicate trigger hashes WITHIN a single generation cycle.
@@ -404,9 +415,16 @@ class IntrinsicDesireEngine:
                 top[-1] = promoted
         filtered = top
 
-        # Write to notes.md (if future_letters integration available)
+        # Write to notes.md (if future_letters integration available).
+        # GAP1-P2-3: the letter-write path is gated by the trigger_hash TTL /
+        # re-fire policy — a duplicate PENDING letter is skipped while the
+        # re-fire threshold is unmet, chronic conditions re-surface on the
+        # configured cadence, and tracked state expires via TTL. Desire OUTPUT
+        # is deliberately unaffected: dedup above stays cycle-local
+        # (GAP1-P2-1), so the same conditions still re-fire every cycle.
+        self._begin_dedup_cycle(filtered)
         for desire in filtered:
-            self._write_desire_to_notes(desire)
+            self._write_desire_letter(desire)
 
         # Record generation
         self.generation_history.append(
@@ -809,6 +827,70 @@ class IntrinsicDesireEngine:
         """Compute hash of trigger conditions for idempotency."""
         return hashlib.sha256(trigger_data.encode()).hexdigest()[:16]
 
+    # --- GAP1-P2-3: cross-cycle trigger_hash TTL / re-fire gate -------------
+
+    def _create_dedup_policy(self) -> TriggerHashPolicy:
+        """Build the letter-write gate from the ``desire_dedup`` config section.
+
+        Constructed lazily on the first desire cycle: the policy then rebuilds
+        its register from ``notes.md`` PENDING letters, which is the restart
+        persistence path (no JSON trigger store is recreated — GAP1-P2-1).
+        Tests may replace this factory to inject a stub letter store.
+        """
+        return TriggerHashPolicy(load_dedup_policy(self.config))
+
+    def _get_dedup_policy(self) -> TriggerHashPolicy:
+        """Return the engine's policy, creating it on first use."""
+        if self._dedup_policy is None:
+            self._dedup_policy = self._create_dedup_policy()
+        return self._dedup_policy
+
+    def _begin_dedup_cycle(self, desires: list[IntrinsicDesire]) -> list[str]:
+        """Advance the register one cycle: touch survivors, sweep expired TTL.
+
+        Returns the hashes dropped by the TTL sweep. Never filters *desires* —
+        within-cycle dedup stays in :meth:`_deduplicate` (GAP1-P2-1).
+        """
+        try:
+            return self._get_dedup_policy().begin_cycle(desires)
+        except Exception:  # the gate must never break a generation cycle
+            return []
+
+    def _write_desire_letter(self, desire: IntrinsicDesire) -> bool:
+        """Gated letter write. Returns True when a letter was appended.
+
+        A suppressed desire still appears in :meth:`generate_desires` output;
+        only its ``notes.md`` letter is skipped. Any policy failure falls back
+        to the pre-GAP1-P2-3 unconditional write, so a desire is never silently
+        lost because of the gate.
+        """
+        try:
+            policy = self._get_dedup_policy()
+            decision = policy.evaluate(desire)
+        except Exception:  # fail open: never lose a desire to the gate
+            self._write_desire_to_notes(desire)
+            return True
+
+        if not decision.write:
+            policy.record(decision)
+            return False
+
+        policy.prepare_re_fire(desire, decision)
+        self._write_desire_to_notes(desire)
+        policy.close_superseded_letters(desire, decision)
+        policy.record(decision)
+        return True
+
+    def get_dedup_stats(self) -> dict[str, Any]:
+        """Observability snapshot of the TTL / re-fire policy.
+
+        Empty dict until the first gated cycle (the policy is lazy), so calling
+        this has no side effects on a freshly constructed engine.
+        """
+        if self._dedup_policy is None:
+            return {}
+        return self._dedup_policy.stats_snapshot()
+
     def _write_desire_to_notes(self, desire: IntrinsicDesire) -> None:
         """Write intrinsic desire to notes.md as a letter via future-letters pipeline."""
         # Try to use future_letters integration if available
@@ -816,8 +898,13 @@ class IntrinsicDesireEngine:
             from future_letters.config import FutureLettersConfig
             from future_letters.notes import append_letter
 
+            letter = desire.to_letter_dict()
+            # GAP1-P2-3: stamp re-fire provenance when this letter closes a
+            # chronic trigger_hash window (transient desire flags; a no-op for
+            # ordinary desires, so the letter format is unchanged).
+            apply_dedup_letter_annotation(letter, desire)
             config = FutureLettersConfig()
-            append_letter(config, desire.to_letter_dict())
+            append_letter(config, letter)
         except ImportError:
             # future_letters not available - skip writing
             pass
