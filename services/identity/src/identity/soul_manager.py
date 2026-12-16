@@ -8,9 +8,16 @@ Full soul management for the identity service:
 * Dream-cycle PRERS delta integration (``apply_prers_deltas``)
 * Evolution trajectory (direction / magnitude / confidence) and modulation
   factors for apperception / bicameral feedback loops
-* Seven narrative Ghost Anchors for Ghost Anchor grounding (4.4.6)
+* Seven narrative Ghost Anchors for Ghost Anchor grounding (4.4.6);
+  frontmatter ``ghost_anchors`` overrides merge onto the defaults so the
+  7-anchor invariant holds (5.4.3)
 * SOUL.md frontmatter parsing + evolution log with size caps, dedup and a
   7-day window (4.4.7)
+* Phase 5.4 (5.4.1-5.4.3): frontmatter ``title``/``version``/``evolution_log``
+  config parsing with roundtrip preservation, per-instance evolution log
+  limits, day-based log dedup, and ``apply_prers_deltas()`` evolution log
+  entries (drift, PRERS deltas, coupling changes, lucidity markers,
+  insights)
 * Atomic JSON snapshot persistence with opt-in Hindsight integration (G1 §7)
 
 ``identity/soul.py`` remains the public facade (G1 §3): its ``SoulManager``
@@ -88,6 +95,8 @@ MAX_EVOLUTION_HISTORY = 100
 MAX_SIGNATURE_HISTORY = 100
 
 DEFAULT_SOUL_CONTENT = """# SOUL.md
+title: "SOUL.md"
+version: 1
 evolution_vector:
   architectural_clarity: 0.5
   risk_calibration: 0.5
@@ -179,20 +188,45 @@ def _parse_evolution_log_lines(lines: list[str]) -> list[EvolutionLogEntry]:
 def _prune_log_entries(
     entries: list[EvolutionLogEntry],
     now: float | None = None,
+    max_entries: int | None = None,
+    window_days: float | None = None,
+    max_size_kb: float | None = None,
 ) -> list[EvolutionLogEntry]:
-    """Apply the 7-day window, entry cap and size cap (oldest dropped first)."""
+    """Apply the rolling window, entry cap and size cap (oldest dropped first).
+
+    Limit arguments default to the module constants; SOULManager passes its
+    per-instance effective limits (frontmatter ``evolution_log`` config, 5.4.1).
+    """
+    max_entries = MAX_EVOLUTION_LOG_ENTRIES if max_entries is None else max_entries
+    window_days = EVOLUTION_LOG_WINDOW_DAYS if window_days is None else window_days
+    max_size_kb = MAX_EVOLUTION_LOG_SIZE_KB if max_size_kb is None else max_size_kb
     now = time.time() if now is None else now
-    cutoff = now - EVOLUTION_LOG_WINDOW_DAYS * 86400.0
+    cutoff = now - window_days * 86400.0
     kept = [entry for entry in entries if entry.timestamp >= cutoff]
-    if len(kept) > MAX_EVOLUTION_LOG_ENTRIES:
-        kept = kept[-MAX_EVOLUTION_LOG_ENTRIES:]
+    if len(kept) > max_entries:
+        kept = kept[-max_entries:]
     # Size cap: serialized form is "- <iso> | <content>\n"
     def _size_kb(items: list[EvolutionLogEntry]) -> float:
         return sum(len(e.iso) + len(e.content) + 4 for e in items) / 1024.0
 
-    while kept and _size_kb(kept) > MAX_EVOLUTION_LOG_SIZE_KB:
+    while kept and _size_kb(kept) > max_size_kb:
         kept.pop(0)
     return kept
+
+
+def _utc_day_key(timestamp: float) -> str:
+    """UTC calendar-day key (``YYYY-MM-DD``) for day-based log dedup (5.4.5)."""
+    return datetime.fromtimestamp(timestamp, tz=UTC).date().isoformat()
+
+
+def _dedup_kind(content: str) -> str:
+    """Entry 'kind' = text before the first ':' (e.g. ``dream_cycle_update``).
+
+    Day-based dedup only replaces entries of the same kind on the same UTC
+    day, so unrelated manual log entries are never dropped (5.4.5).
+    """
+    head, sep, _ = content.partition(":")
+    return head if sep else content
 
 
 def _parse_soul_content(content: str) -> tuple[dict[str, Any], list[EvolutionLogEntry]]:
@@ -322,6 +356,15 @@ class SOULManager:
         self._irreducible_core: list[dict[str, Any]] = []
         self._last_updated: float = 0.0
         self._loaded = False
+        # Phase 5.4 (5.4.1): frontmatter metadata + evolution log config
+        self._title: str | None = None
+        self._version: Any = None
+        self._ev_log_config: dict[str, Any] = {}
+        self._ev_limits: tuple[int, float, float] = (
+            MAX_EVOLUTION_LOG_ENTRIES,
+            EVOLUTION_LOG_WINDOW_DAYS,
+            MAX_EVOLUTION_LOG_SIZE_KB,
+        )
         self._ghost_anchors: dict[int, str] = dict(DEFAULT_GHOST_ANCHORS)
         self._ghost_anchors_overridden = False
         self._evolution_log: list[EvolutionLogEntry] = []
@@ -539,6 +582,9 @@ class SOULManager:
         self,
         prers_deltas: dict[Any, float],
         learning_rate: float = 0.1,
+        coupling_changes: dict[str, Any] | list[Any] | None = None,
+        lucidity_markers: dict[str, Any] | None = None,
+        insights: list[Any] | None = None,
     ) -> None:
         """Apply PRERS deltas from dream cycle evolution patches (G02 / 4.4.3).
 
@@ -546,6 +592,16 @@ class SOULManager:
         (``str``, case-insensitive). Unknown dimensions are logged and
         skipped. Positive deltas strengthen a dimension, negative weaken it;
         the signature is renormalized to the unit sphere afterwards.
+
+        Phase 5.4 (5.4.2): each applied patch also appends one evolution log
+        entry (``dream_cycle_update`` kind) carrying the full record —
+        timestamp (entry ISO time), signature ``drift`` (cosine distance
+        after application), the normalized ``prers`` deltas, ``coupling_changes``,
+        ``lucidity_markers`` and ``insights``. Same-day dedup: a second patch
+        on the same UTC day replaces the earlier ``dream_cycle_update`` entry
+        (latest wins, mirroring the reference DreamCycle per-timestamp dedup).
+        Entries persist through ``save()`` / ``save_state()`` like all other
+        log entries.
         """
         if not prers_deltas:
             return
@@ -600,6 +656,40 @@ class SOULManager:
                 source="dream_cycle",
                 prers_deltas=normalized_deltas,
             )
+            self._append_log_entry_locked(
+                self._format_dream_cycle_entry(
+                    drift_after, normalized_deltas, coupling_changes,
+                    lucidity_markers, insights,
+                ),
+                dedup_by_day=True,
+            )
+
+    @staticmethod
+    def _format_dream_cycle_entry(
+        drift: float,
+        prers_deltas: dict[str, float],
+        coupling_changes: dict[str, Any] | list[Any] | None,
+        lucidity_markers: dict[str, Any] | None,
+        insights: list[Any] | None,
+    ) -> str:
+        """Single-line evolution log entry format for dream cycle updates (5.4.2).
+
+        Layout: ``dream_cycle_update: drift=<cosine>; prers=<json>;
+        coupling_changes=<json>; lucidity_markers=<json>; insights=<json>``.
+        All five fields are always present (empty containers when not given);
+        the entry timestamp lives in the log line's ISO prefix.
+        """
+        coupling = coupling_changes if coupling_changes is not None else {}
+        lucidity = lucidity_markers if lucidity_markers is not None else {}
+        insight_list = list(insights) if insights else []
+        return (
+            "dream_cycle_update: "
+            f"drift={float(drift):.4f}; "
+            f"prers={json.dumps(prers_deltas, sort_keys=True, default=str)}; "
+            f"coupling_changes={json.dumps(coupling, sort_keys=True, default=str)}; "
+            f"lucidity_markers={json.dumps(lucidity, sort_keys=True, default=str)}; "
+            f"insights={json.dumps(insight_list, default=str)}"
+        )
 
     def _resolve_prers_index(self, dim: Any) -> int | None:
         """Resolve a PRERS dimension (int index or name) to a 0-based index."""
@@ -766,19 +856,26 @@ class SOULManager:
         """Return the 7 narrative Ghost Anchors for Ghost Anchor grounding.
 
         Keys are anchor ids 1..7; values are anchor keys (e.g.
-        ``hand_on_hand``). Overridable via SOUL.md frontmatter
-        ``ghost_anchors`` or ``set_ghost_anchors()``.
+        ``hand_on_hand``). SOUL.md frontmatter ``ghost_anchors`` entries and
+        ``set_ghost_anchors()`` overrides merge onto the defaults, so the
+        mapping always contains all 7 anchor ids (5.4.3).
         """
         with self._lock:
             return dict(self._ghost_anchors)
 
     def set_ghost_anchors(self, anchors: dict[Any, str]) -> None:
-        """Override the ghost anchors (keys coerced to int)."""
+        """Override the given anchor ids on top of the default 7 (keys coerced).
+
+        The specified ids are replaced; ids not mentioned keep their default
+        values, preserving the 7-anchor invariant (5.4.3).
+        """
         coerced = _coerce_anchors(anchors)
         if not coerced:
             raise ValueError("ghost anchors mapping is empty or invalid")
+        merged = dict(DEFAULT_GHOST_ANCHORS)
+        merged.update(coerced)
         with self._lock:
-            self._ghost_anchors = coerced
+            self._ghost_anchors = merged
             self._ghost_anchors_overridden = True
 
     def reset_ghost_anchors(self) -> None:
@@ -805,6 +902,12 @@ class SOULManager:
 
         Creates the default SOUL.md if the file is missing. Returns the
         parsed state (superset of the legacy facade's keys).
+
+        Frontmatter keys consumed (5.4.1): ``title``, ``version``,
+        ``evolution_vector``, ``identity_anchors``, ``irreducible_core``,
+        ``last_updated``, ``ghost_anchors`` (merged onto the default 7) and
+        ``evolution_log`` (per-instance log limits: ``max_entries``,
+        ``window_days``, ``max_size_kb``).
         """
         if self.soul_path is None:
             raise RuntimeError("SOULManager has no soul_path configured")
@@ -819,16 +922,104 @@ class SOULManager:
             self._soul_anchors = dict(parsed.get("identity_anchors") or {})
             self._irreducible_core = list(parsed.get("irreducible_core") or [])
             self._last_updated = float(parsed.get("last_updated") or 0.0)
+            raw_title = parsed.get("title")
+            self._title = str(raw_title) if raw_title is not None else None
+            self._version = parsed.get("version")
+            raw_config = parsed.get("evolution_log")
+            self._ev_log_config = dict(raw_config) if isinstance(raw_config, dict) else {}
+            self._recompute_ev_limits()
             raw_anchors = parsed.get("ghost_anchors")
             if raw_anchors:
                 coerced = _coerce_anchors(raw_anchors)
                 if coerced:
-                    self._ghost_anchors = coerced
+                    merged = dict(DEFAULT_GHOST_ANCHORS)
+                    merged.update(coerced)
+                    self._ghost_anchors = merged
                     self._ghost_anchors_overridden = True
-            self._evolution_log = _prune_log_entries(entries)
+            self._evolution_log = self._prune_log(entries)
             self._loaded = True
 
             return self._state_snapshot_locked()
+
+    # ------------------------------------------------------------------
+    # Phase 5.4 (5.4.1): frontmatter metadata + evolution log limits
+    # ------------------------------------------------------------------
+    def get_title(self) -> str | None:
+        """Return the SOUL.md frontmatter ``title`` (None when unset)."""
+        self._ensure_loaded()
+        with self._lock:
+            return self._title
+
+    def get_version(self) -> Any:
+        """Return the SOUL.md frontmatter ``version`` (None when unset)."""
+        self._ensure_loaded()
+        with self._lock:
+            return self._version
+
+    def get_evolution_log_config(self) -> dict[str, Any]:
+        """Return the frontmatter ``evolution_log`` config (empty when unset)."""
+        self._ensure_loaded()
+        with self._lock:
+            return dict(self._ev_log_config)
+
+    def _recompute_ev_limits(self) -> None:
+        """Resolve effective log limits from ``_ev_log_config`` (assumes lock).
+
+        Invalid values fall back to the module constants with a warning.
+        """
+        cfg = self._ev_log_config or {}
+
+        def _pos_int(key: str, default: int) -> int:
+            raw = cfg.get(key, default)
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "Invalid evolution_log.%s in frontmatter (%r); using default %s",
+                    key, raw, default,
+                )
+                return default
+            if value < 1:
+                logger.warning(
+                    "evolution_log.%s must be >= 1 (got %r); using default %s",
+                    key, raw, default,
+                )
+                return default
+            return value
+
+        def _pos_float(key: str, default: float) -> float:
+            raw = cfg.get(key, default)
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "Invalid evolution_log.%s in frontmatter (%r); using default %s",
+                    key, raw, default,
+                )
+                return default
+            if value <= 0.0:
+                logger.warning(
+                    "evolution_log.%s must be > 0 (got %r); using default %s",
+                    key, raw, default,
+                )
+                return default
+            return value
+
+        self._ev_limits = (
+            _pos_int("max_entries", MAX_EVOLUTION_LOG_ENTRIES),
+            _pos_float("window_days", EVOLUTION_LOG_WINDOW_DAYS),
+            _pos_float("max_size_kb", MAX_EVOLUTION_LOG_SIZE_KB),
+        )
+
+    def _prune_log(self, entries: list[EvolutionLogEntry]) -> list[EvolutionLogEntry]:
+        """Prune with the instance's effective limits (assumes lock held)."""
+        max_entries, window_days, max_size_kb = self._ev_limits
+        return _prune_log_entries(
+            entries,
+            max_entries=max_entries,
+            window_days=window_days,
+            max_size_kb=max_size_kb,
+        )
 
     def save(
         self,
@@ -866,13 +1057,27 @@ class SOULManager:
         parts = ", ".join(f"{k}={updates[k]}" for k in sorted(updates))
         return f"evolution_update: {parts}"
 
-    def log_evolution(self, content: str, timestamp: float | None = None) -> bool:
-        """Append an entry to the evolution log. Returns False if deduped."""
+    def log_evolution(
+        self,
+        content: str,
+        timestamp: float | None = None,
+        dedup_by_day: bool = False,
+    ) -> bool:
+        """Append an entry to the evolution log. Returns False if deduped.
+
+        ``dedup_by_day=True`` (5.4.5): an earlier entry of the same kind
+        (content prefix before ``:``) on the same UTC day is replaced —
+        latest wins. Entries without a ``:`` kind-key dedup by their full
+        content within the day.
+        """
         with self._lock:
-            return self._append_log_entry_locked(content, timestamp)
+            return self._append_log_entry_locked(content, timestamp, dedup_by_day)
 
     def _append_log_entry_locked(
-        self, content: str, timestamp: float | None = None
+        self,
+        content: str,
+        timestamp: float | None = None,
+        dedup_by_day: bool = False,
     ) -> bool:
         content = content.strip()
         if not content:
@@ -880,8 +1085,23 @@ class SOULManager:
         # Dedup: identical content already logged
         if any(entry.content == content for entry in self._evolution_log):
             return False
-        self._evolution_log.append(EvolutionLogEntry(timestamp or time.time(), content))
-        self._evolution_log = _prune_log_entries(self._evolution_log)
+        if dedup_by_day:
+            # Dedup by day (5.4.5): replace the same-kind entry of the same
+            # UTC day instead of accumulating duplicates within one day.
+            day = _utc_day_key(timestamp if timestamp is not None else time.time())
+            kind = _dedup_kind(content)
+            self._evolution_log = [
+                entry
+                for entry in self._evolution_log
+                if not (
+                    _utc_day_key(entry.timestamp) == day
+                    and _dedup_kind(entry.content) == kind
+                )
+            ]
+        self._evolution_log.append(
+            EvolutionLogEntry(timestamp if timestamp is not None else time.time(), content)
+        )
+        self._evolution_log = self._prune_log(self._evolution_log)
         return True
 
     def get_evolution_log(self) -> list[dict[str, Any]]:
@@ -936,6 +1156,10 @@ class SOULManager:
             "last_updated": self._last_updated,
             "ghost_anchors": dict(self._ghost_anchors),
             "evolution_log": [entry.to_dict() for entry in self._evolution_log],
+            # Phase 5.4 (5.4.1): frontmatter metadata + log config roundtrip
+            "title": self._title,
+            "version": self._version,
+            "evolution_log_config": dict(self._ev_log_config),
         }
 
     def _ensure_parent_dir(self) -> None:
@@ -949,14 +1173,19 @@ class SOULManager:
     def _write_soul_file_locked(self) -> None:
         """Atomically write SOUL.md: frontmatter YAML + evolution log section."""
         assert self.soul_path is not None
-        frontmatter: dict[str, Any] = {
-            "evolution_vector": dict(self._soul_evolution_vector),
-            "identity_anchors": dict(self._soul_anchors),
-            "last_updated": self._last_updated,
-            "irreducible_core": [dict(c) for c in self._irreducible_core],
-        }
+        frontmatter: dict[str, Any] = {}
+        if self._title is not None:
+            frontmatter["title"] = self._title
+        if self._version is not None:
+            frontmatter["version"] = self._version
+        frontmatter["evolution_vector"] = dict(self._soul_evolution_vector)
+        frontmatter["identity_anchors"] = dict(self._soul_anchors)
+        frontmatter["last_updated"] = self._last_updated
+        frontmatter["irreducible_core"] = [dict(c) for c in self._irreducible_core]
         if self._ghost_anchors_overridden:
             frontmatter["ghost_anchors"] = dict(self._ghost_anchors)
+        if self._ev_log_config:
+            frontmatter["evolution_log"] = dict(self._ev_log_config)
         content = yaml.dump(
             frontmatter, default_flow_style=False, sort_keys=False, allow_unicode=True
         )
@@ -1065,11 +1294,20 @@ class SOULManager:
         self._soul_anchors = dict(soul.get("identity_anchors") or {})
         self._irreducible_core = [dict(c) for c in (soul.get("irreducible_core") or [])]
         self._last_updated = float(soul.get("last_updated") or 0.0)
+        # Phase 5.4 (5.4.1): title/version/log config (absent in v1 snapshots)
+        raw_title = soul.get("title")
+        self._title = str(raw_title) if raw_title is not None else None
+        self._version = soul.get("version")
+        raw_config = soul.get("evolution_log_config")
+        self._ev_log_config = dict(raw_config) if isinstance(raw_config, dict) else {}
+        self._recompute_ev_limits()
         raw_anchors = soul.get("ghost_anchors")
         if raw_anchors:
             coerced = _coerce_anchors(raw_anchors)
             if coerced:
-                self._ghost_anchors = coerced
+                merged = dict(DEFAULT_GHOST_ANCHORS)
+                merged.update(coerced)
+                self._ghost_anchors = merged
                 self._ghost_anchors_overridden = True
         entries = []
         for raw in soul.get("evolution_log") or []:
@@ -1077,7 +1315,7 @@ class SOULManager:
                 entries.append(EvolutionLogEntry.from_dict(raw))
             except (KeyError, TypeError, ValueError):
                 continue
-        self._evolution_log = _prune_log_entries(entries)
+        self._evolution_log = self._prune_log(entries)
         self._loaded = True
         return True
 

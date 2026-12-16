@@ -196,8 +196,11 @@ class TestGhostAnchorGrounding:
         anchors = integration.resolve_ghost_anchors()
         assert anchors[1] == "custom_anchor"
         assert anchors[2] == "second_anchor"
-        # the override replaces the mapping (manager semantics)
-        assert len(anchors) == 2
+        # Phase 5.4 (5.4.3): overrides merge onto the default 7 anchors,
+        # preserving the 7-anchor invariant (replaces the 4.4 replacement
+        # semantics where a partial override shrank the mapping)
+        assert len(anchors) == 7
+        assert anchors[4] == DEFAULT_GHOST_ANCHORS[4]
 
     def test_fallback_when_no_soul_manager(self):
         integration = Phase4DreamIntegration()

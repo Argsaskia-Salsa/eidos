@@ -112,10 +112,26 @@ class SoulManager:
         return self._manager.measure_signature_drift(current_vector, baseline_vector)
 
     def apply_prers_deltas(
-        self, prers_deltas: dict[Any, float], learning_rate: float = 0.1
+        self,
+        prers_deltas: dict[Any, float],
+        learning_rate: float = 0.1,
+        coupling_changes: dict[str, Any] | list[Any] | None = None,
+        lucidity_markers: dict[str, Any] | None = None,
+        insights: list[Any] | None = None,
     ) -> None:
-        """Apply dream-cycle PRERS deltas to the signature."""
-        self._manager.apply_prers_deltas(prers_deltas, learning_rate)
+        """Apply dream-cycle PRERS deltas to the signature.
+
+        Phase 5.4 (5.4.2): forwards ``coupling_changes`` / ``lucidity_markers``
+        / ``insights`` to the rich manager, which records them in the
+        evolution log (same-day dedup).
+        """
+        self._manager.apply_prers_deltas(
+            prers_deltas,
+            learning_rate=learning_rate,
+            coupling_changes=coupling_changes,
+            lucidity_markers=lucidity_markers,
+            insights=insights,
+        )
 
     def get_evolution_modulation(self) -> dict[str, Any]:
         """Apperception/bicameral modulation factors from the evolution vector."""
@@ -128,6 +144,31 @@ class SoulManager:
     def get_ghost_anchors(self) -> dict[int, str]:
         """The 7 narrative Ghost Anchors."""
         return self._manager.get_identity_anchors()
+
+    # ------------------------------------------------------------------
+    # Phase 5.4 API passthroughs (5.4.1-5.4.3)
+    # ------------------------------------------------------------------
+    def log_evolution(
+        self, content: str, timestamp: float | None = None, dedup_by_day: bool = False
+    ) -> bool:
+        """Append an evolution log entry (deduped; optional same-day dedup)."""
+        return self._manager.log_evolution(content, timestamp, dedup_by_day)
+
+    def get_evolution_log(self) -> list[dict[str, Any]]:
+        """The evolution log (windowed, capped) as dicts."""
+        return self._manager.get_evolution_log()
+
+    def get_title(self) -> str | None:
+        """SOUL.md frontmatter title (None when unset)."""
+        return self._manager.get_title()
+
+    def get_version(self) -> Any:
+        """SOUL.md frontmatter version (None when unset)."""
+        return self._manager.get_version()
+
+    def get_evolution_log_config(self) -> dict[str, Any]:
+        """Frontmatter ``evolution_log`` config (empty when unset)."""
+        return self._manager.get_evolution_log_config()
 
     def save_state(self, path: Any = None, retain_hindsight: bool | None = None) -> Any:
         """Atomic JSON snapshot persistence (G1 §7)."""
