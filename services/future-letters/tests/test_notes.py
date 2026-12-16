@@ -44,6 +44,47 @@ def test_generate_letter_content():
     assert "No template defined" in content
 
 
+def test_generate_letter_content_intrinsic_desire():
+    """GAP1-P1-2: the intrinsic_desire template is registered and renders."""
+    from future_letters.notes import LETTER_TEMPLATES
+
+    assert "intrinsic_desire" in LETTER_TEMPLATES
+
+    content = generate_letter_content("intrinsic_desire")
+    assert "# Intrinsic Desire Letter" in content
+    assert "**Trigger**: Internal drive for growth or mastery" in content
+    assert "**Assessment**:" in content
+    assert "- Desire type and motivation" in content
+    assert "- Alignment with leading motive" in content
+    assert "- Resource requirements" in content
+    assert "**Action Required**: Pursue intrinsic desire." in content
+
+
+def test_append_intrinsic_desire_letter(temp_config):
+    """GAP1-P1-2: an INTRINSIC_DESIRE letter round-trips through notes.md."""
+    letter = {
+        "letter_id": "desire-intrinsic-001",
+        "trigger_hash": "deadbeefcafe1234",
+        "state": "PENDING",
+        "letter_type": "INTRINSIC_DESIRE",
+        "priority": "HIGH",
+        "trigger": "motive_alignment",
+        "created": "2026-12-16T00:00:00+00:00",
+        "title": "Intrinsic Desire: Mastery",
+        "content": "**Source**: motive_alignment\n**Intensity**: 0.85",
+        "action_required": "Support the leading motive",
+    }
+    append_letter(temp_config, letter)
+
+    parsed = get_letter_by_id("desire-intrinsic-001", config=temp_config)
+    assert parsed is not None
+    assert parsed["letter_type"] == "INTRINSIC_DESIRE"
+    assert parsed["state"] == "PENDING"
+    assert parsed["priority"] == "HIGH"
+    assert parsed["trigger_hash"] == "deadbeefcafe1234"
+    assert "motive_alignment" in parsed["content"]
+
+
 def test_read_write_notes(temp_config):
     """Test reading and writing notes."""
     content = "# Test Notes\n\nSome content."
