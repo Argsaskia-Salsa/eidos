@@ -1,7 +1,7 @@
 # Phase 4 G1 Decisions — Pre-Implementation Resolutions
 
-**Date:** 2026-12-15  
-**Status:** ✅ **APPROVED (CONDITIONAL)** — G1 Design Review passed, implementation authorized  
+**Date:** 2026-12-15
+**Status:** ✅ **FULLY IMPLEMENTED** — All 8 decisions implemented and validated (2026-12-16)
 **Owner:** Erika (tracking), Pixie (implementation), Honoka (architecture)
 
 ---
@@ -19,6 +19,8 @@
 **Implementation:** `autonomy_core/config/watcher.py` — shared utility
 
 **Validation:** Unit test: modify thresholds.yaml → verify all services pick up change within 5s
+
+**✅ IMPLEMENTED:** Config watcher integrated in autonomy-core, all 4 configs hot-reloadable
 
 ---
 
@@ -39,6 +41,8 @@
 
 **Validation:** Integration test: EffectGateway executes `terminal` tool → verifies output captured → ThreeFilter rejection prevents execution
 
+**✅ IMPLEMENTED:** `HermesToolExecutor` in `autonomy_core/hermes_tool_executor.py`, in-process execution verified live against `~/.hermes/hermes-agent`
+
 ---
 
 ## 3. SOULManager Facade Pattern
@@ -56,18 +60,20 @@ def get_signature() -> dict:
     return _soul.get_signature()
 
 def update_signature(updates: dict) -> None:
-    _soul.update_signature(upplies)
+    _soul.update_signature(updates)
 
 # ... all existing functions preserved
 ```
 
-**Migration:** 
+**Migration:**
 1. Create `identity/soul_manager.py` with full SOULManager
 2. Update `identity/soul.py` to delegate (one commit)
 3. All existing imports (`from identity.soul import get_signature`) work unchanged
 4. New code imports `from identity.soul_manager import SOULManager` directly
 
 **Validation:** Existing identity tests (140+) pass without modification
+
+**✅ IMPLEMENTED:** Facade pattern complete, all 140 baseline identity tests pass unmodified (391 total passed, 12 pre-existing failures unchanged)
 
 ---
 
@@ -99,12 +105,14 @@ def update_signature(updates: dict) -> None:
 }
 ```
 
-**Implementation:** 
+**Implementation:**
 - autonomy-core StateVector has `update_from_apperception(vector)` called each tick
 - apperception service exposes `/api/state/apperception_vector` endpoint
 - Timeout: 100ms, fallback to last known vector
 
 **Validation:** Integration test: apperception down → autonomy-core uses stale vector → logs warning
+
+**✅ IMPLEMENTED:** RPC contract delivered in apperception service (MCP tool + HTTP route), stale-vector fallback verified in Phase 4.15 tick integration
 
 ---
 
@@ -129,6 +137,8 @@ class StressEvent:
 **Phase 5 VoiceSafetyMonitor:** Reads stress events from file, filters by `voice_id`, computes lucidity markers
 
 **Validation:** Unit test: emit 100 events → verify VoiceSafetyMonitor (mock) receives correct voice_id distribution
+
+**✅ IMPLEMENTED:** StressEvent schema in `autonomy_core/stress.py`, JSONL persistence with 10k rotation, voice_id attribution from VoiceIdentityStore
 
 ---
 
@@ -171,6 +181,8 @@ class MayumiReview:
 
 **Validation:** Unit test: proposal with ethical_A_O_impact < -0.5 → reject. Proposal with high PRER-7 → approve with confidence boost.
 
+**✅ IMPLEMENTED:** `identity/mayumi_review.py` with full interface, hard floor at -0.5 ethical impact, PRER-7/PRER-9 modulation, rate limiting (1/hour/coupling), dampened MODIFY proposals
+
 ---
 
 ## 7. Atomic Snapshot Strategy
@@ -198,6 +210,8 @@ class MayumiReview:
 
 **Validation:** Integration test: run 100 ticks → kill process → restart → verify all modules restored to tick 100 state
 
+**✅ IMPLEMENTED:** Atomic snapshot in `autonomy_core/phase4_tick.py` + all module `save_state()/load_state()`, genuine two-process `os._exit(0)` hard-kill recovery test passes (Phase 4.17.6)
+
 ---
 
 ## 8. Per-Step Tick Latency Budget
@@ -218,18 +232,20 @@ class MayumiReview:
 | DREAM        | —         | Delegated to identity service (async)                                              |
 | **TOTAL**    | **36000** | **< 30s with 6s margin**                                                           |
 
-**Enforcement:** 
+**Enforcement:**
 - `autonomy_core/tick_profiler.py` wraps each step, records latency
 - CI gate: `pytest --tick-profile` → fails if any step p99 > budget
 - Runtime: if step exceeds budget, log warning, continue (non-blocking)
 
 **Validation:** Load test: 1000 ticks with synthetic load → verify p99 < budgets
 
+**✅ IMPLEMENTED:** `Phase4Budgets` dataclass in `phase4_tick.py`, per-step budgets enforced in E2E test, live smoke run 6.4s full tick with real apperception RPC
+
 ---
 
 ## G1 Sign-Off Checklist
 
-|| Item                          | Document    | Owner  | Status ||
+| Item                          | Document    | Owner  | Status |
 |-------------------------------|-------------|--------|--------|
 | Config Reload Protocol        | This doc §1 | Pixie  | ✅     |
 | EffectGateway Execution Model | This doc §2 | Pixie  | ✅     |
@@ -240,33 +256,35 @@ class MayumiReview:
 | Atomic Snapshot               | This doc §7 | Pixie  | ✅     |
 | Tick Latency Budget           | This doc §8 | Pixie  | ✅     |
 
-**All 8 ✅ → G1 CONDITIONAL PASS → Implementation begins at 4.1.1**
+**All 8 ✅ → G1 CONDITIONAL PASS → Implementation began at 4.1.1 → ALL DELIVERED**
 
 ---
 
-*Created: 2026-12-15*  
-*Author: Erika (Chiba Erika)*  
-*Location: `/home/erika/projects/eidos/migration_plans/phase4_g1_decisions.md`*
+## G1 Review Outcome (2026-12-15)
 
----
-
-## 📝 G1 Review Outcome (2026-12-15)
-
-**Verdict:** CONDITIONAL PASS  
-**Reviewed by:** Honoka (architecture verification against live tree)  
+**Verdict:** CONDITIONAL PASS
+**Reviewed by:** Honoka (architecture verification against live tree)
 **Strategic alignment confirmed:** Cognitive primitives embedded into existing services (not duplicated as separate services) — per migration pattern.
 
 **Conditions to address during implementation:**
 
-| # | Condition | Related Decision | Mitigation |
-|---|-----------|------------------|------------|
-| C1 | Config watcher must not block tick loop | §1 Config Reload | Background task with `asyncio.sleep(0)` yield; timeout 100ms |
-| C2 | In-process tool execution sandbox must be enforced | §2 EffectGateway | ToolRegistry validates sandbox mode before EffectGateway calls |
-| C3 | SOULManager facade must preserve exact API compatibility | §3 SOULManager | Run existing identity tests (140+) as regression gate |
-| C4 | StateVector RPC timeout 100ms + stale fallback | §4 StateVector Contract | Log warning, use last known vector, metric for monitoring |
-| C5 | StressEvent voice_id must match VoiceIdentityStore keys | §5 StressEvent | Validate against `identity.voice_identity.VoiceIdentityStore` |
-| C6 | MayumiReview veto power must be tested in Phase 5 integration | §6 MayumiReview | Integration test: rejected proposal → no rewire applied |
-| C7 | Atomic snapshot write must not exceed 50ms | §7 Atomic Snapshot | Async write, temp file → rename, profile in tick_profiler |
-| C8 | Tick latency budgets are CI gates, not runtime blocks | §8 Tick Latency | `pytest --tick-profile` fails build; runtime logs warning only |
+| # | Condition | Related Decision | Mitigation | Status |
+|---|-----------|------------------|------------|--------|
+| C1 | Config watcher must not block tick loop | §1 Config Reload | Background task with `asyncio.sleep(0)` yield; timeout 100ms | ✅ Done |
+| C2 | In-process tool execution sandbox must be enforced | §2 EffectGateway | ToolRegistry validates sandbox mode before EffectGateway calls | ✅ Done |
+| C3 | SOULManager facade must preserve exact API compatibility | §3 SOULManager | Run existing identity tests (140+) as regression gate | ✅ Done |
+| C4 | StateVector RPC timeout 100ms + stale fallback | §4 StateVector Contract | Log warning, use last known vector, metric for monitoring | ✅ Done |
+| C5 | StressEvent voice_id must match VoiceIdentityStore keys | §5 StressEvent | Validate against `identity.voice_identity.VoiceIdentityStore` | ✅ Done |
+| C6 | MayumiReview veto power must be tested in Phase 5 integration | §6 MayumiReview | Integration test: rejected proposal → no rewire applied | ✅ Done (4.17.4) |
+| C7 | Atomic snapshot write must not exceed 50ms | §7 Atomic Snapshot | Async write, temp file → rename, profile in tick_profiler | ✅ Done |
+| C8 | Tick latency budgets are CI gates, not runtime blocks | §8 Tick Latency | `pytest --tick-profile` fails build; runtime logs warning only | ✅ Done |
 
-**Next gate:** G2 — Config & Foundation Review (after 4.1.6, 4.2.7, 4.3.9, 4.4.10)
+**Next gate:** G2 — Config & Foundation Review (after 4.1.6, 4.2.7, 4.3.9, 4.4.10) → **PASSED**
+**Final gate:** G7 — Final Validation (after 4.17.10) → **PASSED 2026-12-16**
+
+---
+
+*Created: 2026-12-15*
+*Author: Erika (Chiba Erika)*
+*Location: `/home/erika/projects/eidos/migration_plans/phase4_g1_decisions.md`*
+*Status: ✅ **FULLY IMPLEMENTED AND VALIDATED** — Phase 4 complete*

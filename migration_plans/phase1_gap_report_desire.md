@@ -8,18 +8,18 @@
 
 ## Executive Summary
 
-| Aspect | eidos `desire.py` (Current) | coupling-arch `intrinsic_desire_engine.py` (Target) | Gap Severity |
-|--------|----------------------------|-----------------------------------------------------|--------------|
-| **Core Philosophy** | Reactive: drives triggered by state thresholds | Autonomous: intrinsic desires from internal gradients/gaps | **P0 — Architectural** |
-| **Desire Data Model** | `Desire` (flat, 13 fields) | `IntrinsicDesire` (rich, 22 fields + metadata scores) | **P0 — Data Model** |
-| **Drive Categories** | 5 hardcoded drives | 6 generative methods + mastery refinement | **P0 — Functionality** |
-| **Valence Model** | Single scalar `state.valence` | Per-motive `valence_gradients` dict | **P0 — State Representation** |
-| **PRERS Integration** | Only `clarity` (PRER-10) | Full PRER-11 curiosity + 10-dim profiles | **P1 — Cognitive Depth** |
-| **Ethical Drive** | Threshold on `ethical_A_O` coupling | Idle hours tracking + valence + PRER-2/6/9 validation | **P1 — Ethical Architecture** |
-| **Motive Hierarchy** | Simple priority map + valence/urgency boost | `MotiveHierarchy` class with signatures, ethical urgency, atrophy factors, executor bias | **P0 — Teleological Layer** |
-| **Meaning Integration** | None | `MeaningGenerationEngine` → valence trends, PRERS boosts, cross-source synthesis | **P1 — Constructiveness** |
-| **Future-Letters Pipeline** | `create_goal_specs()` → `GoalSpec` | `_write_desire_to_notes()` → `INTRINSIC_DESIRE` letter type + templates | **P1 — Persistence** |
-| **Deduplication** | Global `_seen_triggers` set | Per-trigger hash + intensity threshold (0.3) + top-5 cap | **P2 — Quality Control** |
+| Aspect                      | eidos `desire.py` (Current)                    | coupling-arch `intrinsic_desire_engine.py` (Target)                                      | Gap Severity                  |
+|-----------------------------|------------------------------------------------|------------------------------------------------------------------------------------------|-------------------------------|
+| **Core Philosophy**         | Reactive: drives triggered by state thresholds | Autonomous: intrinsic desires from internal gradients/gaps                               | **P0 — Architectural**        |
+| **Desire Data Model**       | `Desire` (flat, 13 fields)                     | `IntrinsicDesire` (rich, 22 fields + metadata scores)                                    | **P0 — Data Model**           |
+| **Drive Categories**        | 5 hardcoded drives                             | 6 generative methods + mastery refinement                                                | **P0 — Functionality**        |
+| **Valence Model**           | Single scalar `state.valence`                  | Per-motive `valence_gradients` dict                                                      | **P0 — State Representation** |
+| **PRERS Integration**       | Only `clarity` (PRER-10)                       | Full PRER-11 curiosity + 10-dim profiles                                                 | **P1 — Cognitive Depth**      |
+| **Ethical Drive**           | Threshold on `ethical_A_O` coupling            | Idle hours tracking + valence + PRER-2/6/9 validation                                    | **P1 — Ethical Architecture** |
+| **Motive Hierarchy**        | Simple priority map + valence/urgency boost    | `MotiveHierarchy` class with signatures, ethical urgency, atrophy factors, executor bias | **P0 — Teleological Layer**   |
+| **Meaning Integration**     | None                                           | `MeaningGenerationEngine` → valence trends, PRERS boosts, cross-source synthesis         | **P1 — Constructiveness**     |
+| **Future-Letters Pipeline** | `create_goal_specs()` → `GoalSpec`             | `_write_desire_to_notes()` → `INTRINSIC_DESIRE` letter type + templates                  | **P1 — Persistence**          |
+| **Deduplication**           | Global `_seen_triggers` set                    | Per-trigger hash + intensity threshold (0.3) + top-5 cap                                 | **P2 — Quality Control**      |
 
 ---
 
@@ -108,13 +108,13 @@ class IntrinsicDesire:
 
 ### 2.1 Current: 5 Hardcoded Drive Methods (eidos)
 
-| Method | Trigger Condition | Motive | Letter Type |
-|--------|-------------------|--------|-------------|
-| `_valence_driven_drives` | `valence < -0.3` / `< 0.3` / `>= 0.3` | recovery / growth / expression | SELF_CARE / EXPLORATION / CREATIVE_OUTPUT |
-| `_error_pressure_drives` | `prediction_error_rate > 0.5` / `> 0.2` | error_correction / refinement | LEARNING / MODEL_REFINEMENT |
-| `_atrophy_drives` | Any `CouplingType` strength `< 0.2` | maintain_<type> | COUPLING_MAINTENANCE |
-| `_continual_learning_drives` | `prers_scores["clarity"] < 0.4` | continual_learning | CONTINUAL_LEARNING |
-| `_ethical_drives` | `ethical_A_O coupling < 0.3` | ethical_alignment | ETHICAL_REFLECTION |
+| Method                       | Trigger Condition                       | Motive                         | Letter Type                               |
+|------------------------------|-----------------------------------------|--------------------------------|-------------------------------------------|
+| `_valence_driven_drives`     | `valence < -0.3` / `< 0.3` / `>= 0.3`   | recovery / growth / expression | SELF_CARE / EXPLORATION / CREATIVE_OUTPUT |
+| `_error_pressure_drives`     | `prediction_error_rate > 0.5` / `> 0.2` | error_correction / refinement  | LEARNING / MODEL_REFINEMENT               |
+| `_atrophy_drives`            | Any `CouplingType` strength `< 0.2`     | maintain_<type>                | COUPLING_MAINTENANCE                      |
+| `_continual_learning_drives` | `prers_scores["clarity"] < 0.4`         | continual_learning             | CONTINUAL_LEARNING                        |
+| `_ethical_drives`            | `ethical_A_O coupling < 0.3`            | ethical_alignment              | ETHICAL_REFLECTION                        |
 
 **Problems:**
 - Single global `valence` — cannot detect per-motive stagnation
@@ -128,14 +128,14 @@ class IntrinsicDesire:
 
 ### 2.2 Target: 6 Generative Methods + Mastery Refinement (coupling-arch)
 
-| Method | Source | Key Innovations |
-|--------|--------|-----------------|
-| `_generate_valence_gap_desires` | `valence_gap` / `valence_stagnation` | Per-motive `valence_gradients`; detects negative AND stagnating (near-zero) valence; MASTERY vs MASTERY_REFINEMENT types |
-| `_generate_meaning_gap_desires` | `meaning_gap` | Uses `MeaningGenerationEngine.get_meaning_stats()`; sparse meaning store → CURIOSITY; failure lessons → UNDERSTANDING (ethical_weight=0.8) |
-| `_generate_curiosity_desires` | `curiosity` | **PRER-11 driven**: `prer11_activation > 0.5` → EXPLORATION; low `coupling_formation_rate` → UNDERSTANDING (strategic_A_W) |
-| `_generate_ethical_desires` | `ethical_drive` | **Idle hours tracking**: `ethical_A_O_idle_hours > 6h` → PROTECTION (intensity scales with idle time); negative ethical valence → PROTECTION |
-| `_generate_motive_alignment_desires` | `motive_alignment` | **Leading motive aware**: supports leading motive if negative valence; adaptive_A_A + low formation → EXPLORATION |
-| `_generate_mastery_desires` | `mastery_refinement` | **Refinement not gap**: valence > 0.5 + 20% chance → MASTERY_REFINEMENT (intensity 0.3, valence_gap=0.0) |
+| Method                               | Source                               | Key Innovations                                                                                                                              |
+|--------------------------------------|--------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| `_generate_valence_gap_desires`      | `valence_gap` / `valence_stagnation` | Per-motive `valence_gradients`; detects negative AND stagnating (near-zero) valence; MASTERY vs MASTERY_REFINEMENT types                     |
+| `_generate_meaning_gap_desires`      | `meaning_gap`                        | Uses `MeaningGenerationEngine.get_meaning_stats()`; sparse meaning store → CURIOSITY; failure lessons → UNDERSTANDING (ethical_weight=0.8)   |
+| `_generate_curiosity_desires`        | `curiosity`                          | **PRER-11 driven**: `prer11_activation > 0.5` → EXPLORATION; low `coupling_formation_rate` → UNDERSTANDING (strategic_A_W)                   |
+| `_generate_ethical_desires`          | `ethical_drive`                      | **Idle hours tracking**: `ethical_A_O_idle_hours > 6h` → PROTECTION (intensity scales with idle time); negative ethical valence → PROTECTION |
+| `_generate_motive_alignment_desires` | `motive_alignment`                   | **Leading motive aware**: supports leading motive if negative valence; adaptive_A_A + low formation → EXPLORATION                            |
+| `_generate_mastery_desires`          | `mastery_refinement`                 | **Refinement not gap**: valence > 0.5 + 20% chance → MASTERY_REFINEMENT (intensity 0.3, valence_gap=0.0)                                     |
 
 **Required Changes to `desire.py`:**
 - [ ] Replace `SystemState` dependency with coupling-arch `SystemState` (has `valence_gradients`, `prer11_activation`, `ethical_A_O_idle_hours`, `coupling_formation_rate`, `leading_motive`, `meaning_stats`)
@@ -570,19 +570,19 @@ def main():
 
 ## 12. Migration Priority Matrix
 
-| Priority | Item | Effort | Dependencies |
-|----------|------|--------|--------------|
-| **P0** | Replace `Desire` → `IntrinsicDesire` data model | High | None |
-| **P0** | Replace `MotiveHierarchy` with coupling-arch version | High | `CouplingMonitor`, `SOULManager` |
-| **P0** | Implement 6 generative desire methods | High | `MeaningGenerationEngine`, `SystemState` extensions |
-| **P0** | Extend `SystemState` with all required fields | Medium | Autonomy-core tick integration |
-| **P1** | Port `MeaningGenerationEngine` + `Episode`/`Meaning` | High | `future_letters_notes`, goal completion tracking |
-| **P1** | Add `INTRINSIC_DESIRE` letter template + `_write_desire_to_notes()` | Low | `future_letters_notes` port |
-| **P1** | Add `ethical_A_O_idle_hours` / `strategic_A_W_idle_hours` tracking | Medium | Autonomy-core tick |
-| **P1** | Add PRERS-11 constants + `prer11_activation` tracking | Low | Shared types |
-| **P2** | Replace deduplication with intensity threshold + top-N | Low | None |
-| **P2** | Add mastery refinement desires | Low | Valence gradients |
-| **P2** | Update cron wrapper to build full SystemState | Medium | `CouplingMonitor`, `MotiveHierarchy` |
+| Priority | Item                                                                | Effort | Dependencies                                        |
+|----------|---------------------------------------------------------------------|--------|-----------------------------------------------------|
+| **P0**   | Replace `Desire` → `IntrinsicDesire` data model                     | High   | None                                                |
+| **P0**   | Replace `MotiveHierarchy` with coupling-arch version                | High   | `CouplingMonitor`, `SOULManager`                    |
+| **P0**   | Implement 6 generative desire methods                               | High   | `MeaningGenerationEngine`, `SystemState` extensions |
+| **P0**   | Extend `SystemState` with all required fields                       | Medium | Autonomy-core tick integration                      |
+| **P1**   | Port `MeaningGenerationEngine` + `Episode`/`Meaning`                | High   | `future_letters_notes`, goal completion tracking    |
+| **P1**   | Add `INTRINSIC_DESIRE` letter template + `_write_desire_to_notes()` | Low    | `future_letters_notes` port                         |
+| **P1**   | Add `ethical_A_O_idle_hours` / `strategic_A_W_idle_hours` tracking  | Medium | Autonomy-core tick                                  |
+| **P1**   | Add PRERS-11 constants + `prer11_activation` tracking               | Low    | Shared types                                        |
+| **P2**   | Replace deduplication with intensity threshold + top-N              | Low    | None                                                |
+| **P2**   | Add mastery refinement desires                                      | Low    | Valence gradients                                   |
+| **P2**   | Update cron wrapper to build full SystemState                       | Medium | `CouplingMonitor`, `MotiveHierarchy`                |
 
 ---
 
