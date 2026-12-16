@@ -243,6 +243,9 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         teleological_persistence=teleological_persistence,
         apperception_client=apperception_client,
         predict_learn_client=predict_learn_client,
+        # GAP1-P1-4: PRER-11 activation tracking reads the curiosity drive
+        # from the curiosity service (8790) during the PERCEIVE step.
+        curiosity_client=curiosity_client,
     )
 
     # Phase 2 §13.2: component contract validation at startup.

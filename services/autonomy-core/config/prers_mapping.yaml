@@ -85,3 +85,58 @@ letter_reflection:
   - "PRER-6"
   - "PRER-9"
   - "PRER-10"
+
+# ---------------------------------------------------------------------------
+# GAP1-P1-4 (phase1_gap_report_desire.md §7.2): IntrinsicDesire sources that
+# reach Episode.goal_source via desire.py GoalSpec(source=desire.source) but
+# had no entry above — they previously fell through to the ["PRER-11"]
+# fallback. Mappings follow the family analogy of the documented sources;
+# each key's rationale is noted inline.
+# ---------------------------------------------------------------------------
+
+# Curiosity-driven EXPLORATION desires — epistemic family: recursive
+# self-modeling + causal reasoning + meta-learning (knowledge-seeking).
+curiosity:
+  - "PRER-11"
+  - "PRER-9"
+  - "PRER-10"
+
+# Ethical engagement drive — ethical family (mirrors ethical_idle).
+ethical_drive:
+  - "PRER-2"
+  - "PRER-6"
+  - "PRER-9"
+
+# Valence re-engagement triggers — valence family (mirror `valence`).
+valence_gap:
+  - "PRER-11"
+  - "PRER-1"
+  - "PRER-3"
+  - "PRER-4"
+
+valence_stagnation:
+  - "PRER-11"
+  - "PRER-1"
+  - "PRER-3"
+  - "PRER-4"
+
+# Mastery/competence refinement — self-efficacy family (mirrors
+# self_diagnostic): agentness + social + causal + meta-learning.
+mastery_refinement:
+  - "PRER-2"
+  - "PRER-6"
+  - "PRER-9"
+  - "PRER-10"
+
+# Meaning-integration gap — meaning family (mirrors meaning_sharing).
+meaning_gap:
+  - "PRER-11"
+  - "PRER-9"
+  - "PRER-10"
+
+# Motive-hierarchy alignment — meta/self-modeling family (atrophy analogue):
+# recursive self-modeling + meta-learning + topology of the hierarchy.
+motive_alignment:
+  - "PRER-11"
+  - "PRER-10"
+  - "PRER-4"

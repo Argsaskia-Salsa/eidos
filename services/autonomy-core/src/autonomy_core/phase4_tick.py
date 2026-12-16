@@ -82,6 +82,7 @@ from autonomy_core.meaning import (
     integrate_meaning_into_hierarchy,
 )
 from autonomy_core.motive import Context, MotiveHierarchy
+from autonomy_core.prers_activation import PRERS11Tracker
 from autonomy_core.reality_test import RealityTest, ViabilityResult
 from autonomy_core.reality_testing import RealityTestingLayer
 from autonomy_core.rumination import RuminationDetector
@@ -340,6 +341,8 @@ class Phase4TickLoop:
         teleological_persistence: TeleologicalPersistence | None = None,
         apperception_client: Any | None = None,
         predict_learn_client: Any | None = None,
+        curiosity_client: Any | None = None,
+        prers_tracker: PRERS11Tracker | None = None,
         dream_handler: Callable[[dict[str, Any]], Any] | None = None,
         budgets: Phase4Budgets | None = None,
         clock: Callable[[], float] | None = None,
@@ -353,6 +356,16 @@ class Phase4TickLoop:
         self.soul_manager = soul_manager
         self.apperception_client = apperception_client
         self.predict_learn_client = predict_learn_client
+        # GAP1-P1-4: PRER-11 activation tracking (baseline 1.0; EXPLORATION
+        # fires above 0.5). The curiosity drive RPC (service 8790) is the
+        # in-tick signal source here; the PRER-11 *score* path
+        # (prers_scores["PRER-11"] → direct assignment) is owned by
+        # system_state_population.refresh_prer11_activation (GAP1-P0-2,
+        # MOTIVE step) — see the PERCEIVE sub-step for the composition.
+        self.curiosity_client = curiosity_client
+        self.prers_tracker = (
+            prers_tracker if prers_tracker is not None else PRERS11Tracker()
+        )
         self.dream_handler = dream_handler
 
         # --- Grounding layers (4.2 / 4.3 / 4.12 / 4.13) — fail-soft defaults
@@ -505,6 +518,10 @@ class Phase4TickLoop:
             ctx.system_state.meaning_stats = dict(
                 self.meaning_engine.get_meaning_stats()
             )
+            # GAP1-P1-4: the tracker adopts the persisted activation (G1 §4 —
+            # StateVector is the single source of truth; a restart restores
+            # the last tracked value instead of jumping to the 1.0 baseline).
+            self.prers_tracker.sync_from(ctx.system_state.prer11_activation)
 
             # Per-tick resource budget reset (4.9 downstream note).
             if self.effect_gateway is not None:
@@ -689,6 +706,27 @@ class Phase4TickLoop:
                         self.coupling_monitor.record_stress(coupling_id, channel, level)
                     except (ValueError, TypeError):
                         continue
+
+        # 8. PRER-11 activation tracking (GAP1-P1-4): curiosity drive via the
+        #    curiosity service (8790, fail-soft) + EWMA update of the tracker.
+        #    Composition with GAP1-P0-2: the PRER-11 *score* path
+        #    (prers_scores["PRER-11"] → direct assignment) is owned by
+        #    system_state_population.refresh_prer11_activation in the MOTIVE
+        #    step, so this sub-step feeds the curiosity signal only — the
+        #    same evidence is never applied twice within one tick.
+        if self.prers_tracker is not None:
+            drive_payload: Any = None
+            if self.curiosity_client is not None and hasattr(
+                self.curiosity_client, "get_drive"
+            ):
+                try:
+                    drive_payload = await self.curiosity_client.get_drive()
+                except Exception as e:
+                    detail["curiosity_drive_error"] = str(e)
+            activation = self.prers_tracker.observe(curiosity_drive=drive_payload)
+            ctx.system_state.prer11_activation = activation
+            detail["prer11_activation"] = activation
+            detail["prer11_exploration_ready"] = self.prers_tracker.exploration_ready()
 
         return "completed", detail
 
@@ -1268,6 +1306,12 @@ class Phase4TickLoop:
         sv.valence = ctx.system_state.valence
         sv.arousal = ctx.system_state.arousal
         sv.clarity = ctx.system_state.clarity
+        # GAP1-P1-4: persist the tracked PRER-11 activation. The MOTIVE-step
+        # refresh_prer11_activation (GAP1-P0-2) may have written a fresher
+        # value onto ctx.system_state; re-adopting keeps the tracker aligned
+        # for the next tick's SYNC-IN (single source of truth: StateVector).
+        self.prers_tracker.sync_from(ctx.system_state.prer11_activation)
+        sv.prer11_activation = ctx.system_state.prer11_activation
         sv.leading_motive = ctx.system_state.leading_motive
         sv.active_goals = serialize_active_goals(
             [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
