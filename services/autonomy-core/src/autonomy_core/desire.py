@@ -468,7 +468,7 @@ class IntrinsicDesireEngine:
                     description=f"Ethical_A_O idle {ethical_idle:.1f}h - need to re-engage ethical coupling",
                     related_motive="ethical_A_O",
                     valence_gap=abs(min(0, ethical_valence)),
-                    suggested_goal="Re-engage ethical coupling through PRER-2/6 validation",
+                    suggested_goal="Re-engage ethical coupling through PRER-2/6/9 validation",
                     trigger_hash=self._compute_trigger_hash(f"ethical_idle_{ethical_idle:.1f}"),
                     ethical_weight=1.0,
                     protection_score=1.0,
