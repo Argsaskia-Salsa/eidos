@@ -12,10 +12,8 @@ from autonomy_core.desire import IntrinsicDesire, IntrinsicDesireEngine, Intrins
 
 @pytest.fixture
 def engine():
-    """Create engine with clean trigger history."""
-    engine = IntrinsicDesireEngine(AutonomyConfig())
-    engine.reset_seen_triggers()
-    return engine
+    """Create engine (GAP1-P2-1: dedup is cycle-local — no state to reset)."""
+    return IntrinsicDesireEngine(AutonomyConfig())
 
 
 @pytest.fixture

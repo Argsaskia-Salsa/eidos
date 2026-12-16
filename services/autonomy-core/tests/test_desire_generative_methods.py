@@ -58,11 +58,9 @@ def make_state(**overrides):
 
 
 @pytest.fixture
-def engine(tmp_path):
-    """Engine with an isolated trigger store (never touches live config)."""
-    return IntrinsicDesireEngine(
-        AutonomyConfig(), triggers_path=tmp_path / "triggers.json"
-    )
+def engine():
+    """Engine (GAP1-P2-1: dedup is cycle-local — no trigger store to isolate)."""
+    return IntrinsicDesireEngine(AutonomyConfig())
 
 
 class TestValenceGapMethod:
@@ -480,7 +478,6 @@ class TestPostProcessingPipeline:
             for d in engine.generate_desires(state)
         ]
 
-        engine.reset_seen_triggers()
         random.seed(42)
         second = [
             (d.source, d.desire_type.value, round(d.intensity, 6))

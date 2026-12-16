@@ -1,11 +1,9 @@
 import hashlib
-import json
 import random
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from enum import Enum
-from pathlib import Path
 from typing import Any, ClassVar
 
 from eidos_shared.types import (
@@ -323,59 +321,29 @@ class IntrinsicDesireEngine:
     def __init__(
         self,
         config: AutonomyConfig | None = None,
-        triggers_path: Path | None = None,
     ):
         self.config = config or AutonomyConfig()
         self.generation_history: list[dict] = []
         self._meaning_engine: MeaningGenerationEngine | None = None  # Lazy init for MeaningGenerationEngine
-        # Trigger hash idempotency: track seen triggers across desire cycles
-        self._seen_triggers: set[str] = set()
-        self._triggers_path = triggers_path or (
-            Path.home() / ".config" / "eidos" / "desire_triggers.json"
-        )
-        self._load_seen_triggers()
-
-    def reset_seen_triggers(self) -> None:
-        """Clear all seen triggers (useful for testing)."""
-        self._seen_triggers.clear()
-        self._save_seen_triggers()
-
-    def _load_seen_triggers(self) -> None:
-        """Load persisted trigger hashes from disk."""
-        try:
-            if self._triggers_path.exists():
-                with self._triggers_path.open("r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    self._seen_triggers = set(data.get("seen_triggers", []))
-        except (json.JSONDecodeError, OSError):
-            # If file is corrupted or unreadable, start fresh
-            self._seen_triggers = set()
-
-    def _save_seen_triggers(self) -> None:
-        """Persist seen trigger hashes to disk."""
-        try:
-            self._triggers_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._triggers_path.open("w", encoding="utf-8") as f:
-                json.dump({"seen_triggers": list(self._seen_triggers)}, f)
-        except OSError:
-            # Best effort - if we can't save, continue without persistence
-            pass
 
     def _deduplicate(self, desires: list[IntrinsicDesire]) -> list[IntrinsicDesire]:
-        """Filter out desires with already-seen trigger hashes.
-        
-        Returns only desires with novel trigger hashes, and marks those
-        hashes as seen for future cycles.
+        """Suppress duplicate trigger hashes WITHIN a single generation cycle.
+
+        GAP1-P2-1: dedup is deliberately cycle-local. The old persistent
+        ``_seen_triggers`` set (persisted to ``desire_triggers.json``) meant
+        "once seen, never again" — a trigger could never fire in a later
+        cycle even if the underlying condition fully reoccurred. Now the
+        same conditions re-fire every cycle, and long-term dedup is handled
+        letter-side by ``future_letters.compact_notes()`` (PENDING letters
+        are never dropped; ``trigger_hash`` survives compaction).
         """
-        novel_desires = []
+        seen: set[str] = set()
+        unique: list[IntrinsicDesire] = []
         for desire in desires:
-            if desire.trigger_hash not in self._seen_triggers:
-                self._seen_triggers.add(desire.trigger_hash)
-                novel_desires.append(desire)
-        # Persist updated seen triggers
-        if novel_desires:
-            self._save_seen_triggers()
-        return novel_desires
+            if desire.trigger_hash not in seen:
+                seen.add(desire.trigger_hash)
+                unique.append(desire)
+        return unique
 
     def generate_desires(self, system_state: SystemState) -> list[IntrinsicDesire]:
         """Generate desires from all drives."""
@@ -405,7 +373,9 @@ class IntrinsicDesireEngine:
         mastery_desires = self._generate_mastery_desires(system_state)
         desires.extend(mastery_desires)
 
-        # Deduplicate by trigger hash (idempotency across cycles)
+        # Deduplicate by trigger hash WITHIN this cycle only (GAP1-P2-1:
+        # recurring conditions re-fire across cycles; long-term dedup is
+        # handled letter-side by future_letters.compact_notes()).
         desires = self._deduplicate(desires)
 
         # Filter by intensity threshold

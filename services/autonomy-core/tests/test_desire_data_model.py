@@ -337,11 +337,8 @@ class TestValenceGapRelationship:
     def test_negative_valence_gap_invalid(self):
         assert not make_desire(valence_gap=-0.2).is_valid()
 
-    def test_engine_generated_desires_respect_relationship(self, tmp_path):
-        engine = IntrinsicDesireEngine(
-            AutonomyConfig(), triggers_path=tmp_path / "desire_triggers.json"
-        )
-        engine.reset_seen_triggers()
+    def test_engine_generated_desires_respect_relationship(self):
+        engine = IntrinsicDesireEngine(AutonomyConfig())
         desires = engine.generate_desires(minimal_system_state())
         assert desires
         for d in desires:
@@ -489,15 +486,12 @@ class TestSerialization:
         ).to_letter_dict()
         assert letter["title"] == "Intrinsic Desire: Mastery Refinement"
 
-    def test_engine_write_desire_to_notes_uses_letter_dict(self, tmp_path):
+    def test_engine_write_desire_to_notes_uses_letter_dict(self):
         """The engine's notes pipeline must emit exactly to_letter_dict output."""
         import sys
         import types as py_types
 
-        engine = IntrinsicDesireEngine(
-            AutonomyConfig(), triggers_path=tmp_path / "desire_triggers.json"
-        )
-        engine.reset_seen_triggers()
+        engine = IntrinsicDesireEngine(AutonomyConfig())
         desire = make_desire()
         captured = {}
 
@@ -561,11 +555,8 @@ class TestBackwardCompatibility:
 
 
 class TestGoalLinkage:
-    def test_create_goal_specs_links_goal_id_and_advances_state(self, tmp_path):
-        engine = IntrinsicDesireEngine(
-            AutonomyConfig(), triggers_path=tmp_path / "desire_triggers.json"
-        )
-        engine.reset_seen_triggers()
+    def test_create_goal_specs_links_goal_id_and_advances_state(self):
+        engine = IntrinsicDesireEngine(AutonomyConfig())
         desires = engine.generate_desires(minimal_system_state())
         assert desires, "expected at least one desire from negative valence gradient"
 
@@ -579,11 +570,8 @@ class TestGoalLinkage:
         desires[0].advance_state(DesireState.ACTIVE)
         assert desires[0].state == "ACTIVE"
 
-    def test_linked_desire_serialization_preserves_linkage(self, tmp_path):
-        engine = IntrinsicDesireEngine(
-            AutonomyConfig(), triggers_path=tmp_path / "desire_triggers.json"
-        )
-        engine.reset_seen_triggers()
+    def test_linked_desire_serialization_preserves_linkage(self):
+        engine = IntrinsicDesireEngine(AutonomyConfig())
         desires = engine.generate_desires(minimal_system_state())
         engine.create_goal_specs(desires)
         restored = IntrinsicDesire.from_dict(desires[0].to_dict())

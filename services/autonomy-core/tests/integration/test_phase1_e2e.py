@@ -194,9 +194,9 @@ def core(config, mock_clients):
 
 @pytest.fixture
 def hermetic_desire_store(core, tmp_path):
-    """Isolate the desire trigger store so dedup cannot leak across tests."""
-    core.desire_engine._triggers_path = tmp_path / "desire_triggers.json"
-    core.desire_engine.reset_seen_triggers()
+    """GAP1-P2-1: desire dedup is cycle-local — the engine keeps no trigger
+    store, so there is nothing to isolate anymore. Kept as an explicit
+    no-op hook for tests that still request the fixture."""
     return core
 
 

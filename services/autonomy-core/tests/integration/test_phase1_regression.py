@@ -4,7 +4,7 @@ Phase 7.7 — Regression guards for pre-Phase-1 modules.
 
 Ensures the Phase 1 integration (tick-loop wiring, motive.py split, ethics
 gate, configs) did not break the contracts of:
-  - desire.py  (IntrinsicDesireEngine: generation, goal specs, trigger dedup)
+  - desire.py  (IntrinsicDesireEngine: generation, goal specs, cycle-local trigger dedup)
   - stress.py  (StressDetector: StressSignal contract)
   - governance.py (GovernanceEngine / ThreeFilter / goal ethics checks)
   - state.py   (StateVector serialization, incl. the last_curiosity_tick fix)
@@ -17,6 +17,7 @@ public contracts most likely to drift during integration wiring.
 from __future__ import annotations
 
 import json
+import random
 from datetime import UTC, datetime
 
 import pytest
@@ -37,11 +38,8 @@ def config(tmp_path) -> AutonomyConfig:
 
 @pytest.fixture
 def hermetic_engine(config, tmp_path):
-    """Desire engine with an isolated trigger store (no ~/.config pollution)."""
-    engine = IntrinsicDesireEngine(config)
-    engine._triggers_path = tmp_path / "desire_triggers.json"
-    engine.reset_seen_triggers()
-    return engine
+    """Desire engine (GAP1-P2-1: dedup is cycle-local — no trigger store to isolate)."""
+    return IntrinsicDesireEngine(config)
 
 
 def make_system_state(**overrides) -> SystemState:
@@ -121,32 +119,36 @@ class TestDesireEngineRegression:
             assert spec.source
             assert spec.trigger_hash
 
-    def test_trigger_dedup_persists_across_engines(self, hermetic_engine, config):
-        """Permanent trigger-hash dedup survives an engine restart."""
+    def test_recurrence_across_engine_instances(self, hermetic_engine, config):
+        """GAP1-P2-1: a restarted engine re-fires the same triggers.
+
+        The old permanent trigger store suppressed known triggers across
+        restarts; there is no store anymore, so the same state regenerates
+        the same desires.
+        """
         state = make_system_state(valence_gradients={"ethical_A_O": 0.9})
+        random.seed(42)
         first = hermetic_engine.generate_desires(state)
-        assert hermetic_engine._triggers_path.exists()
+        assert first
 
         restarted = IntrinsicDesireEngine(config)
-        restarted._triggers_path = hermetic_engine._triggers_path
-        restarted._load_seen_triggers()
+        random.seed(42)
         second = restarted.generate_desires(state)
 
-        # Already-seen triggers must not re-produce the same desires.
-        first_ids = {d.id for d in first}
-        second_ids = {d.id for d in second}
-        assert not (first_ids & second_ids), "trigger dedup failed across restart"
+        assert {d.trigger_hash for d in second} == {d.trigger_hash for d in first}, (
+            "recurring conditions must re-fire across engine instances"
+        )
 
-    def test_reset_seen_triggers_clears_and_regenerates(self, hermetic_engine):
+    def test_same_state_regenerates_without_reset(self, hermetic_engine):
+        """GAP1-P2-1: repeated cycles on one engine regenerate the same desires."""
         state = make_system_state(valence_gradients={"ethical_A_O": 0.9})
-        hermetic_engine.generate_desires(state)
-        assert hermetic_engine._seen_triggers, "triggers should be recorded"
+        random.seed(42)
+        first = hermetic_engine.generate_desires(state)
+        assert first
 
-        hermetic_engine.reset_seen_triggers()
-        assert not hermetic_engine._seen_triggers
-
+        random.seed(42)
         second = hermetic_engine.generate_desires(state)
-        assert isinstance(second, list)
+        assert {d.trigger_hash for d in second} == {d.trigger_hash for d in first}
 
 
 # ---------------------------------------------------------------------------

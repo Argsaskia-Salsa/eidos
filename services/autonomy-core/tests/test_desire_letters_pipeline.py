@@ -5,9 +5,10 @@ Covers GAP1-P1-2 acceptance criteria with the REAL future_letters pipeline
 
 - Letter creation via ``IntrinsicDesireEngine._write_desire_to_notes()``
 - ``intrinsic_desire`` template rendering from ``LETTER_TEMPLATES``
-- Deduplication: trigger-hash dedup prevents duplicate letters across cycles,
-  and ``trigger_hash`` survives the parse/compact round-trip so compaction
-  stays dedup-safe (PENDING letters are never dropped)
+- Deduplication: trigger-hash dedup is cycle-local (GAP1-P2-1) — recurring
+  conditions re-fire and append letters again; ``trigger_hash`` survives the
+  parse/compact round-trip so compaction stays dedup-safe (PENDING letters
+  are never dropped; long-term cleanup is compaction's job)
 """
 
 from datetime import UTC, datetime
@@ -69,14 +70,12 @@ def notes_path(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def engine(tmp_path, notes_path):
-    """Engine with isolated trigger persistence (no ~/.config side effects)."""
-    eng = IntrinsicDesireEngine(
-        AutonomyConfig(),
-        triggers_path=tmp_path / "desire_triggers.json",
-    )
-    eng.reset_seen_triggers()
-    return eng
+def engine(notes_path):
+    """Engine writing letters to the isolated notes store (no ~/.config side effects).
+
+    GAP1-P2-1: dedup is cycle-local, so there is no trigger store to isolate.
+    """
+    return IntrinsicDesireEngine(AutonomyConfig())
 
 
 @pytest.fixture
@@ -181,9 +180,16 @@ class TestTemplateRendering:
 
 
 class TestDeduplication:
-    """trigger_hash dedup: no duplicate letters; compaction is dedup-safe."""
+    """trigger_hash dedup is cycle-local; compaction stays dedup-safe."""
 
-    def test_same_state_twice_writes_letters_once(self, engine, notes_path, fl_state):
+    def test_same_state_twice_recreates_letters(self, engine, notes_path, fl_state):
+        """GAP1-P2-1: recurring conditions re-fire — letters are appended again.
+
+        The old permanent ``_seen_triggers`` suppressed repeated triggers
+        across cycles forever. Now the same state regenerates the same
+        triggers each cycle; long-term dedup is compaction's job on the
+        letters side (resolved letters get trimmed, PENDING ones survive).
+        """
         first = engine.generate_desires(fl_state)
         assert first, "expected at least one desire from fl_state"
         config = FutureLettersConfig(notes_path=notes_path)
@@ -193,13 +199,14 @@ class TestDeduplication:
             lt["letter_type"] == "INTRINSIC_DESIRE" for lt in letters_after_first
         )
 
-        # Second cycle with identical state: every trigger hash already seen.
+        # Second cycle with identical state: triggers recur (no permanent
+        # suppression), so the same trigger hashes must come back.
         second = engine.generate_desires(fl_state)
-        assert second == [], "dedup should suppress all repeated triggers"
+        assert {d.trigger_hash for d in second} == {d.trigger_hash for d in first}
 
         letters_after_second = parse_letters(config=config)
-        assert len(letters_after_second) == len(letters_after_first), (
-            "duplicate triggers must not append duplicate letters"
+        assert len(letters_after_second) == 2 * len(first), (
+            "recurring cycles append letters again; compaction handles long-term dedup"
         )
 
     def test_novel_trigger_writes_new_letter(self, engine, notes_path):

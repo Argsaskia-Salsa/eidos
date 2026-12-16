@@ -17,12 +17,9 @@ class TestIntrinsicDesireEngine:
         return AutonomyConfig()
 
     @pytest.fixture
-    def engine(self, config, tmp_path):
-        # Isolated trigger store: tests must never touch the live
-        # ~/.config/eidos/desire_triggers.json file.
-        return IntrinsicDesireEngine(
-            config, triggers_path=tmp_path / "desire_triggers.json"
-        )
+    def engine(self, config):
+        # GAP1-P2-1: dedup is cycle-local now — no trigger store to isolate.
+        return IntrinsicDesireEngine(config)
 
     @pytest.fixture
     def base_state(self):
@@ -353,7 +350,12 @@ class TestIntrinsicDesireEngine:
         assert isinstance(desires, list)
 
     def test_deduplication_same_trigger_hash(self, engine, base_state):
-        """Same trigger_hash across cycles should produce only one desire (idempotency)."""
+        """GAP1-P2-1: identical conditions RE-FIRE the same triggers each cycle.
+
+        Dedup is now cycle-local: within one cycle a repeated trigger_hash is
+        suppressed, but across cycles the same state regenerates the same
+        desires (the old permanent ``_seen_triggers`` suppression is gone).
+        """
         state = SystemState(
             **{
                 **base_state.__dict__,
@@ -364,39 +366,42 @@ class TestIntrinsicDesireEngine:
         desires1 = engine.generate_desires(state)
         assert len(desires1) >= 1
 
-        # Second generation with same state - should deduplicate
+        # Second generation with the SAME state: triggers recur (no permanent
+        # suppression), so the same trigger hashes must come back.
         desires2 = engine.generate_desires(state)
-        # The same trigger hashes should be filtered out
-        # (desires2 may be empty or have fewer desires due to deduplication)
-        # At minimum, verify no duplicate trigger hashes in combined results
-        all_hashes = [d.trigger_hash for d in desires1] + [d.trigger_hash for d in desires2]
-        unique_hashes = set(all_hashes)
-        # Note: Different UUIDs in IDs but trigger_hash should be same for same conditions
-        # The deduplication uses trigger_hash, so second call should filter them
+        assert len(desires2) >= 1
+        hashes_1 = {d.trigger_hash for d in desires1}
+        hashes_2 = {d.trigger_hash for d in desires2}
+        assert hashes_1 == hashes_2, (
+            "recurring conditions must re-fire the same triggers (GAP1-P2-1)"
+        )
+        # Within-cycle dedup still holds: no duplicate hashes inside one cycle.
+        assert len(hashes_1) == len(desires1)
 
-    def test_deduplication_persists_across_engine_instances(self, engine, base_state, config):
-        """Seen triggers should persist to disk and survive engine recreation."""
+    def test_deduplication_not_persistent_across_engine_instances(
+        self, engine, base_state, config
+    ):
+        """GAP1-P2-1: a fresh engine regenerates the same triggers.
+
+        There is no on-disk trigger store anymore, so engine recreation cannot
+        suppress anything — the same state yields the same desires.
+        """
         state = SystemState(
             **{
                 **base_state.__dict__,
                 "valence_gradients": {"adaptive_A_A": -0.5},
             }
         )
-        # Generate once
         desires1 = engine.generate_desires(state)
         assert len(desires1) >= 1
         trigger_hashes_1 = {d.trigger_hash for d in desires1}
 
-        # Create new engine instance (simulates restart), sharing the same
-        # trigger store as `engine` (the fixture isolates it under tmp_path).
-        engine2 = IntrinsicDesireEngine(config, triggers_path=engine._triggers_path)
-        # Should load seen triggers from disk
+        engine2 = IntrinsicDesireEngine(config)
         desires2 = engine2.generate_desires(state)
 
-        # Should not generate desires with same trigger hashes
         trigger_hashes_2 = {d.trigger_hash for d in desires2}
-        # Intersection should be empty (all old triggers deduplicated)
-        assert len(trigger_hashes_1 & trigger_hashes_2) == 0
+        # No persistence: triggers recur across engine instances.
+        assert trigger_hashes_1 == trigger_hashes_2
 
     def test_adaptive_exploration_desire(self, engine, base_state):
         """Leading motive adaptive_A_A with low formation -> EXPLORATION desire."""
@@ -470,8 +475,6 @@ class TestIntrinsicDesireEngine:
         count = 0
         runs = 500
         for _ in range(runs):
-            # Reset seen triggers each time to simulate independent cycles
-            engine.reset_seen_triggers()
             state = SystemState(
                 **{
                     **base_state.__dict__,
@@ -491,29 +494,32 @@ class TestIntrinsicDesireEngine:
         # Allow variance: 26-46% (130-230 out of 500)
         assert 130 <= count <= 230, f"Expected ~36% refinement rate (2 motives), got {count}/{runs} = {count/runs*100:.1f}%"
 
-    def test_reset_seen_triggers_clears_deduplication(self, engine, base_state):
-        """reset_seen_triggers() should allow previously seen desires to generate again."""
-        state = SystemState(
-            **{
-                **base_state.__dict__,
-                "valence_gradients": {"adaptive_A_A": -0.5},
-            }
-        )
-        desires1 = engine.generate_desires(state)
-        assert len(desires1) >= 1
-        trigger_hashes = {d.trigger_hash for d in desires1}
+    def test_deduplicate_suppresses_within_cycle_only(self, engine):
+        """GAP1-P2-1: duplicate trigger_hash in ONE cycle -> first survives;
+        repeated calls never accumulate suppression state."""
 
-        # Second call - should be deduplicated
-        desires2 = engine.generate_desires(state)
-        trigger_hashes_2 = {d.trigger_hash for d in desires2}
-        assert len(trigger_hashes & trigger_hashes_2) == 0
+        def make(desire_id: str, trigger_hash: str) -> IntrinsicDesire:
+            return IntrinsicDesire(
+                id=desire_id,
+                desire_type=IntrinsicDesireType.CURIOSITY,
+                intensity=0.5,
+                source="curiosity",
+                description="dedup policy test",
+                related_motive="adaptive_A_A",
+                valence_gap=0.2,
+                suggested_goal="validate within-cycle dedup",
+                trigger_hash=trigger_hash,
+            )
 
-        # Reset and third call - should generate again
-        engine.reset_seen_triggers()
-        desires3 = engine.generate_desires(state)
-        trigger_hashes_3 = {d.trigger_hash for d in desires3}
-        # After reset, should be able to generate same triggers again
-        assert len(trigger_hashes & trigger_hashes_3) > 0
+        a, duplicate, b = make("d-a", "h-a"), make("d-a2", "h-a"), make("d-b", "h-b")
+
+        result = engine._deduplicate([a, duplicate, b])
+        assert [d.id for d in result] == ["d-a", "d-b"]
+
+        # Stateless: the same input again yields the same result — nothing
+        # was remembered from the first call (old _seen_triggers is gone).
+        result2 = engine._deduplicate([a, duplicate, b])
+        assert [d.id for d in result2] == ["d-a", "d-b"]
 
 
 class TestIntrinsicDesireDataModel:
