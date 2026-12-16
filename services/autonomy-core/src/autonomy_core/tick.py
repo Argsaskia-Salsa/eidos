@@ -37,6 +37,7 @@ from autonomy_core.reality_test import RealityTest
 from autonomy_core.reality_testing import RealityTestingLayer
 from autonomy_core.rumination import RuminationDetector
 from autonomy_core.self_efficacy import SelfEfficacyTracker
+from autonomy_core.session_context import SessionContextLoader
 from autonomy_core.social_model import SocialModel
 from autonomy_core.teleological_persistence import create_teleological_persistence
 from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
@@ -246,6 +247,9 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         # GAP1-P1-4: PRER-11 activation tracking reads the curiosity drive
         # from the curiosity service (8790) during the PERCEIVE step.
         curiosity_client=curiosity_client,
+        # Phase 5.8.6.1: session identity snapshot hydration at tick startup
+        # (~/.hermes/session_context/identity.md -> StateVector.session_identity).
+        session_context=SessionContextLoader(),
     )
 
     # Phase 2 §13.2: component contract validation at startup.

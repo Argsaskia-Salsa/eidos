@@ -172,6 +172,10 @@ class Phase4DreamOutcome:
     #: Phase 5.3.1 — cross-session voice continuity report generated at
     #: cycle end (empty when no ``VoiceIdentityStore`` is wired).
     continuity_report: str = ""
+    #: Phase 5.8.6 — identity snapshot injection report: where the compressed
+    #: Evolution Log (``identity.md``) was written for next-session context
+    #: injection (``{"path", "written", "up_to_date", "size_bytes", "error"}``).
+    identity_snapshot: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -187,6 +191,7 @@ class Phase4DreamOutcome:
             "snapshot_saved": self.snapshot_saved,
             "safety_report": _json_safe(self.safety_report),
             "continuity_report": self.continuity_report,
+            "identity_snapshot": _json_safe(self.identity_snapshot),
         }
 
 

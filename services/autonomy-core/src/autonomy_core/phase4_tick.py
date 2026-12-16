@@ -352,12 +352,17 @@ class Phase4TickLoop:
         dream_handler: Callable[[dict[str, Any]], Any] | None = None,
         budgets: Phase4Budgets | None = None,
         clock: Callable[[], float] | None = None,
+        session_context: Any | None = None,
     ) -> None:
         self.config = config or AutonomyConfig()
         self.state = state_vector
         self.state_persistence = state_persistence
         self.clock = clock or time.monotonic
         self.budgets = budgets or Phase4Budgets()
+        # Phase 5.8.6.1: session identity context loader (duck-typed; None =
+        # disabled). Hydrates StateVector.session_identity at tick start and
+        # saves the snapshot at tick end when SOUL.md's mtime changed.
+        self.session_context = session_context
 
         self.soul_manager = soul_manager
         self.apperception_client = apperception_client
@@ -519,6 +524,13 @@ class Phase4TickLoop:
                 raise RuntimeError("state_persistence not configured")
             sv = self.state_persistence.load()
             self.state = sv
+            # Phase 5.8.6.1: hydrate the session identity snapshot from
+            # ~/.hermes/session_context/identity.md (tick startup; fail-soft).
+            if self.session_context is not None:
+                try:
+                    self.session_context.hydrate_state_vector(sv)
+                except Exception:
+                    logger.exception("session_context_hydration_error")
             ctx = _TickContext(
                 sv=sv,
                 system_state=sv.to_system_state(),
@@ -558,6 +570,15 @@ class Phase4TickLoop:
         finally:
             # SYNC-OUT (G1 §4 / §7): always write back, even after a failure.
             if ctx is not None and sv is not None:
+                # Phase 5.8.6.1: tick-end session identity save — regenerate
+                # identity.md when SOUL.md's mtime changed since tick start
+                # (fail-soft), then refresh sv.session_identity so the fresh
+                # snapshot persists with this tick's SYNC-OUT.
+                if self.session_context is not None:
+                    try:
+                        self.session_context.on_tick_end(sv)
+                    except Exception:
+                        logger.exception("session_context_tick_end_error")
                 try:
                     self._sync_out(ctx, result)
                 except Exception:

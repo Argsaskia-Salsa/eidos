@@ -326,6 +326,11 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
         # store, and generate the cross-session continuity report.
         continuity_report = self._end_voice_sessions(rewire_decisions)
 
+        # Phase 5.8.6: compress the SOUL.md evolution log into the session
+        # context snapshot (identity.md) for next-session injection. Runs
+        # after persist_snapshot() so the file reflects this cycle's entries.
+        identity_snapshot = self._generate_session_identity_snapshot()
+
         identity_md = await self._generate_identity_md(synthesis, context)
 
         await self._compact_future_letters()
@@ -349,6 +354,8 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             # Phase 5.3.4: voice safety verdict + cross-session continuity
             safety_report=safety_report,
             continuity_report=continuity_report,
+            # Phase 5.8.6: identity snapshot injection report
+            identity_snapshot=identity_snapshot,
         )
 
         return DreamResult(
@@ -1136,6 +1143,61 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             if isinstance(content, dict) and "coupling_type" in content:
                 patterns.add(content["coupling_type"])
         return len(patterns)
+
+    def _generate_session_identity_snapshot(self) -> dict[str, Any]:
+        """Phase 5.8.6: compress the Evolution Log into ``identity.md``.
+
+        Writes the ≤8KB identity snapshot (drift trajectory, PRERS deltas,
+        coupling changes, lucidity markers, key insights, anchors) into
+        ``config.session_context_dir/identity.md`` — the file
+        ``autonomy_core.session_context.SessionContextLoader`` hydrates into
+        ``StateVector.session_identity`` at the next tick startup (the Hermes
+        session-context injection path). Hindsight-side retention of the
+        identity content continues via ``_retain_dream_results``.
+
+        Fail-soft: any error yields a report dict with ``written: False`` and
+        an ``error`` key; the dream cycle never breaks on snapshot failure.
+        """
+        from pathlib import Path
+
+        report: dict[str, Any] = {
+            "path": str(
+                Path(self.config.session_context_dir) / "identity.md"
+            ),
+            "written": False,
+            "up_to_date": False,
+            "size_bytes": 0,
+        }
+        try:
+            from identity.session_inject import summarize_evolution_log
+        except ImportError:
+            report["error"] = "identity.session_inject unavailable"
+            return report
+
+        soul_path = Path(self.config.soul_path)
+        output_path = Path(self.config.session_context_dir) / "identity.md"
+        try:
+            if not soul_path.exists():
+                report["error"] = f"SOUL.md not found: {soul_path}"
+                return report
+            # The evolution log lives inside SOUL.md itself (eidos layout).
+            written = summarize_evolution_log(
+                soul_path, soul_path, output_path, max_size_kb=8
+            )
+            report["written"] = written
+            report["up_to_date"] = not written
+            if output_path.exists():
+                report["size_bytes"] = output_path.stat().st_size
+            if written:
+                logger.info(
+                    "Dream 5.8.6: identity snapshot written to %s (%d bytes)",
+                    output_path,
+                    report["size_bytes"],
+                )
+        except Exception as exc:  # fail-soft: snapshot failure must not break the cycle
+            logger.exception("Dream 5.8.6: identity snapshot generation failed")
+            report["error"] = f"{type(exc).__name__}: {exc}"
+        return report
 
     async def _generate_identity_md(
         self,

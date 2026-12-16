@@ -57,6 +57,13 @@ class IdentityConfig(BaseServiceSettings):
         default="http://localhost:8888",
         description="URL for Hindsight server",
     )
+    # Phase 5.8.6: session identity snapshot injection target — the compressed
+    # Evolution Log (identity.md) is written here at dream-cycle end and read
+    # back by autonomy_core.session_context.SessionContextLoader at tick startup.
+    session_context_dir: Path = Field(
+        default_factory=lambda: Path.home() / ".hermes" / "session_context",
+        description="Directory for session context injection (identity.md)",
+    )
 
     # Phase 5.0.4 — single-source voice configs (no service-local overrides)
     voice_identity_config_path: Path = Field(

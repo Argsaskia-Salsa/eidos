@@ -51,6 +51,11 @@ class StateVector:
     reality_testing_state: dict[str, Any] = field(default_factory=dict)
     social_model_state: dict[str, Any] = field(default_factory=dict)
     apperception_vector: dict[str, Any] = field(default_factory=dict)
+    # Phase 5.8.6.1: session identity snapshot hydrated from
+    # ~/.hermes/session_context/identity.md at tick startup by
+    # SessionContextLoader.hydrate_state_vector(); refreshed at tick end when
+    # SOUL.md's mtime changed. JSON-safe dict (content may be None).
+    session_identity: dict[str, Any] = field(default_factory=dict)
     leading_motive: str = "growth"
     coupling_formation_rate: float = 0.0
     ethical_A_O_idle_hours: float = 0.0
@@ -197,7 +202,8 @@ class StateVector:
             'phi_history', 'concept_crystallization_log', 'mice_registry',
             'voice_coupling_matrix', 'active_goals', 'meaning_stats',
             'stress_3channel', 'rumination_status', 'self_efficacy_scores',
-            'reality_testing_state', 'social_model_state', 'apperception_vector'
+            'reality_testing_state', 'social_model_state', 'apperception_vector',
+            'session_identity'
         }
         # Remove unknown fields
         filtered_data = {k: v for k, v in data.items() if k in known_fields}
