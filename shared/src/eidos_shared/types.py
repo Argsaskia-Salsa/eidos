@@ -374,6 +374,10 @@ class StressSignal:
     source: StressSource
     coupling_type: CouplingType
     timestamp: datetime
+    #: Phase 5.5.2 — voice attribution for VoiceSafetyMonitor (G1 §5).
+    #: Optional with a ``None`` default: legacy constructors and persisted
+    #: snapshots without the key keep loading unchanged.
+    voice_id: str | None = None
 
 
 @dataclass

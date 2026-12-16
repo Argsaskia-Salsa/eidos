@@ -95,3 +95,25 @@ async def test_mcp_reset_layer() -> None:
         result = await reset_layer()
         assert result["status"] == "reset"
         mock_layer.reset.assert_called_once()
+
+
+def test_parse_stress_carries_voice_id() -> None:
+    """Phase 5.5.2 — voice attribution survives the apperception payload parse."""
+    from apperception.mcp_server import _parse_stress
+
+    signal = _parse_stress(
+        {
+            "level": 0.42,
+            "source": "A_A",
+            "coupling_type": "INTRINSIC_A_A",
+            "voice_id": "erika",
+        }
+    )
+    assert signal is not None
+    assert signal.voice_id == "erika"
+    assert signal.level == 0.42
+
+    # Legacy payload without voice_id → None (backward compatible).
+    legacy = _parse_stress({"level": 0.1, "source": "A_W"})
+    assert legacy is not None
+    assert legacy.voice_id is None

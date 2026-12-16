@@ -838,11 +838,14 @@ class CouplingStressDetector(StressDetector):
 
         dominant = self.dominant_channel(levels, thresholds)
         aggregate = _clamp01(max(levels.values()))
+        # Phase 5.5.2 — the aggregate signal carries the detector's voice
+        # attribution so VoiceSafetyMonitor consumers can trace it.
         signal = StressSignal(
             level=aggregate,
             source=StressSource(dominant),
             coupling_type=CHANNEL_COUPLING_TYPE[dominant],
             timestamp=datetime.fromtimestamp(now, tz=UTC),
+            voice_id=str(voice_id or (context or {}).get("voice_id") or self.voice_id),
         )
         return {
             "timestamp": now,
@@ -994,11 +997,13 @@ class CouplingStressDetector(StressDetector):
         thresholds = self.effective_thresholds()
         dominant = self.dominant_channel(levels, thresholds)
         aggregate = _clamp01(max(levels.values()))
+        # Phase 5.5.2 — voice attribution on the legacy-API signal path too.
         return StressSignal(
             level=aggregate,
             source=StressSource(dominant),
             coupling_type=CHANNEL_COUPLING_TYPE[dominant],
             timestamp=datetime.now(UTC),
+            voice_id=self.voice_id,
         )
 
     def get_stress_breakdown(self, state: SystemState) -> dict[str, Any]:

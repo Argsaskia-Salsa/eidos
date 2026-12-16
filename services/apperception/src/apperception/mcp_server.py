@@ -59,6 +59,8 @@ def _parse_stress(stress_dict: dict[str, Any] | None) -> StressSignal | None:
         source=StressSource(stress_dict.get("source", "A_W")),
         coupling_type=stress_dict.get("coupling_type", "TACTICAL_A_W"),
         timestamp=__import__("datetime").datetime.now(),
+        # Phase 5.5.2 — carry voice attribution when the payload has it
+        voice_id=stress_dict.get("voice_id"),
     )
 
 

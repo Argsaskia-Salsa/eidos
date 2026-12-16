@@ -172,6 +172,8 @@ class StateVector:
                 "source": s.source.value,
                 "coupling_type": s.coupling_type.value,
                 "timestamp": s.timestamp.isoformat(),
+                # Phase 5.5.2 — voice attribution roundtrip (None-safe)
+                "voice_id": s.voice_id,
             }
             for s in self.stress_history
         ]
@@ -220,6 +222,8 @@ class StateVector:
                 source=StressSource(s["source"]),
                 coupling_type=CouplingType(s["coupling_type"]),
                 timestamp=datetime.fromisoformat(s["timestamp"]),
+                # Phase 5.5.2 — voice attribution; absent in pre-5.5 snapshots
+                voice_id=s.get("voice_id"),
             )
             for s in filtered_data.get("stress_history", [])
         ]
