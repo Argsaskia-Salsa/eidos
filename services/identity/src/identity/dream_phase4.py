@@ -24,6 +24,20 @@ Wires the Phase 4 cognitive extensions into the identity dream cycle
   cycle state (signature + evolution after delta application) is written to
   the atomic JSON snapshot at the end of every cycle.
 
+Phase 5.3 additions (Voice Identity + Safety wiring):
+
+* **5.3.2** :meth:`Phase4DreamIntegration.collect_safety_report` — after
+  :meth:`measure_lucidity`, serializes the ``VoiceSafetyMonitor`` verdict
+  (captured from ``observe_lucidity`` when the feed ran, else obtained via
+  the ``check_lucidity(report)`` shim) into a JSON-safe dict for
+  :attr:`Phase4DreamOutcome.safety_report`.
+* **5.3.3** :meth:`Phase4DreamIntegration.feed_stress_flow` — stress
+  detector voice attribution (``StressEvent.voice_id`` / ``channel``) flows
+  to ``VoiceSafetyMonitor.on_stress_detected`` / ``on_stress_resolved``.
+* **5.3.4** :attr:`Phase4DreamOutcome.safety_report` (+ ``continuity_report``)
+  — non-breaking outcome extensions carrying the voice safety verdict and
+  the cross-session continuity report of the cycle.
+
 Dependency note (ADR 003): identity stays independently deployable. The
 cross-service collaborators (``autonomy_core.counterfactual.CounterfactualPatch``,
 ``apperception.layer.ApperceptionGenerative``) are imported lazily and every
@@ -43,10 +57,14 @@ from __future__ import annotations
 import logging
 import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+from eidos_shared.types import Voice
 
 from identity.mayumi_review import MayumiReview, RewireProposal
 from identity.postmortem import EventSeverity
@@ -148,6 +166,12 @@ class Phase4DreamOutcome:
     mayumi_reviews: list[dict[str, Any]] = field(default_factory=list)
     mice_candidates: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     snapshot_saved: bool = False
+    #: Phase 5.3.4 — JSON-safe ``VoiceSafetyReport`` serialization of the
+    #: dream cycle's lucidity verdict (empty when no monitor is wired).
+    safety_report: dict[str, Any] = field(default_factory=dict)
+    #: Phase 5.3.1 — cross-session voice continuity report generated at
+    #: cycle end (empty when no ``VoiceIdentityStore`` is wired).
+    continuity_report: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -161,6 +185,8 @@ class Phase4DreamOutcome:
                 phase: list(cands) for phase, cands in self.mice_candidates.items()
             },
             "snapshot_saved": self.snapshot_saved,
+            "safety_report": _json_safe(self.safety_report),
+            "continuity_report": self.continuity_report,
         }
 
 
@@ -186,9 +212,12 @@ class Phase4DreamIntegration:
             :class:`MayumiReview`).
         voice_safety_monitor: Optional monitor receiving lucidity markers via
             the duck-typed ``observe_lucidity(voice_id, markers, stress_event)``
-            hook (the concrete VoiceSafetyMonitor lands with Phase 5).
+            hook (4.16.2) plus the Phase 5.3.2/5.3.3 wiring
+            (``collect_safety_report`` / ``feed_stress_flow``).
         stress_detector: Optional duck-typed stress source for Mayumi
-            (``compute_channel_levels()`` or a ``levels`` mapping).
+            (``compute_channel_levels()`` or a ``levels`` mapping); also the
+            5.3.3 source whose emitted ``StressEvent`` voice attribution is
+            fed to the monitor via :meth:`feed_stress_flow`.
     """
 
     def __init__(
@@ -216,6 +245,10 @@ class Phase4DreamIntegration:
         self.mayumi_review = mayumi_review if mayumi_review is not None else MayumiReview()
         self.voice_safety_monitor = voice_safety_monitor
         self.stress_detector = stress_detector
+        #: Phase 5.3.2 — last ``VoiceSafetyReport`` returned by the monitor's
+        #: ``observe_lucidity`` hook during :meth:`measure_lucidity` (captured
+        #: for :meth:`collect_safety_report`; None until a feed runs).
+        self._last_lucidity_report: Any | None = None
         self.generative_seed = generative_seed
         self.generative_dim = generative_dim
         self.counterfactual_n = max(1, int(counterfactual_n))
@@ -473,11 +506,188 @@ class Phase4DreamIntegration:
         if not callable(hook):
             return False
         try:
-            hook(voice_id or "unknown", markers, stress_event)
+            # Phase 5.3.2: capture the monitor's verdict (VoiceSafetyMonitor
+            # returns a VoiceSafetyReport; duck-typed monitors may return
+            # None) for collect_safety_report().
+            result = hook(voice_id or "unknown", markers, stress_event)
+            if result is not None:
+                self._last_lucidity_report = result
             return True
         except Exception:
             logger.exception("VoiceSafetyMonitor.observe_lucidity failed (non-fatal)")
             return False
+
+    # -- 5.3.2 safety report for the dream outcome ----------------------------
+
+    def collect_safety_report(self, lucidity: dict[str, Any] | None) -> dict[str, Any]:
+        """Serialize the VoiceSafetyMonitor's lucidity verdict (5.3.2).
+
+        Called by ``DreamCycle.run_dream_cycle`` right after
+        :meth:`measure_lucidity`. Two paths, exactly one feed per cycle:
+
+        * ``measure_lucidity`` already fed the monitor (``monitor_fed``) —
+          serialize the report captured from ``observe_lucidity``;
+        * not fed (no drift markers / no stress event) — obtain a state
+          report through the ``check_lucidity(report)`` shim (the PHASE5
+          verification-table row), passing the lucidity markers + stress
+          event through.
+
+        Returns a JSON-safe dict (empty when no monitor is wired or the
+        monitor exposes no report hook). Never raises into the dream cycle.
+        """
+        monitor = self.voice_safety_monitor
+        if monitor is None:
+            return {}
+        lucidity = lucidity if isinstance(lucidity, Mapping) else {}
+        report: Any | None = None
+        if lucidity.get("monitor_fed"):
+            report = self._last_lucidity_report
+        if report is None:
+            report = self._lucidity_state_report(monitor, lucidity)
+        return _serialize_safety_report(report)
+
+    @staticmethod
+    def _lucidity_state_report(
+        monitor: Any, lucidity: dict[str, Any]
+    ) -> Any | None:
+        """``check_lucidity(report)`` shim path (5.3.2), fail-soft."""
+        report_obj: dict[str, Any] = {
+            "lucidity_markers": dict(lucidity.get("markers") or {}),
+            "stress_event": lucidity.get("stress_event"),
+        }
+        hook = getattr(monitor, "check_lucidity", None)
+        if not callable(hook):
+            hook = getattr(monitor, "generate_report", None)
+            if not callable(hook):
+                return None
+            try:
+                return hook()
+            except Exception:
+                logger.exception("Dream 5.3.2: monitor.generate_report failed (non-fatal)")
+                return None
+        try:
+            return hook(report_obj)
+        except Exception:
+            logger.exception("Dream 5.3.2: monitor.check_lucidity failed (non-fatal)")
+            return None
+
+    # -- 5.3.3 stress detector voice attribution flow --------------------------
+
+    def feed_stress_flow(
+        self,
+        stress_events: Any | None = None,
+        resolved_voices: Any | None = None,
+        detector: Any | None = None,
+        since: float | None = None,
+    ) -> dict[str, Any]:
+        """Feed stress-detector voice attribution to the monitor (5.3.3).
+
+        Events are merged into ONE current-attribution snapshot and forwarded
+        with a single ``VoiceSafetyMonitor.on_stress_detected`` call (the
+        monitor's attribution mapping has replacement semantics — calling it
+        per event would end previously attributed voices). Events whose
+        ``voice_id`` does not resolve to a canonical :class:`Voice` are
+        skipped with a debug log. ``resolved_voices`` are forwarded to
+        ``on_stress_resolved`` (grace period starts).
+
+        When ``stress_events`` is None and a ``detector`` is given, its
+        emitted events are pulled via the duck-typed ``get_stress_events()``,
+        filtered to events at or after ``since`` (epoch seconds, e.g. the
+        dream cycle start).
+
+        Returns a JSON-safe summary (``events_fed``, ``attributed_voices``,
+        ``resolved_voices``, ``monitor_active_voices``). Never raises into
+        the dream cycle; no-op when no monitor is wired.
+        """
+        summary: dict[str, Any] = {
+            "events_fed": 0,
+            "attributed_voices": [],
+            "resolved_voices": [],
+            "monitor_active_voices": [],
+        }
+        monitor = self.voice_safety_monitor
+        if monitor is None:
+            return summary
+
+        events = self._collect_stress_events(stress_events, detector, since)
+        attribution: dict[str, str] = {}
+        used_keys: set[str] = set()
+        reference_event: Any | None = None
+        attributed: list[str] = []
+        for event in events:
+            entry = _attribution_from_event(event)
+            if entry is None:
+                continue
+            voice_name, channel = entry
+            key = channel
+            suffix = 1
+            while key in used_keys:  # same channel, different voices
+                suffix += 1
+                key = f"{channel}#{suffix}"
+            used_keys.add(key)
+            attribution[key] = voice_name
+            if voice_name not in attributed:
+                attributed.append(voice_name)
+            if reference_event is None or _event_level(event) >= _event_level(
+                reference_event
+            ):
+                reference_event = event
+
+        if attribution:
+            try:
+                monitor.on_stress_detected(reference_event, attribution)
+            except Exception:
+                logger.exception(
+                    "Dream 5.3.3: on_stress_detected failed (non-fatal); flow skipped"
+                )
+            else:
+                summary["events_fed"] = len(attribution)
+                summary["attributed_voices"] = attributed
+
+        if resolved_voices is not None:
+            names = [str(name) for name in resolved_voices]
+            if names:
+                try:
+                    monitor.on_stress_resolved(names)
+                except Exception:
+                    logger.exception(
+                        "Dream 5.3.3: on_stress_resolved failed (non-fatal)"
+                    )
+                else:
+                    summary["resolved_voices"] = names
+
+        names_getter = getattr(monitor, "get_active_voice_names", None)
+        if callable(names_getter):
+            try:
+                summary["monitor_active_voices"] = [str(n) for n in names_getter()]
+            except Exception:
+                logger.debug("Dream 5.3.3: active voice names unreadable")
+        return summary
+
+    @staticmethod
+    def _collect_stress_events(
+        stress_events: Any | None, detector: Any | None, since: float | None
+    ) -> list[Any]:
+        """Explicit events, else duck-typed ``detector.get_stress_events()``."""
+        if stress_events is not None:
+            return list(stress_events)
+        if detector is None:
+            return []
+        getter = getattr(detector, "get_stress_events", None)
+        if not callable(getter):
+            return []
+        try:
+            events = list(getter())
+        except Exception:
+            logger.exception(
+                "Dream 5.3.3: stress detector get_stress_events() failed (non-fatal)"
+            )
+            return []
+        if since is not None:
+            events = [
+                event for event in events if _event_timestamp(event) >= float(since)
+            ]
+        return events
 
     # -- 4.16.3 counterfactual + Mayumi post-voice review ----------------------
 
@@ -853,6 +1063,140 @@ def _enum_value(value: Any) -> str:
     if isinstance(value, Enum):
         return str(value.value)
     return str(value)
+
+
+def _iso(value: Any) -> str | None:
+    """ISO-8601 string for datetimes; None passthrough; str() otherwise."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+def _json_safe(value: Any) -> Any:
+    """Recursively coerce a value tree into JSON-serializable primitives."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Enum):
+        return _enum_value(value)
+    return str(value)
+
+
+def _serialize_safety_report(report: Any) -> dict[str, Any]:
+    """JSON-safe serialization of a ``VoiceSafetyReport`` (5.3.2/5.3.4).
+
+    Duck-typed (attribute access only — no ``identity.voice_safety`` import,
+    keeping the 4.16 contract that any monitor-shaped object works) and
+    fail-soft: an unreadable report serializes to ``{}``.
+    """
+    if report is None:
+        return {}
+    try:
+        summary_fn = getattr(report, "summary", None)
+        summary = summary_fn() if callable(summary_fn) else str(summary_fn or "")
+        violations_out: list[dict[str, Any]] = []
+        for violation in getattr(report, "violations", None) or []:
+            violations_out.append(
+                {
+                    "violation_type": _enum_value(
+                        getattr(violation, "violation_type", None)
+                    ),
+                    "voice": _enum_value(getattr(violation, "voice", None)),
+                    "severity": _enum_value(getattr(violation, "severity", None)),
+                    "message": str(getattr(violation, "message", "") or ""),
+                    "details": _json_safe(
+                        getattr(violation, "details", None) or {}
+                    ),
+                    "detected_at": _iso(getattr(violation, "detected_at", None)),
+                }
+            )
+        active_out: dict[str, Any] = {}
+        for name, record in (getattr(report, "active_voices", None) or {}).items():
+            active_out[str(name)] = {
+                "voice": _enum_value(getattr(record, "voice", None)),
+                "duration_min": float(getattr(record, "duration_min", 0.0) or 0.0),
+                "stress_at_start": float(
+                    getattr(record, "stress_signal_at_start", 0.0) or 0.0
+                ),
+                "stress_source_at_start": str(
+                    getattr(record, "stress_source_at_start", "") or ""
+                ),
+                "tonality_samples": [
+                    str(sample)
+                    for sample in (getattr(record, "tonality_samples", None) or [])
+                ],
+                "stress_resolved_at": _iso(getattr(record, "stress_resolved_at", None)),
+            }
+        return {
+            "timestamp": _iso(getattr(report, "timestamp", None)),
+            "overall_level": _enum_value(getattr(report, "overall_level", None))
+            or "unknown",
+            "is_safe": bool(getattr(report, "is_safe", False)),
+            "has_alarms": bool(getattr(report, "has_alarms", False)),
+            "has_critical": bool(getattr(report, "has_critical", False)),
+            "summary": summary,
+            "active_voices": active_out,
+            "violations": violations_out,
+        }
+    except Exception:
+        logger.exception("Dream 5.3.2: safety report serialization failed")
+        return {}
+
+
+def _event_field(event: Any, name: str) -> Any:
+    """Read ``name`` from a StressEvent-shaped object or mapping."""
+    if isinstance(event, Mapping):
+        return event.get(name)
+    return getattr(event, name, None)
+
+
+def _attribution_from_event(event: Any) -> tuple[str, str] | None:
+    """ ``(voice_name, channel)`` attribution from a stress event, or None.
+
+    Accepts ``StressEvent`` dataclasses (autonomy_core G1 §5) and plain
+    mappings. ``voice_id`` must resolve to a canonical :class:`Voice`
+    (same rule as the monitor's ``_resolve_voice``); unknown identifiers
+    are skipped with a debug log. ``channel`` defaults to ``"stress"``.
+    """
+    voice_id = _event_field(event, "voice_id")
+    if voice_id is None or not str(voice_id).strip():
+        return None
+    voice_name = str(voice_id).strip()
+    try:
+        Voice(voice_name)
+    except (ValueError, TypeError):
+        logger.debug(
+            "Dream 5.3.3: unknown voice %r in stress event; attribution skipped",
+            voice_name,
+        )
+        return None
+    channel = _event_field(event, "channel")
+    channel_key = str(channel).strip() if channel is not None else "stress"
+    return voice_name, channel_key or "stress"
+
+
+def _event_level(event: Any) -> float:
+    """Best-effort float ``level`` of a stress event (0.0 when unreadable)."""
+    try:
+        return float(_event_field(event, "level"))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _event_timestamp(event: Any) -> float:
+    """Epoch-seconds timestamp of a stress event (0.0 when unreadable)."""
+    value = _event_field(event, "timestamp")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _severity_learning_weight(severity: Any) -> float:

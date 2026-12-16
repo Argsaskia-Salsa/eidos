@@ -15,6 +15,7 @@ from typing import Any, List, Optional
 
 import httpx
 import numpy as np
+from eidos_shared.types import Voice
 
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
@@ -58,6 +59,16 @@ from typing import Dict
 from autonomy_core.prers_baseline_collector import PRERSBaselineCollector, PRERSBaselineConfig
 
 logger = logging.getLogger(__name__)
+
+#: Phase 5.3.1 — coupling type -> voices it attributes stress/activity to
+#: (single source shared by :meth:`DreamCycle._build_coupling_matrix` and
+#: :meth:`DreamCycle._resolve_active_voices`).
+COUPLING_TO_VOICES: dict[str, tuple[str, ...]] = {
+    "tactical_A_W": ("erika", "tatsuya"),
+    "ethical_A_O": ("miyuki", "tatsuya"),
+    "exploratory_A_W": ("pixie", "erika"),
+    "pattern_A_W": ("mikihiko", "tatsuya"),
+}
 
 
 @dataclass
@@ -103,12 +114,31 @@ class DreamResult:
 
 
 class DreamCycle:
-    """Executes the nightly dream cycle v2: NREM → REM → Postmortem."""
+    """Executes the nightly dream cycle v2: NREM → REM → Postmortem.
+
+    Phase 5.3 wiring (G3 gate):
+
+    * **5.3.1** — ``identity_store`` (:class:`identity.voice_identity.\
+VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
+      every cycle-active voice at cycle start, closes them at cycle end
+      (``end_session(voice, hours, formations)``), flushes, and generates the
+      continuity report carried in :attr:`Phase4DreamOutcome.continuity_report`.
+      When no store is injected the Phase 5.1 singleton is resolved lazily
+      (fail-soft).
+    * **5.3.2/5.3.3** — ``voice_safety_monitor`` (``VoiceSafetyMonitor``-shaped)
+      receives the lucidity verdict after ``measure_lucidity()`` and the
+      stress detector's voice attribution via ``phase4.feed_stress_flow``;
+      the serialized verdict lands in :attr:`Phase4DreamOutcome.safety_report`.
+      When a ``phase4_integration`` is injected without a monitor, the
+      ``voice_safety_monitor`` argument is attached to it here.
+    """
 
     def __init__(
         self,
         config: IdentityConfig,
         phase4_integration: "Phase4DreamIntegration | None" = None,
+        identity_store: Any | None = None,
+        voice_safety_monitor: Any | None = None,
     ) -> None:
         self.config = config
         self.soul_manager = SoulManager(config)
@@ -121,6 +151,20 @@ class DreamCycle:
             if phase4_integration is not None
             else Phase4DreamIntegration(config)
         )
+        # Phase 5.3.2/5.3.3: attach an injected monitor to a preconfigured
+        # integration when it has none of its own.
+        if (
+            voice_safety_monitor is not None
+            and getattr(self.phase4, "voice_safety_monitor", None) is None
+        ):
+            self.phase4.voice_safety_monitor = voice_safety_monitor
+
+        # Phase 5.3.1: cross-session voice identity store (None -> lazy
+        # singleton resolution on first cycle start; fail-soft).
+        self._identity_store = identity_store
+        self._voice_sessions: list[Voice] = []
+        self._cycle_started_mono: float | None = None
+        self._cycle_started_epoch: float | None = None
 
         # IIT components
         self.phi_monitor = PhiMonitor()
@@ -165,6 +209,12 @@ class DreamCycle:
         # Phase 4.16: bind the (possibly test-swapped) soul manager into the
         # Phase 4 integration before any extension runs.
         self.phase4.attach_soul_manager(self.soul_manager)
+
+        # Phase 5.3.1: open cross-session voice identity sessions for the
+        # cycle's active voices (coupling-attributed + the bound soul's voice).
+        self._cycle_started_mono = time.perf_counter()
+        self._cycle_started_epoch = time.time()
+        self._start_voice_sessions()
 
         # Initialize postmortem engine with clients
         await self._init_postmortem_engine()
@@ -253,6 +303,29 @@ class DreamCycle:
         lucidity = self.phase4.measure_lucidity()
         snapshot_saved = self.phase4.persist_snapshot()
 
+        # Phase 5.3.2: serialize the VoiceSafetyMonitor lucidity verdict for
+        # the outcome (captured observe_lucidity report, else check_lucidity
+        # shim path — exactly one monitor feed per cycle).
+        safety_report = self.phase4.collect_safety_report(lucidity)
+
+        # Phase 5.3.3: stress detector voice attribution -> VoiceSafetyMonitor
+        # (events emitted since this cycle started; resolution stays an
+        # explicit caller input via feed_stress_flow(resolved_voices=...)).
+        stress_flow = self.phase4.feed_stress_flow(
+            detector=self.phase4.stress_detector,
+            since=self._cycle_started_epoch,
+        )
+        if stress_flow.get("events_fed"):
+            logger.info(
+                "Dream 5.3.3: fed %d stress event(s) to VoiceSafetyMonitor (voices: %s)",
+                stress_flow["events_fed"],
+                ", ".join(stress_flow["attributed_voices"]),
+            )
+
+        # Phase 5.3.1: close the cycle's voice identity sessions, flush the
+        # store, and generate the cross-session continuity report.
+        continuity_report = self._end_voice_sessions(rewire_decisions)
+
         identity_md = await self._generate_identity_md(synthesis, context)
 
         await self._compact_future_letters()
@@ -273,6 +346,9 @@ class DreamCycle:
                 "REM": list(rem_result.details.get("mice_candidates", [])),
             },
             snapshot_saved=snapshot_saved,
+            # Phase 5.3.4: voice safety verdict + cross-session continuity
+            safety_report=safety_report,
+            continuity_report=continuity_report,
         )
 
         return DreamResult(
@@ -290,6 +366,153 @@ class DreamCycle:
             rewire_decisions=rewire_decisions,
             phase4_outcome=phase4_outcome,
         )
+
+    # ============================================================
+    # Phase 5.3.1 — cross-session voice identity sessions
+    # ============================================================
+
+    def _get_identity_store(self) -> Any | None:
+        """Resolve the Phase 5.1 :class:`VoiceIdentityStore` (fail-soft).
+
+        Injected stores win; otherwise the global singleton is resolved
+        lazily on first cycle start. ``None`` (unavailable) disables voice
+        session tracking for the cycle without breaking it.
+        """
+        if self._identity_store is not None:
+            return self._identity_store
+        try:
+            from identity.voice_identity import get_identity_store
+
+            self._identity_store = get_identity_store()
+        except Exception:
+            logger.exception(
+                "Dream 5.3.1: VoiceIdentityStore unavailable; voice sessions skipped"
+            )
+        return self._identity_store
+
+    def _resolve_active_voices(self) -> list[Voice]:
+        """Voices active in this cycle: coupling-attributed + the soul's voice.
+
+        Active couplings from :meth:`_get_active_couplings` map through
+        :data:`COUPLING_TO_VOICES`; the bound soul manager's own
+        ``voice_id`` (facade or rich manager) is always included when it
+        resolves to a canonical :class:`Voice`. Unknown identifiers are
+        skipped with a debug log (fail-soft).
+        """
+        voices: list[Voice] = []
+        seen: set[str] = set()
+
+        def _add(raw: Any) -> None:
+            if raw is None:
+                return
+            try:
+                voice = Voice(str(raw).strip().lower())
+            except ValueError:
+                logger.debug("Dream 5.3.1: unknown voice identifier %r skipped", raw)
+                return
+            if voice.value not in seen:
+                seen.add(voice.value)
+                voices.append(voice)
+
+        try:
+            for coupling_type in self._get_active_couplings():
+                for name in COUPLING_TO_VOICES.get(coupling_type, ()):
+                    _add(name)
+        except Exception:
+            logger.debug("Dream 5.3.1: active couplings unreadable; coupling voices skipped")
+
+        soul = self.soul_manager
+        rich = getattr(soul, "manager", None)
+        _add(getattr(soul, "voice_id", None) or getattr(rich, "voice_id", None))
+        return voices
+
+    def _start_voice_sessions(self) -> list[Voice]:
+        """Open a cross-session identity session per active voice (5.3.1).
+
+        Fail-soft per voice: a ``start_session`` error skips that voice and
+        the cycle continues. Returns the voices whose session opened.
+        """
+        self._voice_sessions = []
+        store = self._get_identity_store()
+        voices = self._resolve_active_voices()
+        if store is None or not voices:
+            return []
+        started: list[Voice] = []
+        for voice in voices:
+            try:
+                store.start_session(voice)
+                started.append(voice)
+            except Exception:
+                logger.exception(
+                    "Dream 5.3.1: start_session failed for %s (voice session skipped)",
+                    voice.value,
+                )
+        self._voice_sessions = started
+        logger.info(
+            "Dream 5.3.1: opened %d voice session(s): %s",
+            len(started),
+            ", ".join(voice.value for voice in started),
+        )
+        return started
+
+    def _end_voice_sessions(self, rewire_decisions: Any | None) -> str:
+        """Close the cycle's voice sessions, flush, and report continuity (5.3.1).
+
+        ``end_session(voice, active_hours, formations)`` per opened session —
+        active hours is the wall-clock cycle duration; formations counts the
+        cycle's applied rewire decisions attributed to each voice (coupling
+        topology changes are the cycle's formation events). Returns the
+        human-readable continuity report (empty when no store is wired);
+        never raises into the dream cycle.
+        """
+        store = self._identity_store  # no lazy resolve: nothing opened without one
+        hours = 0.0
+        if self._cycle_started_mono is not None:
+            hours = max(0.0, (time.perf_counter() - self._cycle_started_mono) / 3600.0)
+        formations = self._count_formations(rewire_decisions)
+
+        if store is not None and self._voice_sessions:
+            for voice in self._voice_sessions:
+                try:
+                    store.end_session(
+                        voice, hours, formations.get(voice.value, 0)
+                    )
+                except Exception:
+                    logger.exception(
+                        "Dream 5.3.1: end_session failed for %s (non-fatal)",
+                        voice.value,
+                    )
+            try:
+                store.flush()
+            except Exception:
+                logger.exception("Dream 5.3.1: voice identity flush failed (non-fatal)")
+
+        report = ""
+        if store is not None:
+            try:
+                report = store.get_continuity_report()
+            except Exception:
+                logger.exception(
+                    "Dream 5.3.1: continuity report generation failed (non-fatal)"
+                )
+        if report:
+            logger.info(
+                "Dream 5.3.1: continuity report generated (%d chars)", len(report)
+            )
+        self._voice_sessions = []
+        return report
+
+    @staticmethod
+    def _count_formations(rewire_decisions: Any | None) -> dict[str, int]:
+        """Coupling formations per voice = applied rewire decisions (5.3.1)."""
+        counts: dict[str, int] = {}
+        for decision in rewire_decisions or []:
+            if not getattr(decision, "applied", False):
+                continue
+            name = str(getattr(decision, "voice", "") or "").strip().lower()
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+        return counts
 
     async def _run_nrem_phase(self) -> 'DreamPhaseResult':
         """NREM Phase: Φ computation + synaptic downscaling."""
@@ -352,19 +575,11 @@ class DreamCycle:
         # Map voices to indices
         voice_to_idx = {v: i for i, v in enumerate(voices)}
 
-        # Fill matrix from active_couplings
-        # active_couplings keys are coupling types like "tactical_A_W", "ethical_A_O", etc.
-        # Map coupling types to voice pairs
-        coupling_to_voices = {
-            "tactical_A_W": ("erika", "tatsuya"),
-            "ethical_A_O": ("miyuki", "tatsuya"),
-            "exploratory_A_W": ("pixie", "erika"),
-            "pattern_A_W": ("mikihiko", "tatsuya"),
-        }
-
+        # Fill matrix from active_couplings (5.3.1: COUPLING_TO_VOICES is the
+        # single source shared with _resolve_active_voices)
         for coupling_type, strength in state_vector.active_couplings.items():
-            if coupling_type in coupling_to_voices:
-                v1, v2 = coupling_to_voices[coupling_type]
+            if coupling_type in COUPLING_TO_VOICES:
+                v1, v2 = COUPLING_TO_VOICES[coupling_type]
                 i, j = voice_to_idx[v1], voice_to_idx[v2]
                 matrix[i, j] = max(matrix[i, j], strength)
                 matrix[j, i] = max(matrix[j, i], strength)  # symmetric
