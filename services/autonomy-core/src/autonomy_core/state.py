@@ -54,6 +54,12 @@ class StateVector:
     leading_motive: str = "growth"
     coupling_formation_rate: float = 0.0
     ethical_A_O_idle_hours: float = 0.0
+    # GAP1-P0-2 (phase1_gap_report_desire.md §8): strategic idle tracking
+    # (symmetric to ethical_A_O) + PRER-11 continual-learning baseline.
+    # Written by the tick's IdleHoursTracker / PRER-11 refresh; mirrored
+    # onto SystemState via to_system_state().
+    strategic_A_W_idle_hours: float = 0.0
+    prer11_activation: float = 1.0
     valence_gradients: dict[str, float] = field(default_factory=dict)
     prediction_error_rate: float = 0.0
     prers_scores: dict[str, float] = field(default_factory=dict)
@@ -96,6 +102,8 @@ class StateVector:
             leading_motive=self.leading_motive,
             coupling_formation_rate=self.coupling_formation_rate,
             ethical_A_O_idle_hours=self.ethical_A_O_idle_hours,
+            strategic_A_W_idle_hours=self.strategic_A_W_idle_hours,
+            prer11_activation=self.prer11_activation,
             valence_gradients=self.valence_gradients,
             prediction_error_rate=self.prediction_error_rate,
             prers_scores=self.prers_scores,
@@ -114,6 +122,13 @@ class StateVector:
         self.leading_motive = state.leading_motive
         self.coupling_formation_rate = state.coupling_formation_rate
         self.ethical_A_O_idle_hours = state.ethical_A_O_idle_hours
+        # GAP1-P0-2: getattr keeps older SystemState-shaped test doubles working
+        self.strategic_A_W_idle_hours = getattr(
+            state, "strategic_A_W_idle_hours", self.strategic_A_W_idle_hours
+        )
+        self.prer11_activation = getattr(
+            state, "prer11_activation", self.prer11_activation
+        )
         self.valence_gradients = state.valence_gradients
         self.prediction_error_rate = state.prediction_error_rate
         self.prers_scores = state.prers_scores
@@ -171,7 +186,8 @@ class StateVector:
             'timestamp', 'last_tick', 'last_desire_cycle', 'last_dream_cycle',
             'last_curiosity_tick', 'valence', 'arousal', 'clarity', 'stress_level',
             'stress_source', 'leading_motive', 'coupling_formation_rate',
-            'ethical_A_O_idle_hours', 'valence_gradients', 'prediction_error_rate',
+            'ethical_A_O_idle_hours', 'strategic_A_W_idle_hours',
+            'prer11_activation', 'valence_gradients', 'prediction_error_rate',
             'prers_scores', 'active_couplings', 'agenda', 'scheduled_deliveries',
             'stress_history', 'tick_count', 'curiosity_drive',
             'curiosity_components', 'curiosity_safety_gate', 'curiosity_modulations',

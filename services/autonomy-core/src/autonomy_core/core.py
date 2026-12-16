@@ -21,6 +21,12 @@ from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.governance import GovernanceEngine
 from autonomy_core.motive import MotiveHierarchy, Context, CouplingSignature, LeadingMotiveResult
+from autonomy_core.idle_tracking import IdleHoursTracker
+from autonomy_core.system_state_population import (
+    apply_idle_hours,
+    record_acceptor_actuals,
+    refresh_prer11_activation,
+)
 from autonomy_core.meaning import (MeaningGenerationEngine, Episode, Meaning,
                                     create_episode, integrate_meaning_into_hierarchy,
                                     check_meaning_extraction_invariant, NO_SELF_MODIFICATION)
@@ -113,6 +119,16 @@ class AutonomousCore:
         self.stress_detector = stress_detector
         self.state = state_vector
         self.state_persistence = state_persistence
+        # GAP1-P0-2: idle-hours tracking for ethical_A_O / strategic_A_W
+        # (gap report §8). Seeded from the persisted StateVector so a process
+        # restart does not clobber accumulated idle hours.
+        self.idle_tracker = IdleHoursTracker()
+        self.idle_tracker.seed(
+            {
+                "ethical_A_O": getattr(state_vector, "ethical_A_O_idle_hours", 0.0),
+                "strategic_A_W": getattr(state_vector, "strategic_A_W_idle_hours", 0.0),
+            }
+        )
         self.apperception_client = apperception_client
         self.predict_learn_client = predict_learn_client
         self.reflexd_client = reflexd_client
@@ -221,6 +237,12 @@ class AutonomousCore:
             system_state.active_goals = [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
             system_state.meaning_stats = self.meaning_engine.get_meaning_stats()
 
+            # GAP1-P0-2: PRER-11 continual-learning refresh (fail-soft — keeps
+            # the 1.0 baseline when no PRER-11 signal exists) + persist mirror.
+            prer11 = refresh_prer11_activation(system_state)
+            if prer11 is not None:
+                self.state.prer11_activation = prer11
+
             # INVARIANTS: Take before snapshot for invariant checking
             from autonomy_core.governance import get_invariant_registry
             invariant_registry = get_invariant_registry()
@@ -245,9 +267,24 @@ class AutonomousCore:
             system_state.arousal = mass.get("arousal", system_state.arousal)
             system_state.clarity = mass.get("clarity", system_state.clarity)
 
+            # GAP1-P0-2: Acceptor comparator (Anokhin) — actual_* carry the
+            # measured post-perception affect.
+            record_acceptor_actuals(system_state)
+
             # MOTIVE STEP: Select leading motive on every tick
             motive_result = await self._run_motive_step(system_state, stress_signal)
             result.leading_motive = motive_result.leading.id
+
+            # GAP1-P0-2: idle-hours tracking (gap report §8) — the motive step
+            # firing resets that coupling's clock; otherwise it accumulates.
+            # Mirrored onto the persisted StateVector for the next tick.
+            idle_hours = self.idle_tracker.update(fired={motive_result.leading.id})
+            apply_idle_hours(system_state, idle_hours)
+            self.state.ethical_A_O_idle_hours = system_state.ethical_A_O_idle_hours
+            self.state.strategic_A_W_idle_hours = system_state.strategic_A_W_idle_hours
+            # GAP1-P0-2: persist the per-motive gradients the motive step just
+            # computed (parity with Phase4TickLoop._step_motive write-back).
+            self.state.valence_gradients = dict(system_state.valence_gradients)
             result.motive_shift = motive_result.shift_event.reason if motive_result.shift_event else None
             result.motive_rationale = motive_result.rationale
             result.motive_scores = motive_result.all_scores

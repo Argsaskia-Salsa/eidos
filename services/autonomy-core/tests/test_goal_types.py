@@ -48,6 +48,7 @@ def make_state(**overrides) -> SystemState:
         prediction_error_rate=0.1,
         prers_scores={},
         active_couplings={},
+        prer11_activation=0.0,  # GAP1-P0-2: isolate non-PRER-11 branches
     )
     base.update(overrides)
     return SystemState(**base)
@@ -220,7 +221,9 @@ class TestSystemStateMeaningStats:
         state = make_state()
         assert state.valence == 0.2
         assert state.leading_motive == "adaptive_A_A"
-        assert state.prer11_activation == 0.0  # Phase-2 default unchanged
+        # GAP1-P0-2: the dataclass default moved 0.0 → 1.0 (coupling-arch
+        # baseline); make_state opts out explicitly, override preserved.
+        assert state.prer11_activation == 0.0
         assert state.curiosity_drive == 0.3
 
 

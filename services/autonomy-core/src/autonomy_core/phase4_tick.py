@@ -83,6 +83,12 @@ from autonomy_core.meaning import (
 )
 from autonomy_core.motive import Context, MotiveHierarchy
 from autonomy_core.prers_activation import PRERS11Tracker
+from autonomy_core.idle_tracking import IdleHoursTracker
+from autonomy_core.system_state_population import (
+    apply_idle_hours,
+    record_acceptor_actuals,
+    refresh_prer11_activation,
+)
 from autonomy_core.reality_test import RealityTest, ViabilityResult
 from autonomy_core.reality_testing import RealityTestingLayer
 from autonomy_core.rumination import RuminationDetector
@@ -443,6 +449,12 @@ class Phase4TickLoop:
         self.motive_hierarchy = motive_hierarchy or MotiveHierarchy(
             soul_manager=self.soul_manager, coupling_monitor=self.coupling_monitor
         )
+        # GAP1-P0-2: idle-hours tracking for ethical_A_O / strategic_A_W
+        # (gap report §8). Seeded from the first loaded StateVector on the
+        # first motive step so a process restart does not clobber persisted
+        # idle hours (sv is re-loaded from disk every tick).
+        self.idle_tracker = IdleHoursTracker()
+        self._idle_seeded = False
         self.teleological_persistence = self._safe(
             "teleological_persistence",
             lambda: teleological_persistence
@@ -839,7 +851,28 @@ class Phase4TickLoop:
             sig_id: sig.valence
             for sig_id, sig in self.motive_hierarchy.signatures.items()
         }
+
+        # GAP1-P0-2: Acceptor actuals (measured affect at motive-step time),
+        # PRER-11 refresh (fail-soft) and idle-hours tracking (gap report §8).
+        record_acceptor_actuals(ctx.system_state)
+        prer11 = refresh_prer11_activation(ctx.system_state)
+        if prer11 is not None:
+            ctx.sv.prer11_activation = prer11
+        if not self._idle_seeded:
+            self.idle_tracker.seed(
+                {
+                    "ethical_A_O": ctx.sv.ethical_A_O_idle_hours,
+                    "strategic_A_W": ctx.sv.strategic_A_W_idle_hours,
+                }
+            )
+            self._idle_seeded = True
+        idle_hours = self.idle_tracker.update(fired={motive_result.leading.id})
+        apply_idle_hours(ctx.system_state, idle_hours)
+        ctx.sv.ethical_A_O_idle_hours = idle_hours["ethical_A_O"]
+        ctx.sv.strategic_A_W_idle_hours = idle_hours["strategic_A_W"]
+
         detail["leading_motive"] = motive_result.leading.id
+        detail["idle_hours"] = dict(idle_hours)
         detail["motive_shift"] = (
             motive_result.shift_event.reason if motive_result.shift_event else None
         )

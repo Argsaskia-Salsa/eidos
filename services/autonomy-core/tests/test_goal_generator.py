@@ -54,6 +54,10 @@ def make_state(**overrides) -> SystemState:
         prediction_error_rate=0.1,
         prers_scores={},
         active_couplings={},
+        # GAP1-P0-2: prer11_activation default moved 0.0 → 1.0 (coupling-arch
+        # baseline). Fixtures that isolate other branches opt out explicitly;
+        # PRER-11 tests pass an override.
+        prer11_activation=0.0,
     )
     base.update(overrides)
     state = SystemState(**base)
@@ -78,6 +82,7 @@ def make_plain_state(**overrides) -> SystemState:
         prediction_error_rate=0.1,
         prers_scores={},
         active_couplings={},
+        prer11_activation=0.0,  # GAP1-P0-2: see make_state
     )
     base.update(overrides)
     return SystemState(**base)

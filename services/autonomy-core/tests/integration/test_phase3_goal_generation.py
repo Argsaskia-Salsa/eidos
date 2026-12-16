@@ -52,6 +52,9 @@ def make_system_state(**overrides) -> SystemState:
         prediction_error_rate=0.1,
         prers_scores={},
         active_couplings={},
+        # GAP1-P0-2: prer11_activation default moved 0.0 → 1.0 (coupling-arch
+        # baseline); the healthy-state fixture opts out explicitly.
+        prer11_activation=0.0,
     )
     base.update(overrides)
     state = SystemState(**base)

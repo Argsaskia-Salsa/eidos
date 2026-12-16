@@ -26,10 +26,13 @@ def test_delivery_priority_enum() -> None:
 
 
 def test_goal_priority_enum() -> None:
-    assert GoalPriority.CRITICAL.value == 0
-    assert GoalPriority.HIGH.value == 1
+    # GoalPriority matches coupling-architecture scale: 1=LOW … 4=CRITICAL
+    # (see the enum docstring in types.py). The former 0-based assertions
+    # predate that mapping and were stale.
+    assert GoalPriority.CRITICAL.value == 4
+    assert GoalPriority.HIGH.value == 3
     assert GoalPriority.MEDIUM.value == 2
-    assert GoalPriority.LOW.value == 3
+    assert GoalPriority.LOW.value == 1
 
 
 def test_coupling_type_enum() -> None:
