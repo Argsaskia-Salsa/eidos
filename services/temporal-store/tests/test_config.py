@@ -4,7 +4,12 @@ from temporal_store.config import TemporalStoreConfig
 
 
 class TestTemporalStoreConfig:
-    def test_default_values(self):
+    def test_default_values(self, tmp_path, monkeypatch):
+        # Hermetic defaults: pydantic-settings loads ".env" relative to CWD,
+        # and the service's deployment .env overrides ALERT_TAGS
+        # (audit 2026-12-17 §3.2: config drift vs pinned defaults). Run from
+        # an empty dir so only code-level defaults apply.
+        monkeypatch.chdir(tmp_path)
         config = TemporalStoreConfig()
         assert config.db_path == Path.home() / ".config" / "eidos" / "temporal.db"
         assert config.reconcile_interval_hours == 6

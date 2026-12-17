@@ -94,12 +94,15 @@ class TestLLMGatewayRouting:
         return LLMGateway(config)
 
     def test_action_routing_mapping(self, gateway):
-        # ACTION_ROUTING is now instance attribute _action_routing from config
+        # ACTION_ROUTING is now instance attribute _action_routing from config.
+        # Pins the INTENDED routing map (gateway/config.py default). Synced
+        # 2026-12-17: creative -> strata (was openrouter before the provider
+        # migration; audit §3.2 flagged the stale pin).
         assert gateway._action_routing["reasoning"] == "openrouter"
         assert gateway._action_routing["coding"] == "openrouter"
         assert gateway._action_routing["analysis"] == "openrouter"
         assert gateway._action_routing["planning"] == "openrouter"
-        assert gateway._action_routing["creative"] == "openrouter"
+        assert gateway._action_routing["creative"] == "strata"
         assert gateway._action_routing["simple"] == "litellm"
         assert gateway._action_routing["litellm"] == "litellm"
 
