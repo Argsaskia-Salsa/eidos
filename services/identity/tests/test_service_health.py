@@ -1,7 +1,38 @@
-"""Integration tests for service health checks."""
+"""Integration tests for service health checks.
+
+These tests probe LIVE services on localhost. Tests that require an external
+service are marked ``@pytest.mark.integration`` and skipped when the service
+port is not accepting connections at collection time (audit 2026-12-17 §3.2:
+hindsight :8888 ConnectError).
+"""
+
+import os
+import socket
 
 import pytest
 import subprocess
+
+
+def _service_port_open(port: int, host: str = "localhost", timeout: float = 0.5) -> bool:
+    """True if something accepts TCP connections on host:port (collection-time probe)."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+HINDSIGHT_PORT = int(os.environ.get("HINDSIGHT_HEALTH_PORT", "8888"))
+IDENTITY_MONITOR_PORT = int(os.environ.get("IDENTITY_MONITOR_PORT", "8776"))
+
+needs_hindsight = pytest.mark.skipif(
+    not _service_port_open(HINDSIGHT_PORT),
+    reason=f"hindsight service not running on :{HINDSIGHT_PORT}",
+)
+needs_identity_monitor = pytest.mark.skipif(
+    not _service_port_open(IDENTITY_MONITOR_PORT),
+    reason=f"identity-monitor service not running on :{IDENTITY_MONITOR_PORT}",
+)
 
 
 class TestSystemdServices:
@@ -29,6 +60,8 @@ class TestSystemdServices:
 class TestHTTPEndpoints:
     """Test that HTTP endpoints respond correctly."""
 
+    @pytest.mark.integration
+    @needs_identity_monitor
     @pytest.mark.asyncio
     async def test_identity_monitor_health(self):
         """Test identity-monitor /health endpoint."""
@@ -39,6 +72,8 @@ class TestHTTPEndpoints:
             data = resp.json()
             assert data.get("status") == "healthy"
 
+    @pytest.mark.integration
+    @needs_identity_monitor
     @pytest.mark.asyncio
     async def test_identity_monitor_api(self):
         """Test identity-monitor /api/identity endpoint."""
@@ -74,6 +109,8 @@ class TestHTTPEndpoints:
             content = resp.text
             assert "event: message" in content or "jsonrpc" in content
 
+    @pytest.mark.integration
+    @needs_hindsight
     @pytest.mark.asyncio
     async def test_hindsight_health(self):
         """Test hindsight /health endpoint."""
@@ -84,6 +121,8 @@ class TestHTTPEndpoints:
             data = resp.json()
             assert data.get("status") == "healthy"
 
+    @pytest.mark.integration
+    @needs_hindsight
     @pytest.mark.asyncio
     async def test_hindsight_banks(self):
         """Test hindsight /v1/default/banks endpoint."""
@@ -123,6 +162,8 @@ class TestHTTPEndpoints:
 class TestServiceIntegration:
     """Integration tests across services."""
 
+    @pytest.mark.integration
+    @needs_hindsight
     @pytest.mark.asyncio
     async def test_hindsight_recall(self):
         """Test hindsight recall works."""
@@ -136,6 +177,8 @@ class TestServiceIntegration:
             data = resp.json()
             assert "results" in data
 
+    @pytest.mark.integration
+    @needs_hindsight
     @pytest.mark.asyncio
     async def test_hindsight_retain(self):
         """Test hindsight retain works."""

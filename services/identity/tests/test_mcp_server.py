@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import pytest_asyncio
 
 from identity.mcp_server import create_mcp_server
 
@@ -46,15 +47,20 @@ class TestMCPServer:
         )
         return mock
 
-    @pytest.fixture
-    def mcp_server(self, mock_dream_cycle, mock_soul_manager, mock_bicameral):
-        """Create MCP server with mocked dependencies."""
+    @pytest_asyncio.fixture
+    async def mcp_server(self, mock_dream_cycle, mock_soul_manager, mock_bicameral):
+        """Create MCP server with mocked dependencies.
+
+        create_mcp_server is async — the fixture must await it, otherwise
+        tests receive a bare coroutine ('coroutine' object has no attribute
+        'call_tool').
+        """
         with patch("identity.mcp_server.DreamCycle", return_value=mock_dream_cycle):
             with patch("identity.mcp_server.SoulManager", return_value=mock_soul_manager):
                 with patch(
                     "identity.mcp_server.BicameralOrchestrator", return_value=mock_bicameral
                 ):
-                    server = create_mcp_server()
+                    server = await create_mcp_server()
                     yield server
 
     @pytest.mark.asyncio

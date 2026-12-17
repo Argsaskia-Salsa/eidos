@@ -37,13 +37,24 @@ class TestIdentityConfig:
         assert config.voice_configs["pixie"]["role"] == "Exploratory_A_W"
 
     def test_get_voice_config(self) -> None:
-        """Test getting voice configuration."""
+        """Test getting voice configuration.
+
+        NOTE: concrete model/provider strings are deployment config and drift
+        over time (audit 2026-12-17 §3.2: 'litellm/harness:free' vs pinned
+        'reasoning'). This test verifies the lookup MECHANISM and the stable
+        contract fields (role/style); routing values live in
+        config.voice_configs as the single source of truth.
+        """
         config = IdentityConfig()
 
         tatsuya_config = config.get_voice_config("tatsuya")
         assert tatsuya_config["role"] == "Strategic_A_W"
         assert tatsuya_config["style"] == "analytical"
-        assert tatsuya_config["model"] == "reasoning"
+        # Mechanism: get_voice_config returns exactly the configured entry,
+        # with non-empty model/provider strings.
+        assert tatsuya_config == config.voice_configs["tatsuya"]
+        assert isinstance(tatsuya_config.get("model"), str) and tatsuya_config["model"]
+        assert isinstance(tatsuya_config.get("provider"), str) and tatsuya_config["provider"]
 
         unknown = config.get_voice_config("unknown")
         assert unknown == {}

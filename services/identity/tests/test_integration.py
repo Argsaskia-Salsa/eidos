@@ -28,6 +28,10 @@ class TestIdentityIntegration:
             consolidation_window_days=7,
             llm_gateway_url="http://localhost:8768/mcp",
             hindsight_url="http://localhost:8888",
+            # Keep session-context writes inside the temp dir — tests must not
+            # touch the live ~/.hermes/session_context (audit §3.2: mutable
+            # state coupling).
+            session_context_dir=temp_dir / "session_context",
         )
 
     @pytest.mark.asyncio
@@ -45,20 +49,41 @@ EVOLUTION_UPDATES:
   risk_calibration: 0.8
   long_term_coherence: 0.7"""
 
-        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
-            with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-                mock_get.return_value = MagicMock(
-                    status_code=200,
-                    json=lambda: {
-                        "facts": [
-                            {"content": {"stress_level": 0.3, "coupling_type": "strategic_A_W"}},
-                            {"content": {"stress_level": 0.4, "coupling_type": "ethical_A_O"}},
-                        ]
-                    },
-                )
-                mock_call.return_value = {"completion": mock_llm_response}
+        # DreamCycle._collect_logs reads hindsight memories via POST recall
+        # and expects {"results": [...]} (audit 2026-12-17: the old
+        # GET->{"facts": [...]} mock no longer matches the implementation).
+        mock_facts = [
+            {"content": {"stress_level": 0.3, "coupling_type": "strategic_A_W"}},
+            {"content": {"stress_level": 0.4, "coupling_type": "ethical_A_O"}},
+        ]
 
-                result = await dream_cycle.run_dream_cycle()
+        async def _fake_post(self, url, **kwargs):
+            if "memories/recall" in str(url):
+                return MagicMock(status_code=200, json=lambda: {"results": mock_facts})
+            return MagicMock(status_code=200, json=lambda: {"ok": True})
+
+        # Synthesis boundary: DreamCycle takes evolution_updates from
+        # BicameralOrchestrator.run_deliberation (dream.py:287). Bicameral has
+        # its own test module; here we mock the boundary and test the dream
+        # cycle wiring (logs -> patterns -> soul persistence).
+        synthesis = MagicMock()
+        synthesis.consensus = "Integration synthesis"
+        synthesis.evolution_updates = {
+            "architectural_clarity": 0.75,
+            "risk_calibration": 0.8,
+            "long_term_coherence": 0.7,
+        }
+        synthesis.conflicts_resolved = []
+        synthesis.voice_contributions = {}
+        dream_cycle.bicameral.run_deliberation = AsyncMock(return_value=synthesis)
+
+        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
+            with patch("httpx.AsyncClient.post", new=_fake_post):
+                with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+                    mock_get.return_value = MagicMock(status_code=200, json=lambda: {"ok": True})
+                    mock_call.return_value = {"completion": mock_llm_response}
+
+                    result = await dream_cycle.run_dream_cycle()
 
         assert result.logs_processed == 2
         assert result.patterns_found == 2
@@ -108,7 +133,9 @@ EVOLUTION_UPDATES:
                     )
                     mock_bicameral_class.return_value = mock_bicameral
 
-                    server = create_mcp_server()
+                    # create_mcp_server is async — must be awaited (audit §3.2:
+                    # 'coroutine' object has no attribute 'call_tool')
+                    server = await create_mcp_server()
 
                     dream_result = await server.call_tool("run_dream_cycle", {})
                     assert dream_result.structured_content["logs_processed"] == 5
@@ -145,12 +172,37 @@ EVOLUTION_UPDATES:
   architectural_clarity: 0.6
   risk_calibration: 0.6"""
 
-        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
-            with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-                mock_get.return_value = MagicMock(status_code=200, json=lambda: {"facts": []})
-                mock_call.return_value = {"completion": mock_response}
+        # Same mock contract as test_full_dream_cycle_integration:
+        # POST recall -> {"results": [...]} (audit 2026-12-17).
+        async def _fake_post(self, url, **kwargs):
+            if "memories/recall" in str(url):
+                return MagicMock(status_code=200, json=lambda: {"results": []})
+            return MagicMock(status_code=200, json=lambda: {"ok": True})
 
-                await dream_cycle.run_dream_cycle()
+        # Synthesis boundary (dream.py:287): evolution updates flow from
+        # bicameral.run_deliberation -> soul_manager.save(evolution_updates).
+        def _synth(updates: dict) -> MagicMock:
+            s = MagicMock()
+            s.consensus = "synthesis"
+            s.evolution_updates = updates
+            s.conflicts_resolved = []
+            s.voice_contributions = {}
+            return s
+
+        dream_cycle.bicameral.run_deliberation = AsyncMock(
+            side_effect=[
+                _synth({"architectural_clarity": 0.6, "risk_calibration": 0.6}),
+                _synth({"architectural_clarity": 0.75, "long_term_coherence": 0.7}),
+            ]
+        )
+
+        with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
+            with patch("httpx.AsyncClient.post", new=_fake_post):
+                with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+                    mock_get.return_value = MagicMock(status_code=200, json=lambda: {"facts": []})
+                    mock_call.return_value = {"completion": mock_response}
+
+                    await dream_cycle.run_dream_cycle()
 
         soul_after_cycle1 = config.soul_path.read_text(encoding="utf-8")
         assert "architectural_clarity: 0.6" in soul_after_cycle1
@@ -164,11 +216,12 @@ EVOLUTION_UPDATES:
   long_term_coherence: 0.7"""
 
         with patch("identity.voices.base.MCPClient.call_tool", new_callable=AsyncMock) as mock_call:
-            with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-                mock_get.return_value = MagicMock(status_code=200, json=lambda: {"facts": []})
-                mock_call.return_value = {"completion": mock_response_2}
+            with patch("httpx.AsyncClient.post", new=_fake_post):
+                with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+                    mock_get.return_value = MagicMock(status_code=200, json=lambda: {"facts": []})
+                    mock_call.return_value = {"completion": mock_response_2}
 
-                await dream_cycle.run_dream_cycle()
+                    await dream_cycle.run_dream_cycle()
 
         soul_after_cycle2 = config.soul_path.read_text(encoding="utf-8")
         assert "architectural_clarity: 0.75" in soul_after_cycle2
