@@ -1303,17 +1303,26 @@ class AutonomousCore:
         self.teleological_persistence.end_of_session_save()
         self.teleological_persistence.log_continuity_metrics()
 
-        # Close MCP clients
+        # Close MCP clients. Hold task references so the close() coroutines
+        # are not garbage-collected before completion (RUF006).
+        close_tasks: list[asyncio.Task] = []
         if hasattr(self, 'apperception_client'):
-            asyncio.create_task(self.apperception_client.close())
+            close_tasks.append(asyncio.create_task(self.apperception_client.close()))
         if hasattr(self, 'predict_learn_client'):
-            asyncio.create_task(self.predict_learn_client.close())
+            close_tasks.append(asyncio.create_task(self.predict_learn_client.close()))
         if hasattr(self, 'reflexd_client'):
-            asyncio.create_task(self.reflexd_client.close())
+            close_tasks.append(asyncio.create_task(self.reflexd_client.close()))
         if hasattr(self, 'temporal_store_client'):
-            asyncio.create_task(self.temporal_store_client.close())
+            close_tasks.append(asyncio.create_task(self.temporal_store_client.close()))
         if hasattr(self, 'curiosity_client') and self.curiosity_client:
-            asyncio.create_task(self.curiosity_client.close())
+            close_tasks.append(asyncio.create_task(self.curiosity_client.close()))
+
+        pending = getattr(self, "_client_close_tasks", None)
+        if pending is None:
+            pending = self._client_close_tasks = set()
+        for task in close_tasks:
+            pending.add(task)
+            task.add_done_callback(pending.discard)
 
     @property
     def tick_count(self) -> int:

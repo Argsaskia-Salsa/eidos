@@ -130,6 +130,7 @@ class PRERSBaselineCollector:
         self._save_task: Optional[asyncio.Task] = None
         self._collection_task: Optional[asyncio.Task] = None
         self._backup_task: Optional[asyncio.Task] = None
+        self._webhook_tasks: set[asyncio.Task] = set()
         self._shutdown_event = asyncio.Event()
         
         # Ensure directories exist
@@ -289,9 +290,12 @@ class PRERSBaselineCollector:
         
         logger.warning(f"REGRESSION ALERT: {dimension} = {current:.3f} (mean={mean:.3f}, std={std:.3f}, deviation={((mean - current) / std if std > 0 else 0):.2f}σ)")
         
-        # Webhook alert if configured
+        # Webhook alert if configured. Hold task references so the webhook
+        # coroutine is not garbage-collected before completion (RUF006).
         if self.config.alert_webhook_url:
-            asyncio.create_task(self._send_webhook_alert(alert))
+            task = asyncio.create_task(self._send_webhook_alert(alert))
+            self._webhook_tasks.add(task)
+            task.add_done_callback(self._webhook_tasks.discard)
     
     async def _send_webhook_alert(self, alert: dict) -> None:
         """Send alert to webhook."""
