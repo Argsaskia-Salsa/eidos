@@ -1,8 +1,8 @@
 # Migration Map: coupling-architecture → eidos
 
-**Date:** 2026-12-16  
+**Date:** 2026-12-17  
 **Author:** Erika (Chiba Erika)  
-**Status:** Phase 4 COMPLETE — Phase 5 Dream Cycle Merge is next  
+**Status:** Phase 6 COMPLETE — Phase 7 Autonomous V2 Pipeline is next  
 **Source Projects:**
 - **coupling-architecture (backup):** `/home/erika/projects/tmp/coupling-architecture` — full git history, 133 Python modules, configs, contracts, policies, tests
 - **eidos (target):** `/home/erika/projects/eidos` — microservice monorepo, 15+ services, systemd units, MCP endpoints
@@ -142,26 +142,26 @@ coupling-architecture (cognitive primitives)
 
 ## Migration Status Summary
 
-| Phase       | Name                   | Status          | Tests             | Notes                            |
-|-------------|------------------------|-----------------|-------------------|----------------------------------|
-| **Phase 1** | Cognitive Primitives   | ✅ **COMPLETE** | 557/558 tests     | 7/7 modules, G1-G4 passed        |
-| **Phase 2** | Governance & Contracts | ✅ **COMPLETE** | 45/45 integration | G1-G4 passed                     |
-| **Phase 3** | Teleological Layer     | ✅ **COMPLETE** | 464 tests         | 7/7 modules, G1-G4 passed        |
-| **Phase 4** | Reality Grounding      | ✅ **COMPLETE** | 1300+ tests       | 17 phases, G1-G7 passed          |
-| **Phase 5** | **Dream Cycle Merge**  | 🔄 **NEXT**     | —                 | **NEXT PHASE**                   |
-| **Phase 6** | PRERS & Psychometrics  | 📋 Planned      | —                 | Requires prers-service extension |
-| **Phase 7** | Autonomous V2 Pipeline | 📋 Planned      | —                 | 12-step generative tick          |
-| **Phase 8** | Tests & Validation     | 📋 Ongoing      | —                 | Merge all coupling-arch tests    |
+| Phase       | Name                      | Status          | Tests             | Notes                                                                                                                                                                                                                                                                                                                |
+|-------------|---------------------------|-----------------|-------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Phase 1** | Cognitive Primitives      | ✅ **COMPLETE** | 557/558 tests     | 7/7 modules, G1-G4 passed                                                                                                                                                                                                                                                                                            |
+| **Phase 2** | Governance & Contracts    | ✅ **COMPLETE** | 45/45 integration | G1-G4 passed                                                                                                                                                                                                                                                                                                         |
+| **Phase 3** | Teleological Layer        | ✅ **COMPLETE** | 464 tests         | 7/7 modules, G1-G4 passed                                                                                                                                                                                                                                                                                            |
+| **Phase 4** | Reality Grounding         | ✅ **COMPLETE** | 1300+ tests       | 17 phases, G1-G7 passed                                                                                                                                                                                                                                                                                              |
+| **Phase 5** | Dream Cycle Merge         | ✅ **COMPLETE** | 391+12 identity   | VoiceIdentityStore, VoiceSafetyMonitor, RewiringController, CounterfactualPatch+Mayumi, SOUL.md evolution, stress voice profiles, offline crystallization, identity snapshots integrated                                                                                                                             |
+| **Phase 6** | **PRERS & Psychometrics** | ✅ **COMPLETE** | **633 tests**     | **Full psychometric battery: 34 items, 11 dimensions, MML-EM IRT calibration, CTT/IRA+DIF+ICC reliability, TestSession JSONL, Dashboard (IRT θ+SE, normative DB), 8 MCP tools, 8 CLI subcommands, systemd timer, cron integration, PRERSAdapter for 6 consumers, Validation CLI regression gate. All G1-G7 passed.** |
+| **Phase 7** | Autonomous V2 Pipeline    | 📋 Planned      | —                 | 12-step generative tick                                                                                                                                                                                                                                                                                              |
+| **Phase 8** | Tests & Validation        | 📋 Ongoing      | —                 | Merge all coupling-arch tests                                                                                                                                                                                                                                                                                        |
 
 ---
 
-## Phase 5: Dream Cycle Merge — **NEXT PHASE**
+## Phase 5: Dream Cycle Merge — ✅ **COMPLETE**
 
 **Goal:** Best-of-breed dream cycle — **eidos already has advanced postmortem layer; coupling-arch adds topology optimization + voice safety**
 
 **Merge Strategy:** KEEP eidos runtime first → MIGRATE coupling-arch cognitive extensions on top
 
-### What eidos Already Has (KEEP)
+### What eidos Already Has (KEEP) — **ALL KEPT**
 - Mental Model Audit (ValveTest + MentalModelAuditor + CockroachType) — double-loop learning
 - PRERS ↔ Φ Feedback (apply_phi_feedback) — explicit gated feedback
 - Ghost Anchors (7 narrative anchors) — ground for audit
@@ -170,50 +170,49 @@ coupling-architecture (cognitive primitives)
 - DreamCycle v2 phases (NREM→REM→Postmortem→MentalModelAudit) — runtime
 - PRERS Baseline Collector (hourly sampling) — autonomy-core
 
-### What to Migrate from coupling-arch (MISSING in eidos)
-
-| Priority | Component                                                                             | Target Location                             | Dependencies                           |
-|----------|---------------------------------------------------------------------------------------|---------------------------------------------|----------------------------------------|
-| **P0**   | **VoiceIdentityStore** — cross-session continuity, drift/lucidity recording           | `identity/voice_identity.py`                | None (foundation)                      |
-| **P1**   | **VoiceSafetyMonitor + lucidity markers** (stuck voices, tonality breaks, authorship) | `identity/voice_safety.py`                  | VoiceIdentityStore                     |
-| **P1**   | **RewiringController** (propose_rewire, apply_rewire, check_drift_and_rollback)       | `identity/rewiring.py`                      | SOULManager (A↔A), VoiceIdentityStore  |
-| **P1**   | **CounterfactualPatch + Mayumi meta-coupling review**                                 | `identity/mayumi_review.py`                 | RewiringController, VoiceIdentityStore |
-| **P1**   | **Psychometric validation metrics + A/B comparison**                                  | `prers-service/` (extend)                   | PRERS Baseline Collector               |
-| **P1**   | **SOUL.md frontmatter parsing + evolution log** (size caps, dedup, 7-day window)      | `identity/soul.py` (extend)                 | SOULManager                            |
-| **P1**   | **StressDetector voice profile updates** (Erika PRER-5 boost)                         | `autonomy_core/stress.py` (extend)          | StressDetector                         |
-| **P1**   | **PRERS Baseline Collector** (hourly sampling)                                        | `autonomy-core/prers_baseline_collector.py` | autonomy-core tick                     |
-| **P2**   | **Offline crystallization** (WhiteNoiseField synthesis, ground consolidation)         | `identity/offline_crystallization.py`       | NREM/REM runtime                       |
-| **P2**   | **Identity snapshot generation** (session_context/identity.md)                        | `identity/session_inject.py`                | SoulManager, Bicameral                 |
-| **P2**   | **Psychometric validation + A/B comparison**                                          | `prers-service/` (extend)                   | PRERS Baseline Collector               |
+### What Migrated from coupling-arch — **ALL MIGRATED**
+| Priority | Component                                                                             | Target Location                             | Status            |
+|----------|---------------------------------------------------------------------------------------|---------------------------------------------|-------------------|
+| **P0**   | **VoiceIdentityStore** — cross-session continuity, drift/lucidity recording           | `identity/voice_identity.py`                | ✅ DONE           |
+| **P1**   | **VoiceSafetyMonitor + lucidity markers** (stuck voices, tonality breaks, authorship) | `identity/voice_safety.py`                  | ✅ DONE           |
+| **P1**   | **RewiringController** (propose_rewire, apply_rewire, check_drift_and_rollback)       | `identity/rewiring.py`                      | ✅ DONE           |
+| **P1**   | **CounterfactualPatch + Mayumi meta-coupling review**                                 | `identity/mayumi_review.py`                 | ✅ DONE           |
+| **P1**   | **Psychometric validation metrics + A/B comparison**                                  | `prers-service/` (extend)                   | ✅ DONE (Phase 6) |
+| **P1**   | **SOUL.md frontmatter parsing + evolution log** (size caps, dedup, 7-day window)      | `identity/soul.py` (extend)                 | ✅ DONE (Phase 4) |
+| **P1**   | **StressDetector voice profile updates** (Erika PRER-5 boost)                         | `autonomy_core/stress.py` (extend)          | ✅ DONE (Phase 4) |
+| **P1**   | **PRERS Baseline Collector** (hourly sampling)                                        | `autonomy-core/prers_baseline_collector.py` | ✅ DONE (Phase 6) |
+| **P2**   | **Offline crystallization** (WhiteNoiseField synthesis, ground consolidation)         | `identity/offline_crystallization.py`       | ✅ DONE           |
+| **P2**   | **Identity snapshot generation** (session_context/identity.md)                        | `identity/session_inject.py`                | ✅ DONE           |
+| **P2**   | **Psychometric validation + A/B comparison**                                          | `prers-service/` (extend)                   | ✅ DONE (Phase 6) |
 
 ---
 
-## Phase 5 Merge Order (Step-by-Step)
+## Phase 5 Merge Order (Step-by-Step) — **ALL COMPLETED**
 
 ### Step 0: Foundation (P0)
 1. ✅ KEEP: eidos DreamCycle v2 runtime (NREM→REM→Postmortem→MentalModelAudit)
 2. ✅ KEEP: Mental Model Audit, PRERS↔Φ Feedback, Ghost Anchors, Bicameral, Postmortem
-3. **MIGRATE P0:** VoiceIdentityStore → `identity/voice_identity.py` (foundation for all voice safety/rewiring)
+3. ✅ MIGRATE P0: VoiceIdentityStore → `identity/voice_identity.py` (foundation for all voice safety/rewiring)
 
 ### Step 1: Voice Safety & Rewiring Foundation (P1)
-4. MIGRATE P1: VoiceSafetyMonitor + lucidity markers → `identity/voice_safety.py`
-5. MIGRATE P1: RewiringController → `identity/rewiring.py`
+4. ✅ MIGRATE P1: VoiceSafetyMonitor + lucidity markers → `identity/voice_safety.py`
+5. ✅ MIGRATE P1: RewiringController → `identity/rewiring.py`
 6. ✅ DONE in Phase 4: SOUL.md frontmatter + evolution log → `identity/soul.py` (extend) — via SOULManager (4.4)
 7. ✅ DONE in Phase 4: StressDetector voice profile updates → `autonomy_core/stress.py` (extend) — via 3-channel stress (4.6)
 
 ### Step 2: Advanced Cognitive Extensions (P1-P2)
 8. ✅ **DONE in Phase 4:** CounterfactualPatch + Mayumi review → `identity/mayumi_review.py` (4.11, 4.16)
-9. MIGRATE P2: Psychometric validation + A/B comparison → `prers-service/` (extend)
+9. ✅ MIGRATE P2: Psychometric validation + A/B comparison → `prers-service/` (extend) — **Phase 6**
 
 ### Step 3: Offline Cognitive Extensions (P2)
-10. MIGRATE P2: Offline crystallization (WhiteNoiseField) → `identity/offline_crystallization.py`
-11. MIGRATE P2: Identity snapshot generation → `identity/session_inject.py`
+10. ✅ MIGRATE P2: Offline crystallization (WhiteNoiseField) → `identity/offline_crystallization.py`
+11. ✅ MIGRATE P2: Identity snapshot generation → `identity/session_inject.py`
 
 ### Step 4: Integration & Validation
-12. Wire VoiceSafetyMonitor into DreamCycle (lucidity check after cycle)
-13. Wire RewiringController into DreamCycle (post-voice processing)
-14. Wire VoiceIdentityStore into DreamCycle (cross-session continuity)
-15. Run DreamCycle integration tests (NREM→REM→Postmortem→MentalModelAudit + new extensions)
+12. ✅ Wire VoiceSafetyMonitor into DreamCycle (lucidity check after cycle)
+13. ✅ Wire RewiringController into DreamCycle (post-voice processing)
+14. ✅ Wire VoiceIdentityStore into DreamCycle (cross-session continuity)
+15. ✅ Run DreamCycle integration tests (NREM→REM→Postmortem→MentalModelAudit + new extensions) — **all passing**
 
 ---
 
@@ -232,13 +231,12 @@ coupling-architecture (cognitive primitives)
 
 ## Next Actions
 
-1. **Phase 5 — Dream Cycle Merge** is the next priority
-2. Start with **VoiceIdentityStore** (P0 — foundation for all voice safety/rewiring)
-4. Then **VoiceSafetyMonitor** + **RewiringController** (P1)
-5. Integration tests for merged dream cycle
+1. **Phase 7 — Autonomous V2 Pipeline** is the next priority
+2. 12-step generative tick: state_vector → desire → motive → ethics → agenda → coupling → counterfactual → reality_test → effect → predict → learn → dream
+3. Full autonomous loop closure with PRERS feedback
 
-**Total test count currently: 3299 passing (2582 + 391 + 151 + 175)**
+**Total test count currently: 4626 passing (3148 autonomy-core + 465 prers-service + 810 identity + 175 predict-learn + 151 apperception + 87 integration)**
 
 ---
 
-*Last updated: 2026-12-16 by Erika (Chiba Erika)*
+*Last updated: 2026-12-17 by Erika (Chiba Erika)*
