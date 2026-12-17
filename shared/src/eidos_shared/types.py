@@ -510,3 +510,139 @@ PRERS_DIMENSIONS: list[str] = [
     "PRER-10",  # Meta-learning / Continual (ARC-AGI-3)
     "PRER-11",  # Recursive Self-Modeling (ARC-AGI-4)
 ]
+
+
+class PRERDimension(StrEnum):
+    """The 11 PRERS dimensions as a typed enum (Phase 6.1.2).
+
+    Values mirror :data:`PRERS_DIMENSIONS` exactly (Decision 1,
+    ``docs/decisions/phase6/01-prerdimension-single-source.md``): the plain
+    list stays the canonical single source; this enum is its typed view and
+    must never drift from it (enforced by tests).
+    """
+
+    OBJECTNESS = "PRER-1"
+    AGENTNESS = "PRER-2"
+    GEOMETRY = "PRER-3"
+    TOPOLOGY = "PRER-4"
+    NUMBERS = "PRER-5"
+    SOCIAL = "PRER-6"
+    COMPOSITIONALITY = "PRER-7"
+    ABSTRACTION = "PRER-8"
+    CAUSAL = "PRER-9"
+    META_LEARNING = "PRER-10"
+    REFLEXIVITY = "PRER-11"
+
+    @property
+    def number(self) -> int:
+        """Numeric index of the dimension (1-11), parsed from the value."""
+        return int(self.value.split("-")[1])
+
+
+@dataclass(frozen=True)
+class PRERDimensionMeta:
+    """Display metadata for one PRER dimension (Phase 6.2.1).
+
+    ``weight_in_composite`` values across all dimensions sum to 1.0 and are
+    used by composite/liveness scoring in ``prers_service.scoring``.
+    """
+
+    display_name: str
+    description: str
+    weight_in_composite: float
+
+
+# Per-dimension metadata keyed by canonical dimension id. Weights sum to 1.0:
+# Core Knowledge dims (PRER-1..6) dominate; PRER-5 (Numbers) is down-weighted
+# relative to coupling-arch precedent; PRER-7..11 keep full weight.
+PRER_DIMENSION_METADATA: dict[str, PRERDimensionMeta] = {
+    "PRER-1": PRERDimensionMeta(
+        display_name="Objectness",
+        description="Stable object extraction from tick stream.",
+        weight_in_composite=0.10,
+    ),
+    "PRER-2": PRERDimensionMeta(
+        display_name="Agentness",
+        description="Recognition of other agents as intentional sources.",
+        weight_in_composite=0.10,
+    ),
+    "PRER-3": PRERDimensionMeta(
+        display_name="Geometry",
+        description="Spatial-structural relations, goal nesting, coupling hierarchy.",
+        weight_in_composite=0.08,
+    ),
+    "PRER-4": PRERDimensionMeta(
+        display_name="Topology",
+        description="State space navigation, coupling transitions, pathfinding.",
+        weight_in_composite=0.08,
+    ),
+    "PRER-5": PRERDimensionMeta(
+        display_name="Numbers",
+        description="Quantitative aspects: formation_rate, valence, error rates.",
+        weight_in_composite=0.06,
+    ),
+    "PRER-6": PRERDimensionMeta(
+        display_name="Social",
+        description="Social dynamics: voice attribution, ethical_A_O, social_model.",
+        weight_in_composite=0.10,
+    ),
+    "PRER-7": PRERDimensionMeta(
+        display_name="Compositionality",
+        description="Combining primitives into new couplings: rewrite, tool composition.",
+        weight_in_composite=0.10,
+    ),
+    "PRER-8": PRERDimensionMeta(
+        display_name="Abstraction",
+        description="Pattern formation from ticks: pattern_A_W, meaning extraction.",
+        weight_in_composite=0.10,
+    ),
+    "PRER-9": PRERDimensionMeta(
+        display_name="Causal",
+        description="Causal links: stress → rewrite → feedback → learn.",
+        weight_in_composite=0.10,
+    ),
+    "PRER-10": PRERDimensionMeta(
+        display_name="Meta-learning",
+        description="Learning structure adaptation: dream_cycle, SOUL evolution.",
+        weight_in_composite=0.09,
+    ),
+    "PRER-11": PRERDimensionMeta(
+        display_name="Reflexivity",
+        description="Recursive self-modeling: self-model coherence and stability.",
+        weight_in_composite=0.09,
+    ),
+}
+
+
+class TestItemType(StrEnum):
+    """Types of PRERS test items (Phase 6.1.2).
+
+    Values match the historical ``prers_service.prers.TestItemType`` names so
+    persisted JSONL stays interchangeable.
+    """
+
+    __test__ = False  # pytest: this is not a test class despite the Test* name
+
+    BEHAVIORAL = "behavioral"          # observe behavior in scenario
+    STRUCTURAL = "structural"          # analyze coupling structure
+    PREDICTIVE = "predictive"          # predict next state
+    INTERVENTIONAL = "interventional"  # response to perturbation
+    REFLECTIVE = "reflective"          # self-report / introspection
+
+
+class IRTModelType(StrEnum):
+    """Item Response Theory models supported by calibration (Phase 6.1.2)."""
+
+    PL_1 = "1PL"  # Rasch: difficulty only
+    PL_2 = "2PL"  # difficulty + discrimination
+    PL_3 = "3PL"  # difficulty + discrimination + guessing
+
+
+class ReliabilityMetric(StrEnum):
+    """Reliability/validity metrics computed by prers_service.reliability."""
+
+    ALPHA = "alpha"  # Cronbach's alpha
+    OMEGA = "omega"  # McDonald's omega (hierarchical)
+    SEM = "sem"      # standard error of measurement
+    ICC = "icc"      # intraclass correlation (test-retest ICC(2,1))
+    DIF = "dif"      # differential item functioning

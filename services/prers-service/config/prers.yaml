@@ -1,0 +1,69 @@
+# PRERS Service — single-source configuration (Phase 6.1.1)
+#
+# Consumed by prers_service.config.load_config(); env vars with the PRERS_
+# prefix override individual fields. Dimension keys are the canonical
+# PRER-1..PRER-11 ids from eidos_shared.types.PRERS_DIMENSIONS
+# (Decision 1: docs/decisions/phase6/01-prerdimension-single-source.md).
+
+host: "0.0.0.0"
+port: 8795
+log_level: INFO
+
+# Assessment
+assessment_interval_hours: 24
+enable_irt: true
+enable_reliability: true
+enable_norms: true
+
+# Global thresholds
+liveness_threshold: 0.5
+dimension_flag_threshold: 0.4
+validity_penalty: 0.5
+
+# Per-dimension pass thresholds (minimum mean item score)
+dimension_thresholds:
+  PRER-1: 0.6    # Objectness
+  PRER-2: 0.6    # Agentness
+  PRER-3: 0.6    # Geometry
+  PRER-4: 0.6    # Topology
+  PRER-5: 0.7    # Numbers
+  PRER-6: 0.6    # Social
+  PRER-7: 0.5    # Compositionality
+  PRER-8: 0.6    # Abstraction
+  PRER-9: 0.5    # Causal
+  PRER-10: 0.5   # Meta-learning
+  PRER-11: 0.5   # Reflexivity
+
+# IRT settings (Decision 4: calibration schema)
+irt_max_iterations: 100
+irt_convergence_threshold: 0.0001
+irt_model: "3PL"        # 1PL | 2PL | 3PL — dichotomous PRERS items
+irt_tolerance: 0.0001
+irt_quadrature_points: 41
+
+# Reliability
+cronbach_alpha_threshold: 0.7
+test_retest_interval_days: 7
+
+# Norms
+norm_update_min_samples: 30
+norm_decay_days: 30
+
+# Dashboard
+dashboard_port: 8796
+dashboard_enabled: true
+
+# Persistent artifact paths
+data_dir: ~/.config/eidos/prers
+item_bank_path: /home/erika/projects/eidos/services/prers-service/config/items.jsonl
+calibration_path: ~/.config/eidos/prers/calibration.json
+reliability_path: ~/.config/eidos/prers/reliability.json
+normative_db_path: ~/.config/eidos/prers/norms.jsonl
+test_battery_path: ~/.config/eidos/prers/sessions.jsonl
+
+# Hourly PRERS baseline collection (Phase 6.10)
+cron_schedule: "0 * * * *"
+
+# MCP
+mcp_timeout: 30.0
+mcp_max_retries: 3
