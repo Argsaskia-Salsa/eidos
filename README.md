@@ -200,6 +200,28 @@ python -m pytest tests/ -v
 python -m pytest tests/ -v
 ```
 
+### Full monorepo suite (canonical runner)
+
+The repo shares one virtualenv at the root (`.venv`, Python 3.11). Most services
+are editable-installed into it; a few are not and need `PYTHONPATH=src`. The
+canonical, reproducible way to run every suite is:
+
+```bash
+scripts/run_all_tests.sh        # runs all 16 suites, prints a per-suite summary
+scripts/run_all_tests.sh -x     # stop on first failing suite
+```
+
+Environment notes (audit 2026-12-17 §6):
+
+- **Shared venv**: created with `uv sync` (or `uv pip install -e <service>` per
+  service). `time-service` additionally needs `ntplib` + `tzdata`:
+  `~/.hermes/bin/uv pip install --python .venv/bin/python ntplib tzdata`.
+- **Not editable-installed** (run with `PYTHONPATH=src`, as the runner does):
+  `curiosity`, `prers-service`, `time-service`, `generative-fs`, `reflexd`,
+  `stackchan-gateway`. `temporal-store` **is** installed (no `PYTHONPATH` needed).
+- **Excluded**: `hermes/plugins/hindsight` (needs the live Hermes runtime) and
+  `services/stackchan-gateway` (no tests yet — R3 candidate).
+
 ## Reflex Development
 
 Reflexes are Python modules in `services/reflexd/reflexes/` decorated with `@on_event`:
