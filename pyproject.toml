@@ -18,6 +18,13 @@ autonomy-core = { workspace = true }
 line-length = 100
 target-version = "py311"
 
+[tool.pytest.ini_options]
+# Root-level integration tests use bare `async def test_*` without markers;
+# auto mode lets pytest-asyncio collect and run them (audit 2026-12-17 §3.2/§6).
+asyncio_mode = "auto"
+# Silence the PytestDeprecationWarning about unset fixture loop scope.
+asyncio_default_fixture_loop_scope = "function"
+
 [tool.mypy]
 python_version = "3.11"
 warn_return_any = true
