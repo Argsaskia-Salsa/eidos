@@ -18,6 +18,7 @@ from autonomy_core.governance.types import (
     ActionType,
     EffectType,
     FilterResult,
+    FilterResultLegacy,
     FilterVerdict,
     ReversibilityLevel,
 )
