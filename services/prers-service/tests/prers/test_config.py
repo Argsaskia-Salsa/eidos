@@ -154,3 +154,8 @@ class TestPRERSConfigDefaultsAndValidation:
     def test_load_config_missing_file_falls_back_to_defaults(self):
         config = load_config(Path("/nonexistent/prers.yaml"))
         assert isinstance(config, PRERSConfig)
+
+    def test_invalid_cron_schedule_rejected(self):
+        # 4 fields instead of 5 — the hourly baseline schedule must be valid.
+        with pytest.raises(ValidationError):
+            PRERSConfig(cron_schedule="*/5 * * *")

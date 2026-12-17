@@ -535,3 +535,113 @@ class TestRetestICC:
         assert ReliabilityAnalyzer().test_retest_icc(t1, t2, dimension="PRER-2") == 0.0
         # … PRER-1 carries everything.
         assert ReliabilityAnalyzer().test_retest_icc(t1, t2, dimension="PRER-1") > 0.7
+
+
+# =============================================================================
+# 6.13.8 — direct guard & matrix-builder paths (Week 6.5 extension)
+# =============================================================================
+
+
+class TestReliabilityGuardPaths:
+    def test_alpha_degenerate_shapes_return_zero_directly(self):
+        # k < 2 or n < 2 → 0.0 at the statistic level (the analyze()
+        # pre-guard would never reach these calls).
+        assert ReliabilityAnalyzer._cronbach_alpha(np.zeros((5, 1))) == 0.0
+        assert ReliabilityAnalyzer._cronbach_alpha(np.zeros((1, 5))) == 0.0
+
+    def test_bootstrap_ci_none_when_every_resample_degenerate(self):
+        analyzer = ReliabilityAnalyzer(bootstrap_samples=5, seed=7)
+        # n = 1: every resample is a single row → no statistic ever forms.
+        assert analyzer._bootstrap_alpha_ci(np.zeros((1, 4))) is None
+
+    def test_omega_degenerate_shapes_return_zero_directly(self):
+        assert ReliabilityAnalyzer._mcdonald_omega(np.zeros((2, 4))) == 0.0
+        assert ReliabilityAnalyzer._mcdonald_omega(np.zeros((4, 1))) == 0.0
+
+    def test_group_matrices_skip_error_responses(self):
+        responses = [
+            _resp("i1", "a1", 1.0),
+            _resp("i2", "a1", 0.0),
+            ScoredResponse(
+                item_id="i1",
+                agent_id="a2",
+                dimension="PRER-1",
+                raw_response=None,
+                score=0.0,
+                passed=False,
+                error="boom",
+            ),
+            _resp("i2", "a2", 1.0),
+        ]
+        groups = {"a1": "ref", "a2": "focal"}
+        g1, g2, item_ids = ReliabilityAnalyzer.build_group_matrices(
+            responses, groups
+        )
+        assert item_ids == ["i1", "i2"]
+        # a2's errored i1 cell drops it from the complete-case focal matrix.
+        assert g1.shape == (1, 2)
+        assert g2.shape == (0, 2)
+
+    def test_group_matrices_dimension_filter(self):
+        responses = [
+            _resp("i1", "a1", 1.0, dimension="PRER-1"),
+            _resp("i1", "a1", 1.0, dimension="PRER-2"),
+            _resp("i1", "a2", 0.0, dimension="PRER-1"),
+            _resp("i1", "a2", 0.0, dimension="PRER-2"),
+        ]
+        groups = {"a1": "ref", "a2": "focal"}
+        g1, g2, item_ids = ReliabilityAnalyzer.build_group_matrices(
+            responses, groups, dimension="PRER-2"
+        )
+        # Only the PRER-2 administrations contribute → single column.
+        assert item_ids == ["i1"]
+        assert g1.shape == (1, 1)
+        assert g2.shape == (1, 1)
+
+    def test_mantel_haenszel_rejects_mismatched_item_counts(self):
+        g1 = np.zeros((3, 2))
+        g2 = np.zeros((3, 3))
+        with pytest.raises(ValueError, match="same number of items"):
+            ReliabilityAnalyzer.mantel_haenszel_dif(g1, g2, ["i1", "i2"])
+
+    def test_logistic_dif_rejects_mismatched_item_counts(self):
+        g1 = np.zeros((3, 2))
+        g2 = np.zeros((3, 3))
+        with pytest.raises(ValueError, match="same number of items"):
+            ReliabilityAnalyzer.logistic_dif(g1, g2, ["i1", "i2"])
+
+    def test_mantel_haenszel_constant_totals_yield_none_verdicts(self):
+        # Identical total scores → fewer than 3 percentile strata → every
+        # item degrades to an explicit "none" verdict, never fabricated.
+        g1 = np.tile(np.array([1.0, 0.0, 1.0]), (4, 1))
+        g2 = np.tile(np.array([1.0, 0.0, 1.0]), (4, 1))
+        results = ReliabilityAnalyzer.mantel_haenszel_dif(
+            g1, g2, ["i1", "i2", "i3"]
+        )
+        assert len(results) == 3
+        for verdict in results.values():
+            assert verdict.dif_type == "none"
+            assert verdict.effect_size == 0.0
+            assert verdict.p_value == 1.0
+            assert not verdict.is_significant
+
+    def test_agent_totals_skip_error_responses(self):
+        responses = [
+            _resp("i1", "a1", 1.0),
+            _resp("i2", "a1", 1.0),
+            ScoredResponse(
+                item_id="i3",
+                agent_id="a1",
+                dimension="PRER-1",
+                raw_response=None,
+                score=9.9,
+                passed=True,
+                error="boom",
+            ),
+        ]
+        totals = ReliabilityAnalyzer._agent_totals(responses, None)
+        assert totals == {"a1": 2.0}  # the errored 9.9 is excluded
+
+    def test_icc_degenerate_shapes_return_zero(self):
+        assert ReliabilityAnalyzer._icc_2_1(np.zeros((1, 5))) == 0.0
+        assert ReliabilityAnalyzer._icc_2_1(np.zeros((5, 1))) == 0.0

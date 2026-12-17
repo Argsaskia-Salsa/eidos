@@ -422,3 +422,92 @@ def test_cli_output_writes_report_files(tmp_path):
     assert rc == 0
     assert Path(f"{out_base}.json").exists()
     assert Path(f"{out_base}.md").exists()
+
+
+# =============================================================================
+# 6.13.8 — gate & corpus guard paths (Week 6.5 extension)
+# =============================================================================
+
+
+class TestValidationGuardPaths:
+    @staticmethod
+    def _report(**overrides):
+        from prers_service.validation import ValidationReport
+
+        payload = {
+            "generated_at": "2026-12-17T00:00:00+00:00",
+            "sessions_path": "corpus.jsonl",
+            "n_sessions": 4,
+            "n_responses": 136,
+            "n_agents": 4,
+        }
+        payload.update(overrides)
+        return ValidationReport(**payload)
+
+    def test_gate_flags_missing_reliability(self):
+        from prers_service.validation import check_gate
+
+        violations = check_gate(self._report(reliability=None))
+        assert "reliability: not computable from corpus" in violations
+
+    def test_gate_flags_missing_sem_per_item(self):
+        from prers_service.validation import check_gate
+
+        report = self._report(
+            reliability={
+                "cronbach_alpha": 0.8,
+                "mcdonald_omega": 0.8,
+                "sem_per_item": None,
+            }
+        )
+        violations = check_gate(report)
+        assert any("sem_per_item" in v for v in violations)
+
+    def test_header_only_corpus_raises_empty_corpus(self, tmp_path):
+        from prers_service.validation import ValidationSuite
+
+        path = tmp_path / "sessions.jsonl"
+        path.write_text(
+            json.dumps({"_version": 1, "created": "2026-12-17T00:00:00+00:00"}),
+            encoding="utf-8",
+        )
+        suite = ValidationSuite(config=_config(tmp_path))
+        with pytest.raises(ValueError, match="empty corpus"):
+            suite.run_full_validation(path)
+
+    def test_single_label_dif_group_disables_dif_with_warning(self, tmp_path):
+        from prers_service.validation import ValidationSuite
+
+        # All agents carry the SAME dif label → fewer than two distinct
+        # labels → DIF disabled with an explicit warning (never fabricated).
+        path = tmp_path / "sessions.jsonl"
+        runner = TestSessionRunner()
+        for agent in ("a1", "a2", "a3"):
+            def provider(item):
+                return _response_for(item.to_dict(), 1.0)
+
+            session, _result = runner.run(agent, provider, metadata={"cohort": "same"})
+            save_session(session, path)
+        suite = ValidationSuite(config=_config(tmp_path), dif_group="cohort")
+        report = suite.run_full_validation(path)
+        assert report.dif is None
+        assert any("two distinct" in w for w in report.warnings)
+
+    def test_markdown_report_covers_dif_violations_and_empty_warnings(self, tmp_path):
+        from prers_service.validation import generate_validation_report
+
+        report = self._report(
+            reliability={
+                "cronbach_alpha": 0.4,
+                "mcdonald_omega": 0.4,
+                "sem_per_item": 0.2,
+            },
+            dif={"max_effect_size": 0.52, "results": [{"item_id": "x"}]},
+            violations=["cronbach_alpha 0.4 < 0.7"],
+            warnings=[],
+        )
+        out = generate_validation_report(report, tmp_path / "report")
+        md = Path(out["markdown"]).read_text(encoding="utf-8")
+        assert "max effect size" in md               # dif section populated
+        assert "- cronbach_alpha 0.4 < 0.7" in md   # violations listed
+        assert "- none" in md                       # warnings section empty

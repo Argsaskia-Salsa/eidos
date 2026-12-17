@@ -637,3 +637,36 @@ class TestComputeFromSessions:
     def test_calibration_empty_corpus_raises(self):
         with pytest.raises(ValueError, match="at least one session"):
             compute_calibration_from_sessions([])
+
+
+# =============================================================================
+# 6.13.8 — session-file guard paths (Week 6.5 extension)
+# =============================================================================
+
+
+class TestSessionFileGuardPaths:
+    def test_load_rejects_corrupt_header(self, tmp_path):
+        path = tmp_path / "sessions.jsonl"
+        path.write_text("{corrupt\n", encoding="utf-8")
+        with pytest.raises(SessionFileError, match="corrupt header"):
+            load_sessions(path)
+
+    def test_load_rejects_non_object_header(self, tmp_path):
+        path = tmp_path / "sessions.jsonl"
+        path.write_text("[1, 2]\n", encoding="utf-8")
+        with pytest.raises(SessionFileError, match="not a JSON object"):
+            load_sessions(path)
+
+    def test_save_rejects_empty_existing_file(self, tmp_path):
+        path = tmp_path / "sessions.jsonl"
+        path.write_text("", encoding="utf-8")
+        session = TestSession(
+            session_id="s-guard",
+            agent_id="a-guard",
+            start_time=_T0,
+            end_time=_T0,
+            items_administered=["item-1"],
+            responses=[_resp("item-1", 1.0)],
+        )
+        with pytest.raises(SessionFileError, match="empty file"):
+            save_session(session, path)

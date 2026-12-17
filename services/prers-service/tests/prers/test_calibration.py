@@ -804,3 +804,125 @@ class TestCalibrateFromSessions:
         result = calibrate_from_sessions([s1, s2], model="2PL", max_iterations=3)
         assert list(result.item_parameters) == ["item_01"]
         assert result.n_responses["item_01"] == 2
+
+
+# =============================================================================
+# 6.13.8 — guard & error paths (Week 6.5 extension)
+# =============================================================================
+
+
+class TestCalibratorGuards:
+    def test_rejects_unsupported_model(self):
+        with pytest.raises(ValueError, match="supports"):
+            IRTcalibrator(model="1PL")
+
+    def test_rejects_zero_max_iterations(self):
+        with pytest.raises(ValueError, match="max_iterations"):
+            IRTcalibrator(max_iterations=0)
+
+    def test_rejects_too_few_quadrature_points(self):
+        with pytest.raises(ValueError, match="quadrature_points"):
+            IRTcalibrator(quadrature_points=2)
+
+    def test_e_step_rejects_non_2d_matrix(self):
+        cal = IRTcalibrator(model="2PL", quadrature_points=5)
+        with pytest.raises(ValueError, match="2-D"):
+            cal._e_step(np.zeros(5), np.ones(3), np.zeros(3), np.zeros(3))
+
+    def test_e_step_empty_matrix_returns_empty_posteriors(self):
+        cal = IRTcalibrator(model="2PL", quadrature_points=5)
+        posteriors = cal._e_step(
+            np.zeros((0, 3)), np.ones(3), np.zeros(3), np.zeros(3)
+        )
+        assert posteriors.shape == (0, 5)
+
+    def test_marginal_log_likelihood_empty_matrix_is_zero(self):
+        cal = IRTcalibrator(model="2PL", quadrature_points=5)
+        ll = cal._marginal_log_likelihood(
+            np.zeros((0, 3)), np.ones(3), np.zeros(3), np.zeros(3)
+        )
+        assert ll == 0.0
+
+    def test_calibrate_rejects_non_2d_matrix(self):
+        cal = IRTcalibrator(model="2PL", max_iterations=2, quadrature_points=5)
+        with pytest.raises(ValueError, match="2-D"):
+            cal.calibrate(
+                np.zeros(4), ["i1", "i2", "i3", "i4"], ["p1"]
+            )
+
+    def test_calibrate_rejects_zero_persons(self):
+        cal = IRTcalibrator(model="2PL", max_iterations=2, quadrature_points=5)
+        with pytest.raises(ValueError, match="at least one person"):
+            cal.calibrate(np.zeros((0, 3)), ["i1", "i2", "i3"], [])
+
+
+class TestLoadCalibrationErrors:
+    def _write(self, tmp_path, payload: str):
+        path = tmp_path / "calibration.json"
+        path.write_text(payload, encoding="utf-8")
+        return path
+
+    def test_non_object_payload_rejected(self, tmp_path):
+        path = self._write(tmp_path, "[1, 2, 3]")
+        with pytest.raises(CalibrationFileError, match="JSON object"):
+            load_calibration(path)
+
+    def test_unsupported_model_rejected(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            json.dumps(
+                {"version": CALIBRATION_VERSION, "model": "1PL", "items": {}}
+            ),
+        )
+        with pytest.raises(CalibrationFileError, match="unsupported model"):
+            load_calibration(path)
+
+    def test_malformed_items_block_rejected(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            json.dumps(
+                {
+                    "version": CALIBRATION_VERSION,
+                    "model": "3PL",
+                    "items": "not-a-dict",
+                }
+            ),
+        )
+        with pytest.raises(CalibrationFileError, match="items"):
+            load_calibration(path)
+
+    def test_bad_created_timestamp_rejected(self, tmp_path):
+        path = self._write(
+            tmp_path,
+            json.dumps(
+                {
+                    "version": CALIBRATION_VERSION,
+                    "model": "3PL",
+                    "items": {"i1": {"a": 1.0, "b": 0.0, "c": 0.0}},
+                    "created": "not-a-timestamp",
+                }
+            ),
+        )
+        with pytest.raises(CalibrationFileError, match="created"):
+            load_calibration(path)
+
+
+class TestCalibrateFromSessionsEdges:
+    def test_responses_without_item_id_are_skipped(self):
+        s1 = _fake_session(
+            "s1", [{"item_id": "i1", "score": 1.0}, {"score": 0.5}]
+        )  # second response names no item → skipped, never zero-filled
+        s2 = _fake_session("s2", [{"item_id": "i1", "score": 0.0}])
+        result = calibrate_from_sessions([s1, s2], model="2PL", max_iterations=3)
+        assert list(result.item_parameters) == ["i1"]
+        assert result.n_responses["i1"] == 2
+        assert result.n_sessions == 2
+
+    def test_duplicate_session_ids_are_counted_once_per_session(self):
+        s1 = _fake_session("same-id", [{"item_id": "i1", "score": 1.0}])
+        s2 = _fake_session("same-id", [{"item_id": "i1", "score": 0.0}])
+        result = calibrate_from_sessions([s1, s2], model="2PL", max_iterations=3)
+        # Both sessions stay in the corpus; the person-id clash is resolved
+        # internally (index suffix) without dropping a row.
+        assert result.n_sessions == 2
+        assert result.n_responses["i1"] == 2

@@ -15,9 +15,11 @@ import json
 import math
 
 import pytest
+from eidos_shared.types import PRERDimension, TestItemType
 
 from prers_service.config import PRERSConfig
 from prers_service.dashboard import (
+    AssessmentFileError,
     DashboardService,
     DimensionAssessment,
     NormativeDatabase,
@@ -25,7 +27,7 @@ from prers_service.dashboard import (
     PRERProfile,
     StateResponseAdapter,
 )
-from prers_service.items import get_item_bank
+from prers_service.items import PRERSItem, get_item_bank
 from prers_service.reliability import ReliabilityAnalyzer
 from prers_service.scoring import PRERSScorer
 from prers_service.test_battery import load_sessions, save_session
@@ -487,3 +489,192 @@ class TestExportProfile:
     def test_export_unknown_format_raises(self, assessed):
         with pytest.raises(ValueError, match="format"):
             assessed.export_profile("agent-x", format="pdf")
+
+
+# =============================================================================
+# 6.13.8 — error paths & null-tolerant fallbacks (Week 6.5 extension)
+# =============================================================================
+
+
+class TestNormsFileErrorPaths:
+    def test_rejects_invalid_max_samples(self, tmp_path):
+        with pytest.raises(ValueError, match="max_samples_per_dim"):
+            NormativeDatabase(tmp_path / "norms.jsonl", max_samples_per_dim=0)
+
+    def test_rejects_empty_file(self, tmp_path):
+        path = tmp_path / "norms.jsonl"
+        path.write_text("", encoding="utf-8")
+        with pytest.raises(NormsFileError, match="empty file"):
+            NormativeDatabase(path)
+
+    def test_rejects_corrupt_header(self, tmp_path):
+        path = tmp_path / "norms.jsonl"
+        path.write_text("{corrupt\n", encoding="utf-8")
+        with pytest.raises(NormsFileError, match="corrupt header"):
+            NormativeDatabase(path)
+
+    def test_rejects_corrupt_record(self, tmp_path):
+        path = tmp_path / "norms.jsonl"
+        path.write_text(
+            json.dumps({"_version": 1, "created": "2026-12-17T00:00:00+00:00"})
+            + "\n{bad record\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(NormsFileError, match="corrupt record"):
+            NormativeDatabase(path)
+
+    def test_rejects_invalid_scores(self, tmp_path):
+        path = tmp_path / "norms.jsonl"
+        path.write_text(
+            json.dumps({"_version": 1, "created": "2026-12-17T00:00:00+00:00"})
+            + "\n"
+            + json.dumps({"dimension": "PRER-1", "scores": ["abc"]})
+            + "\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(NormsFileError, match="invalid scores"):
+            NormativeDatabase(path)
+
+
+class TestStateResponseAdapterFallbacks:
+    @staticmethod
+    def _synthetic_item(scoring_key, metric=None, response_type="numeric"):
+        metadata = {"metric": metric} if metric else {}
+        return PRERSItem(
+            id="synthetic-1",
+            dimension=PRERDimension.OBJECTNESS,  # "PRER-1"
+            item_type=TestItemType.BEHAVIORAL,
+            prompt="synthetic",
+            expected_response_type=response_type,
+            scoring_key=scoring_key,
+            metadata=metadata,
+        )
+
+    def test_metric_alias_resolves_from_coupling_state(self):
+        # Stem "objects" absent everywhere; the item's metadata metric key
+        # resolves from coupling_state (the alias lookup branch).
+        item = self._synthetic_item({"min_objects": 3}, metric="custom_metric")
+        adapter = StateResponseAdapter(
+            system_state={}, coupling_state={"custom_metric": 5}
+        )
+        assert adapter(item) == {"objects": 5}
+
+    def test_non_constraint_scoring_keys_are_skipped(self):
+        # "expected"/"valid_options" name no constraint stem → nothing to
+        # look up → the numeric provider returns None (never fabricated).
+        item = self._synthetic_item(
+            {"expected": "yes", "valid_options": ["yes", "no"]}
+        )
+        adapter = StateResponseAdapter(system_state={"anything": 1})
+        assert adapter(item) is None
+
+
+class TestCalibratedBankFallbacks:
+    def test_corrupt_calibration_file_falls_back_to_bank(self, tmp_path):
+        config = _config(tmp_path)
+        config.calibration_path.parent.mkdir(parents=True, exist_ok=True)
+        config.calibration_path.write_text("{corrupt\n", encoding="utf-8")
+        service = DashboardService(config)
+        bank = service._calibrated_bank()
+        committed = {i.id: (i.a, i.b, i.c) for i in get_item_bank()}
+        assert {i.id: (i.a, i.b, i.c) for i in bank} == committed
+
+    def test_partial_calibration_merges_per_item(self, tmp_path):
+        config = _config(tmp_path)
+        bank = get_item_bank()
+        target, other = bank[0], bank[1]
+        config.calibration_path.parent.mkdir(parents=True, exist_ok=True)
+        config.calibration_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "model": "3PL",
+                    "items": {target.id: {"a": 1.2, "b": 0.5, "c": 0.05}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        service = DashboardService(config)
+        calibrated = {i.id: (i.a, i.b, i.c) for i in service._calibrated_bank()}
+        assert calibrated[target.id] == (1.2, 0.5, 0.05)
+        # Items without calibrated parameters keep their bank parameters.
+        assert calibrated[other.id] == (other.a, other.b, other.c)
+
+
+class TestAssessmentNullTolerance:
+    def test_corrupt_corpus_falls_back_to_current_session(self, tmp_path):
+        config = _config(tmp_path)
+        config.test_battery_path.parent.mkdir(parents=True, exist_ok=True)
+        # Valid header (save_session accepts and appends) + corrupt record
+        # (load_sessions raises) — the corpus-read fallback at assessment
+        # time degrades reliability instead of blocking the assessment.
+        config.test_battery_path.write_text(
+            json.dumps({"_version": 1, "created": "2026-12-17T00:00:00+00:00"})
+            + "\n{corrupt record\n",
+            encoding="utf-8",
+        )
+        service = DashboardService(config)
+        profile = service.assess_agent(
+            "agent-x", system_state={"objects": 8, "stability": 0.9}
+        )
+        assert len(profile.dimension_scores) == 11
+        assert profile.session_id
+
+    def test_all_error_responses_produce_no_dimension_scores(self, tmp_path):
+        service = DashboardService(_config(tmp_path))
+
+        def failing_provider(item):
+            raise KeyError("no response for " + item.id)
+
+        profile = service.assess_agent("agent-x", response_provider=failing_provider)
+        # Fail-closed contract: an administration where every response errored
+        # yields NO dimension assessments — nothing is fabricated, not even
+        # prior-backed scores. The session itself is still persisted.
+        assert profile.dimension_scores == {}
+        assert profile.composite_score == 0.0
+        assert profile.liveness_index == 0.0
+        assert profile.session_id
+
+
+class TestAssessmentsFileErrorPaths:
+    def test_empty_file_yields_no_records(self, tmp_path):
+        config = _config(tmp_path)
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+        (config.data_dir / "assessments.jsonl").write_text("", encoding="utf-8")
+        service = DashboardService(config)
+        payload = service.get_dashboard_data("agent-x")
+        assert payload == {"status": "no_assessment", "agent_id": "agent-x"}
+
+    def test_corrupt_header_raises(self, tmp_path):
+        config = _config(tmp_path)
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+        (config.data_dir / "assessments.jsonl").write_text(
+            "{corrupt\n", encoding="utf-8"
+        )
+        service = DashboardService(config)
+        with pytest.raises(AssessmentFileError, match="corrupt header"):
+            service.get_dashboard_data("agent-x")
+
+    def test_version_mismatch_raises(self, tmp_path):
+        config = _config(tmp_path)
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+        (config.data_dir / "assessments.jsonl").write_text(
+            json.dumps({"_version": 99, "created": "2026-12-17T00:00:00+00:00"})
+            + "\n",
+            encoding="utf-8",
+        )
+        service = DashboardService(config)
+        with pytest.raises(AssessmentFileError, match="unsupported"):
+            service.get_dashboard_data("agent-x")
+
+    def test_corrupt_record_raises(self, tmp_path):
+        config = _config(tmp_path)
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+        (config.data_dir / "assessments.jsonl").write_text(
+            json.dumps({"_version": 1, "created": "2026-12-17T00:00:00+00:00"})
+            + "\n{bad record\n",
+            encoding="utf-8",
+        )
+        service = DashboardService(config)
+        with pytest.raises(AssessmentFileError, match="corrupt record"):
+            service.get_dashboard_data("agent-x")

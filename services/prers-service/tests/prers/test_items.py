@@ -6,11 +6,13 @@ with version header, accessors, and validation.
 """
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from eidos_shared.types import PRERS_DIMENSIONS, PRERDimension, TestItemType
 
+import prers_service.items as items_mod
 from prers_service.items import (
     A_MAX,
     A_MIN,
@@ -223,3 +225,76 @@ def get_dimension_item_counts_for(bank):
     for item in bank:
         counts[item.dimension.value] = counts.get(item.dimension.value, 0) + 1
     return counts
+
+
+class TestItemBankErrorPaths:
+    """6.13.8 — persistence/validation failure paths (Week 6.5 extension).
+
+    Every test runs the real load/validate code on isolated tmp_path files;
+    the global bank cache is restored by monkeypatch after each test.
+    """
+
+    def test_get_item_bank_regenerates_on_corrupt_file(self, tmp_path, monkeypatch):
+        corrupt = tmp_path / "items.jsonl"
+        corrupt.write_text("this is not json\n", encoding="utf-8")
+        monkeypatch.setattr(items_mod, "default_item_bank_path", lambda: corrupt)
+        monkeypatch.setattr(items_mod, "_ITEM_BANK", None)
+        bank = get_item_bank()
+        assert len(bank) >= 30  # regenerated, never fabricated-empty
+
+    def test_get_item_bank_regenerates_on_missing_file(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            items_mod, "default_item_bank_path", lambda: tmp_path / "missing.jsonl"
+        )
+        monkeypatch.setattr(items_mod, "_ITEM_BANK", None)
+        assert len(get_item_bank()) >= 30
+
+    def test_load_rejects_empty_file(self, tmp_path):
+        path = tmp_path / "empty.jsonl"
+        path.write_text("\n\n", encoding="utf-8")
+        with pytest.raises(ItemBankValidationError, match="empty"):
+            load_item_bank(path)
+
+    def test_load_rejects_invalid_header_json(self, tmp_path):
+        path = tmp_path / "bad_header.jsonl"
+        path.write_text("{not json\n", encoding="utf-8")
+        with pytest.raises(ItemBankValidationError, match="header is not valid JSON"):
+            load_item_bank(path)
+
+    def test_load_rejects_invalid_item_line(self, tmp_path, bank):
+        path = tmp_path / "bank.jsonl"
+        save_item_bank(bank[:3], path)
+        lines = path.read_text(encoding="utf-8").splitlines()
+        lines.append('{"id": "truncated"}')  # required fields missing
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with pytest.raises(ItemBankValidationError, match="not a valid PRERSItem"):
+            load_item_bank(path)
+
+    def test_validate_rejects_invalid_response_type(self, bank):
+        bad = replace(bank[0], expected_response_type="holography")
+        with pytest.raises(
+            ItemBankValidationError, match="invalid expected_response_type"
+        ):
+            validate_item_bank([bad])
+
+    def test_validate_rejects_thin_dimension_coverage(self, bank):
+        template = bank[0]
+        items = [
+            replace(template, id=f"synthetic-{dim}-{n}", dimension=PRERDimension(dim))
+            for dim in PRERS_DIMENSIONS
+            for n in range(1 if dim == "PRER-11" else 2)
+        ]
+        assert len(items) == 21  # all 11 dims present, PRER-11 has one item
+        with pytest.raises(ItemBankValidationError, match="below 2 items/dimension"):
+            validate_item_bank(items)
+
+    def test_validate_rejects_below_minimum_size(self, bank):
+        template = bank[0]
+        items = [
+            replace(template, id=f"synthetic-{dim}-{n}", dimension=PRERDimension(dim))
+            for dim in PRERS_DIMENSIONS
+            for n in range(2)
+        ]
+        assert len(items) == 22  # every dim ≥2 items, but total < MIN_ITEMS
+        with pytest.raises(ItemBankValidationError, match="minimum is 30"):
+            validate_item_bank(items)

@@ -446,3 +446,77 @@ class TestSystemdUnits:
         assert int(cp["Timer"]["RandomizedDelaySec"]) == 300  # 5 min jitter
         assert cp["Timer"]["Persistent"] == "true"
         assert cp["Install"]["WantedBy"] == "timers.target"
+
+
+# =============================================================================
+# 6.13.8 — fail-closed provider, flag forwarding, serve delegation (Week 6.5)
+# =============================================================================
+
+
+class TestMainCLIErrorPaths:
+    def test_test_subcommand_records_error_responses_fail_closed(
+        self, cli_env, tmp_path, capsys
+    ):
+        # Answer only the first PRER-1 item; the rest must be recorded as
+        # error responses (never fabricated) and the CLI still exits 0.
+        resp_file = tmp_path / "partial_responses.json"
+        resp_file.write_text(
+            json.dumps({"PRER1_01": {"objects": 8, "stability": 0.9}}),
+            encoding="utf-8",
+        )
+        rc = cli_main([
+            "test", "--agent-id", "cli-partial",
+            "--responses", str(resp_file), "--dimension", "PRER-1",
+        ])
+        assert rc == 0
+        payload = json.loads(capsys.readouterr().out)
+        responses = payload["session"]["responses"]
+        assert len(responses) == 3
+        errored = [r for r in responses if r.get("error")]
+        assert len(errored) == 2  # PRER1_02/03 unanswered → fail-closed errors
+
+    def test_reliability_subcommand_forwards_optional_flags(self, tmp_path, capsys):
+        # 2-group corpus with dif-group metadata → all optional flags forwarded.
+        path = tmp_path / "sessions.jsonl"
+        for i, group in enumerate(("A", "B", "A", "B")):
+            responses = [
+                _resp(f"p{j + 1}", float((i + j) % 2 == 0), agent_id=f"a{i + 1}")
+                for j in range(3)
+            ]
+            save_session(
+                _session(f"s{i}", f"a{i + 1}", responses, metadata={"cohort": group}),
+                path,
+            )
+        rc = cli_main([
+            "reliability", "--sessions", str(path),
+            "--dimension", "PRER-1", "--bootstrap", "5", "--seed", "42",
+            "--dif-group", "cohort",
+        ])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "cronbach_alpha" in out
+
+    def test_serve_subcommand_delegates_to_mcp_serve(self, monkeypatch):
+        import prers_service.mcp_server as mcp_server_mod
+
+        captured: dict = {}
+
+        def fake_serve(config, host=None, port=None):
+            captured["host"] = host
+            captured["port"] = port
+
+        monkeypatch.setattr(mcp_server_mod, "serve", fake_serve)
+        rc = cli_main(["serve", "--host", "127.0.0.1", "--port", "9999"])
+        assert rc == 0
+        assert captured == {"host": "127.0.0.1", "port": 9999}
+
+    def test_module_main_entry_point_runs_in_process(self, monkeypatch, capsys):
+        # runpy keeps __main__.py inside the coverage-tracked process
+        # (subprocess `python -m` invocations are invisible to coverage).
+        import runpy
+
+        monkeypatch.setattr(sys, "argv", ["prers_service", "--help"])
+        with pytest.raises(SystemExit) as excinfo:
+            runpy.run_module("prers_service.__main__", run_name="__main__")
+        assert excinfo.value.code == 0
+        assert "usage" in capsys.readouterr().out.lower()

@@ -476,5 +476,44 @@ class TestScoringBranches:
             registry.register("PRER-99", lambda item, response: (1.0, True))
 
 
+# =============================================================================
+# 6.13.8 — guard & registry paths (Week 6.5 extension)
+# =============================================================================
+
+
+class TestScoringGuardPaths:
+    def test_ordinal_min_constraint_violation_scores_zero(self):
+        from prers_service.scoring import _score_ordinal
+
+        # Below the min_ bound → hard zero; satisfying it → full credit.
+        assert _score_ordinal(2, {"min_level": 3}) == 0.0
+        assert _score_ordinal(3, {"min_level": 3}) == 1.0
+
+    def test_load_scorers_rejects_unloadable_module(self, tmp_path):
+        from prers_service.scoring import load_scorers
+
+        bogus = tmp_path / "scorers.xyz"  # unknown extension → no loader
+        bogus.write_text("def register(registry): pass\n", encoding="utf-8")
+        with pytest.raises(ImportError, match="cannot load scoring module"):
+            load_scorers(bogus)
+
+    def test_load_scorers_copies_from_registry_source(self):
+        from prers_service.scoring import load_scorers
+
+        def fn(item, response):
+            return (1.0, True)
+
+        source = ScoringRegistry()
+        source.register("PRER-1", fn)
+        target = ScoringRegistry()
+        result = load_scorers(source, target)
+        assert result is target
+        assert target.get("PRER-1") is fn
+
+    def test_theta_map_empty_input_returns_the_prior(self):
+        assert estimate_theta_map([], []) == (0.0, 1.0)
+        assert estimate_theta_map([], [], prior_mean=-0.5, prior_sd=2.0) == (-0.5, 2.0)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
