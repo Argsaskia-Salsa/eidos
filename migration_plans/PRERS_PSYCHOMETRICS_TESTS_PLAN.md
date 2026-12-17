@@ -4,7 +4,7 @@
 **Source Tests:** `/home/erika/projects/tmp/coupling-architecture/tests/`  
 **Target:** `/home/erika/projects/eidos/services/prers-service/tests/`, `/home/erika/projects/eidos/services/autonomy-core/tests/`  
 **Related Migration Plan:** `PRERS_PSYCHOMETRICS_MIGRATION_PLAN.md`  
-**Status:** Analysis complete — ready for test creation  
+**Status:** Delivered — Week 6.5 (2026-12-17). See "Delivery Status" below for verified numbers.  
 
 ---
 
@@ -271,6 +271,29 @@
 - [ ] **Total test count target: ~815 tests** (all passing)
 - [ ] Coverage >85% on all PRERS modules
 - [ ] All psychometric standards met (7 standards: IRT, Reliability, Validity, Fairness, Standardization, Adaptive, Reporting)
+
+## ✅ Delivery Status (Week 6.5, 2026-12-17)
+
+Verified test/coverage state at G6 handoff (all runs on the shared `.venv`, py3.11):
+
+| Suite | Result | Notes |
+|-------|--------|-------|
+| `services/prers-service/tests` | **465 passed / 0 failed** | 389 ported+extended (Weeks 6.1–6.4) + 76 new guard/error-path tests (6.13.8, commit `3856178`) |
+| Root `tests/integration` | **104 passed / 0 failed** | incl. `test_phase6_mcp.py` (16 per-tool FastMCP contracts) + `test_phase6_e2e.py` (6 G7 full-chain), commit `4089eb0` |
+| autonomy-core PRERS tests | **64 passed** | activation 42 + validation 17 + baseline 5 (Weeks 6.3–6.4) |
+| **Phase-6 total** | **633 tests** | G6 card target ~590 → met |
+
+Coverage (`coverage run --source=prers_service`, pytest-cov bypassed — it breaks numpy in this env):
+
+- **TOTAL 99%** (2640 stmts / 13 miss) — plan target was >85% on all modules.
+- All 13 modules ≥98%: `__init__`/`config`/`items`/`main`/`test_battery`/`validation` 100%, `calibration`/`dashboard`/`mcp_server`/`reliability`/`scoring` 98–99%, `__main__` 100% (in-process runpy test; subprocess `python -m` runs are invisible to coverage), legacy `prers.py` 99%.
+
+Performance targets (measured, real components):
+
+- Hourly assessment (`DashboardService.assess_agent`, full 11-dimension battery): **<0.01 s** (probe prints 0.00 s at 2-decimal precision) — target <60 s.
+- Calibration batch on **1000 sessions** (34 items each, JSONL corpus → MML-EM 3PL): corpus build 1.3 s + calibration **0.5 s**, converged=True — target <300 s.
+
+Regressions (2026-12-17, shared `.venv`): autonomy-core **3148 passed / 0 failed** (matches the Week 6.4 baseline; no autonomy-core files touched by 6.13.8), root integration **104/104**, prers-service **465/465**, identity **810 passed / 4 skipped / 0 failed** (suite has grown since the card's 391-test baseline; the 12 pre-existing flaky failures did not reappear).
 
 ---
 
