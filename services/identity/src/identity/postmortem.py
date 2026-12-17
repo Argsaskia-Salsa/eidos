@@ -1,12 +1,10 @@
 """Postmortem Engine — Aviation-style blameless postmortems for dream cycle."""
 
 import logging
-import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Optional
-from typing import List, Dict
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -54,11 +52,11 @@ class Event:
     timestamp: datetime
     description: str
     source: str  # which component/voice detected it
-    affected_voices: List[str]
-    coupling_types: List[str]
-    metrics: Dict[str, float] = field(default_factory=dict)
-    context: Dict[str, Any] = field(default_factory=dict)
-    raw_logs: List[str] = field(default_factory=list)
+    affected_voices: list[str]
+    coupling_types: list[str]
+    metrics: dict[str, float] = field(default_factory=dict)
+    context: dict[str, Any] = field(default_factory=dict)
+    raw_logs: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -72,13 +70,13 @@ class VoicePostmortem:
     what_was_expected: str
     what_actually_happened: str
     root_cause: str
-    contributing_factors: List[str] = field(default_factory=list)
+    contributing_factors: list[str] = field(default_factory=list)
     # Systemic factors (not voice-specific)
-    systemic_factors: List[str] = field(default_factory=list)
+    systemic_factors: list[str] = field(default_factory=list)
     # Lessons learned
-    lessons_learned: List[str] = field(default_factory=list)
+    lessons_learned: list[str] = field(default_factory=list)
     # Procedural changes this voice recommends
-    procedural_changes: List[Dict[str, Any]] = field(default_factory=list)
+    procedural_changes: list[dict[str, Any]] = field(default_factory=list)
     # Confidence in analysis (0-1)
     confidence: float = 0.7
 
@@ -90,15 +88,15 @@ class CrossVoiceSynthesis:
     timestamp: datetime
     coordinator: str = "mayumi"
     # Cross-voice patterns
-    cross_voice_patterns: List[str] = field(default_factory=list)
+    cross_voice_patterns: list[str] = field(default_factory=list)
     # Systemic root causes (not voice-specific)
-    systemic_root_causes: List[str] = field(default_factory=list)
+    systemic_root_causes: list[str] = field(default_factory=list)
     # Procedural updates needed
-    procedural_updates: List[Dict[str, Any]] = field(default_factory=list)
+    procedural_updates: list[dict[str, Any]] = field(default_factory=list)
     # Skills/prompts/configs to update
-    skills_to_update: List[str] = field(default_factory=list)
-    prompts_to_update: List[str] = field(default_factory=list)
-    configs_to_update: List[str] = field(default_factory=list)
+    skills_to_update: list[str] = field(default_factory=list)
+    prompts_to_update: list[str] = field(default_factory=list)
+    configs_to_update: list[str] = field(default_factory=list)
     # Confidence
     confidence: float = 0.8
 
@@ -107,21 +105,21 @@ class CrossVoiceSynthesis:
 class PostmortemRecord:
     """Complete postmortem record for persistence."""
     event: Event
-    voice_postmortems: Dict[str, VoicePostmortem]
+    voice_postmortems: dict[str, VoicePostmortem]
     cross_voice_synthesis: CrossVoiceSynthesis
     timestamp: datetime
     # Artifacts produced
-    artifacts: Dict[str, str] = field(default_factory=dict)
+    artifacts: dict[str, str] = field(default_factory=dict)
     # Hindsight record IDs
-    hindsight_ids: List[str] = field(default_factory=list)
+    hindsight_ids: list[str] = field(default_factory=list)
     # Wiki pages created
-    wiki_pages: List[str] = field(default_factory=list)
+    wiki_pages: list[str] = field(default_factory=list)
     # Future letters created
-    future_letter_ids: List[str] = field(default_factory=list)
+    future_letter_ids: list[str] = field(default_factory=list)
     # SOUL.md deltas applied
-    soul_deltas: Dict[str, float] = field(default_factory=dict)
+    soul_deltas: dict[str, float] = field(default_factory=dict)
     # Procedural updates applied
-    procedural_updates_applied: List[str] = field(default_factory=list)
+    procedural_updates_applied: list[str] = field(default_factory=list)
 
 
 class EventClassifier:
@@ -147,9 +145,9 @@ class EventClassifier:
         ]
 
     def classify(self, event_id: str, description: str, source: str,
-                 affected_voices: List[str], coupling_types: List[str],
-                 metrics: Dict[str, float], context: Dict[str, Any],
-                 raw_logs: List[str]) -> Event:
+                 affected_voices: list[str], coupling_types: list[str],
+                 metrics: dict[str, float], context: dict[str, Any],
+                 raw_logs: list[str]) -> Event:
         """Classify event based on description and context."""
         desc_lower = description.lower()
         combined_text = (description + " " + " ".join(raw_logs)).lower()
@@ -211,7 +209,7 @@ class PostmortemEngine:
         self.future_letters = future_letters_client
         self.wiki = wiki_client
 
-    async def run_postmortems(self, events: List[Event]) -> List[PostmortemRecord]:
+    async def run_postmortems(self, events: list[Event]) -> list[PostmortemRecord]:
         """Run postmortems for all classified events."""
         records = []
 
@@ -238,7 +236,7 @@ class PostmortemEngine:
         return records
 
     async def _run_voice_postmortems(self, event: Event,
-                                      affected_voices: List[str]) -> Dict[str, VoicePostmortem]:
+                                      affected_voices: list[str]) -> dict[str, VoicePostmortem]:
         """Run blameless postmortems for each affected voice (parallel)."""
         # In practice, this would call each voice's LLM with a blameless prompt
         # For now, we generate structured postmortems based on event data
@@ -291,7 +289,7 @@ class PostmortemEngine:
         )
 
     async def _run_cross_voice_synthesis(self, event: Event,
-                                          voice_postmortems: Dict[str, VoicePostmortem]) -> CrossVoiceSynthesis:
+                                          voice_postmortems: dict[str, VoicePostmortem]) -> CrossVoiceSynthesis:
         """Synthesize cross-voice patterns (Coordinator/Mayumi)."""
         # Aggregate lessons across voices
         all_lessons = []
@@ -321,7 +319,7 @@ class PostmortemEngine:
         )
 
     async def _persist_postmortem(self, event: Event,
-                                   voice_postmortems: Dict[str, VoicePostmortem],
+                                   voice_postmortems: dict[str, VoicePostmortem],
                                    synthesis: CrossVoiceSynthesis) -> PostmortemRecord:
         """Persist postmortem artifacts to all storage systems."""
         record = PostmortemRecord(

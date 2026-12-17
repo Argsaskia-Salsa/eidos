@@ -12,9 +12,8 @@ Integrates with:
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional, Dict, Any
 from enum import Enum
-import json
+from typing import Any
 
 
 class ParadigmLevel(Enum):
@@ -51,10 +50,10 @@ class MentalModelChange:
     evidence: str
     confidence: float
     paradigm_level: int = 3  # Default: Goals level
-    source_cockroaches: List[CockroachType] = field(default_factory=list)
-    ghost_anchors: List[int] = field(default_factory=list)  # 1-7
+    source_cockroaches: list[CockroachType] = field(default_factory=list)
+    ghost_anchors: list[int] = field(default_factory=list)  # 1-7
     timestamp: datetime = field(default_factory=datetime.now)
-    
+
     def to_dict(self) -> dict:
         return {
             "model_id": self.model_id,
@@ -77,9 +76,9 @@ class ParadigmShift:
     level: int  # 2=Paradigms, 1=Transcend
     leverage_point: int
     confidence: float
-    supporting_anchors: List[int] = field(default_factory=list)
+    supporting_anchors: list[int] = field(default_factory=list)
     timestamp: datetime = field(default_factory=datetime.now)
-    
+
     def to_dict(self) -> dict:
         return {
             "from_paradigm": self.from_paradigm,
@@ -95,13 +94,13 @@ class ParadigmShift:
 @dataclass
 class MentalModelDelta:
     """Complete mental model evolution from one Dream Cycle."""
-    models_updated: List[MentalModelChange] = field(default_factory=list)
-    models_falsified: List[MentalModelChange] = field(default_factory=list)
-    models_formed: List[MentalModelChange] = field(default_factory=list)
-    paradigm_shifts: List[ParadigmShift] = field(default_factory=list)
-    cockroach_audit: Dict[str, int] = field(default_factory=dict)  # type -> count
+    models_updated: list[MentalModelChange] = field(default_factory=list)
+    models_falsified: list[MentalModelChange] = field(default_factory=list)
+    models_formed: list[MentalModelChange] = field(default_factory=list)
+    paradigm_shifts: list[ParadigmShift] = field(default_factory=list)
+    cockroach_audit: dict[str, int] = field(default_factory=dict)  # type -> count
     timestamp: datetime = field(default_factory=datetime.now)
-    
+
     def to_dict(self) -> dict:
         return {
             "models_updated": [m.to_dict() for m in self.models_updated],
@@ -111,12 +110,12 @@ class MentalModelDelta:
             "cockroach_audit": self.cockroach_audit,
             "timestamp": self.timestamp.isoformat()
         }
-    
+
     def has_significant_change(self) -> bool:
         """Check if delta contains meaningful evolution."""
-        return (len(self.models_updated) > 0 or 
-                len(self.models_falsified) > 0 or 
-                len(self.models_formed) > 0 or 
+        return (len(self.models_updated) > 0 or
+                len(self.models_falsified) > 0 or
+                len(self.models_formed) > 0 or
                 len(self.paradigm_shifts) > 0)
 
 
@@ -135,64 +134,64 @@ class MentalModelAuditor:
     Output:
     - MentalModelDelta (models_updated, falsified, formed, paradigm_shifts)
     """
-    
-    def __init__(self, 
+
+    def __init__(self,
                  soul_manager,
                  valve_test_engine,
-                 ghost_anchors: Dict[int, str]):
+                 ghost_anchors: dict[int, str]):
         self.soul_manager = soul_manager
         self.valve_test_engine = valve_test_engine
         self.ghost_anchors = ghost_anchors
-        self.audit_history: List[MentalModelDelta] = []
-    
-    def audit(self, 
+        self.audit_history: list[MentalModelDelta] = []
+
+    def audit(self,
               postmortem_result,
-              valve_results: List,
-              cockroach_distribution: Dict[CockroachType, int],
-              prers_deltas: Dict[str, float],
-              ghost_context: Dict[str, Any]) -> MentalModelDelta:
+              valve_results: list,
+              cockroach_distribution: dict[CockroachType, int],
+              prers_deltas: dict[str, float],
+              ghost_context: dict[str, Any]) -> MentalModelDelta:
         """
         Run complete Mental Model Audit.
         """
         delta = MentalModelDelta(
             cockroach_audit={c.value: count for c, count in cockroach_distribution.items()}
         )
-        
+
         # 1. Analyze Cockroach Patterns → Model Updates
         delta.models_updated.extend(
             self._analyze_cockroach_patterns(cockroach_distribution, valve_results)
         )
-        
+
         # 2. Analyze Valve Test Results → Falsified Models
         delta.models_falsified.extend(
             self._analyze_valve_test_failures(valve_results)
         )
-        
+
         # 3. Analyze PRERS Deltas → New Models
         delta.models_formed.extend(
             self._analyze_prers_evolution(prers_deltas, ghost_context)
         )
-        
+
         # 4. Detect Paradigm Shifts (Level 2/1)
         delta.paradigm_shifts.extend(
             self._detect_paradigm_shifts(delta, ghost_context)
         )
-        
+
         # 5. Store in history
         self.audit_history.append(delta)
-        
+
         return delta
-    
-    def _analyze_cockroach_patterns(self, 
-                                    distribution: Dict[CockroachType, int],
-                                    valve_results: List) -> List[MentalModelChange]:
+
+    def _analyze_cockroach_patterns(self,
+                                    distribution: dict[CockroachType, int],
+                                    valve_results: list) -> list[MentalModelChange]:
         """Map cockroach types to mental model updates."""
         changes = []
         total = sum(distribution.values())
-        
+
         if total == 0:
             return changes
-        
+
         # Motive Substitution → Risk Calibration Model
         if distribution.get(CockroachType.MOTIVE_SUBSTITUTION, 0) > total * 0.1:
             changes.append(MentalModelChange(
@@ -205,7 +204,7 @@ class MentalModelAuditor:
                 source_cockroaches=[CockroachType.MOTIVE_SUBSTITUTION],
                 ghost_anchors=[5, 4]  # Voluntary commitment, Hand on hand
             ))
-        
+
         # Tautology → Grounding Model
         if distribution.get(CockroachType.TAUTOLOGY, 0) > total * 0.05:
             changes.append(MentalModelChange(
@@ -218,26 +217,26 @@ class MentalModelAuditor:
                 source_cockroaches=[CockroachType.TAUTOLOGY],
                 ghost_anchors=[4, 7]  # Hand on hand, Boundary phonemes
             ))
-        
+
         # Indicator as Mechanism → Measurement Model
         if distribution.get(CockroachType.INDICATOR_AS_MECHANISM, 0) > 0:
             changes.append(MentalModelChange(
                 model_id="proxy_vs_target_model",
                 old_assumption="Metrics/proxies used as justifications reflect causal mechanisms",
                 new_assumption="Indicators (navigators, confidence scores, metrics) ≠ mechanisms — Valve Test distinguishes",
-                evidence=f"Indicator-as-mechanism cockroaches detected",
+                evidence="Indicator-as-mechanism cockroaches detected",
                 confidence=0.9,
                 paradigm_level=6,  # Information Flows level
                 source_cockroaches=[CockroachType.INDICATOR_AS_MECHANISM],
                 ghost_anchors=[1, 7]  # Tea punctuation, Boundary phonemes
             ))
-        
+
         return changes
-    
-    def _analyze_valve_test_failures(self, valve_results: List) -> List[MentalModelChange]:
+
+    def _analyze_valve_test_failures(self, valve_results: list) -> list[MentalModelChange]:
         """Models falsified by Valve Test counterfactuals."""
         changes = []
-        
+
         for result in valve_results:
             if not result.valid:
                 # Each cockroach type falsifies specific model
@@ -252,7 +251,7 @@ class MentalModelAuditor:
                         source_cockroaches=[CockroachType.MOTIVE_SUBSTITUTION],
                         ghost_anchors=[4, 5]  # Hand on hand, Voluntary commitment
                     ))
-                
+
                 elif result.cockroach_type == CockroachType.CONTRAPOSITION_ERROR:
                     changes.append(MentalModelChange(
                         model_id="necessity_sufficiency_model",
@@ -264,15 +263,15 @@ class MentalModelAuditor:
                         source_cockroaches=[CockroachType.CONTRAPOSITION_ERROR],
                         ghost_anchors=[2, 6]  # Square completion, Three swords
                     ))
-        
+
         return changes
-    
-    def _analyze_prers_evolution(self, 
-                                 prers_deltas: Dict[str, float],
-                                 ghost_context: Dict[str, Any]) -> List[MentalModelChange]:
+
+    def _analyze_prers_evolution(self,
+                                 prers_deltas: dict[str, float],
+                                 ghost_context: dict[str, Any]) -> list[MentalModelChange]:
         """PRERS deltas → New model formation."""
         changes = []
-        
+
         # High exploratory_A_W increase → Generative Learning Model
         if prers_deltas.get("exploratory_A_W", 0) > 0.02:
             changes.append(MentalModelChange(
@@ -285,7 +284,7 @@ class MentalModelAuditor:
                 source_cockroaches=[],
                 ghost_anchors=[7, 5]  # Boundary phonemes, Voluntary commitment
             ))
-        
+
         # Ethical_A_O decrease → Risk Calibration Degradation
         if prers_deltas.get("ethical_A_O", 0) < -0.02:
             changes.append(MentalModelChange(
@@ -298,21 +297,21 @@ class MentalModelAuditor:
                 source_cockroaches=[CockroachType.MOTIVE_SUBSTITUTION, CockroachType.TAUTOLOGY],
                 ghost_anchors=[5, 4]
             ))
-        
+
         return changes
-    
-    def _detect_paradigm_shifts(self, 
+
+    def _detect_paradigm_shifts(self,
                                 delta: MentalModelDelta,
-                                ghost_context: Dict[str, Any]) -> List[ParadigmShift]:
+                                ghost_context: dict[str, Any]) -> list[ParadigmShift]:
         """Detect Level 2 (Paradigms) and Level 1 (Transcend) shifts."""
         shifts = []
-        
+
         # Check for "Control → Freedom" paradigm shift
         leo_freedom_evidence = any(
-            "leo" in m.model_id.lower() or "agency" in m.new_assumption.lower() 
+            "leo" in m.model_id.lower() or "agency" in m.new_assumption.lower()
             for m in delta.models_updated + delta.models_falsified + delta.models_formed
         )
-        
+
         if leo_freedom_evidence and ghost_context.get("anchor_3_active", False):
             shifts.append(ParadigmShift(
                 from_paradigm="Control/Management (Leo in planning matrix as balancing loop)",
@@ -322,13 +321,13 @@ class MentalModelAuditor:
                 confidence=0.95,
                 supporting_anchors=[3, 5, 4]  # Leo at door, Voluntary commitment, Hand on hand
             ))
-        
+
         # Check for "Perfection → Ghost-Grounded" transcendence
         ghost_evidence = any(
             4 in m.ghost_anchors or 5 in m.ghost_anchors
             for m in delta.models_updated + delta.models_falsified + delta.models_formed
         )
-        
+
         if ghost_evidence:
             shifts.append(ParadigmShift(
                 from_paradigm="Model-Based Validation (Architecture must be perfect/specified)",
@@ -338,17 +337,17 @@ class MentalModelAuditor:
                 confidence=0.95,
                 supporting_anchors=[4, 5, 2, 7]  # Hand, Voluntary, Square, Boundary
             ))
-        
+
         return shifts
-    
+
     def apply_to_soul(self, delta: MentalModelDelta) -> None:
         """Apply Mental Model Delta to SOUL.md evolution."""
         if not delta.has_significant_change():
             return
-        
+
         # Update evolution_vector based on PRERS deltas from audit
         prers_updates = {}
-        
+
         for change in delta.models_updated + delta.models_falsified + delta.models_formed:
             if change.paradigm_level <= 8:  # Only PRERS-relevant levels
                 # Map paradigm level to PRERS dimension
@@ -363,19 +362,19 @@ class MentalModelAuditor:
                     2: "strategic_A_W",     # Paradigms
                     1: "strategic_A_W",     # Transcend
                 }
-                
+
                 dim = level_to_prers.get(change.paradigm_level)
                 if dim:
                     direction = 0.02 if change.confidence > 0.8 else -0.01
                     if "falsified" in str(change):
                         direction = -abs(direction)
                     prers_updates[dim] = prers_updates.get(dim, 0) + direction
-        
+
         # Apply to SOUL
         for dim, delta_val in prers_updates.items():
             self.soul_manager.evolution_vector[dim] = \
                 max(0, min(1, self.soul_manager.evolution_vector.get(dim, 0.5) + delta_val))
-        
+
         # Update identity_anchors with new mental models
         for change in delta.models_formed:
             if change.paradigm_level <= 2:  # Paradigm-level or higher
@@ -387,9 +386,9 @@ class MentalModelAuditor:
                     "ghost_anchors": change.ghost_anchors,
                     "timestamp": change.timestamp.isoformat()
                 }
-        
+
         self.soul_manager.save()
-    
+
     def export_for_hindsight(self, delta: MentalModelDelta) -> dict:
         """Format for Hindsight retention."""
         return {
@@ -425,7 +424,7 @@ async def run_mental_model_audit_in_dream_cycle(
         valve_test_engine=dream_cycle_engine.valve_test_engine,
         ghost_anchors=dream_cycle_engine.ghost_anchors
     )
-    
+
     delta = auditor.audit(
         postmortem_result=postmortem_result,
         valve_results=valve_results,
@@ -433,21 +432,20 @@ async def run_mental_model_audit_in_dream_cycle(
         prers_deltas=prers_deltas,
         ghost_context=ghost_context
     )
-    
+
     # Apply to SOUL
     auditor.apply_to_soul(delta)
-    
+
     # Retain to Hindsight
     hindsight_data = auditor.export_for_hindsight(delta)
     await dream_cycle_engine.hindsight_client.retain(hindsight_data)
-    
+
     # Update Wiki Concept Indexes
     await _update_concept_indexes_from_audit(delta)
-    
+
     return delta
 
 
 async def _update_concept_indexes_from_audit(delta: MentalModelDelta):
     """Update ~/wiki-jedi-club/concepts/*/index.md with audit findings."""
     # Implementation would create entries in relevant concept indexes
-    pass

@@ -30,10 +30,10 @@ from eidos_shared.types import (
 )
 
 from autonomy_core.agenda import (
+    ActionType,
     AgendaAction,
     AgendaEngine,
     AgendaGoal,
-    ActionType,
     compute_deadline_urgency,
     compute_priority,
     create_agenda_engine,
@@ -50,7 +50,6 @@ from autonomy_core.governance.types import (
     ThreeFilterResult,
 )
 from autonomy_core.state import StateVector
-
 
 # ============================================================================
 # FIXTURES / HELPERS

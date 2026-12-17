@@ -19,8 +19,8 @@ Follows the Phase 2 integration pattern (tests/integration/test_phase2_governanc
 from datetime import UTC, datetime
 
 import pytest
+from eidos_shared.types import CouplingState as SharedCouplingState
 from eidos_shared.types import (
-    CouplingState as SharedCouplingState,
     GoalPriority,
     StressSource,
     SystemState,
@@ -34,7 +34,6 @@ from autonomy_core.goal_monitor import (
     system_state_to_coupling_state,
 )
 from autonomy_core.meaning import Episode, Meaning, MeaningGenerationEngine
-
 
 # ============================================================================
 # FIXTURES — realistic system states

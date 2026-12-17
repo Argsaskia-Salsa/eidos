@@ -6,12 +6,10 @@ Common code extracted to avoid duplication across reflexes.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
-
 
 # =============================================================================
 # Pose Stream Server Client (HTTP API for stackchan_follow_pose_stream)
@@ -171,13 +169,13 @@ class StreamConfig:
     led_stream_ws_port: int = 8772
 
 
-def get_pose_stream_client(config: Any) -> "PoseStreamClient":
+def get_pose_stream_client(config: Any) -> PoseStreamClient:
     """Get a PoseStreamClient from config."""
     url = getattr(config, "pose_stream_server_url", "http://127.0.0.1:8775")
     return PoseStreamClient(url)
 
 
-def get_led_stream_client(config: Any) -> "LEDStreamClient":
+def get_led_stream_client(config: Any) -> LEDStreamClient:
     """Get an LEDStreamClient from config."""
     url = getattr(config, "led_stream_server_url", "http://127.0.0.1:8773")
     return LEDStreamClient(url)

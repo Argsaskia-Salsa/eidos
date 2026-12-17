@@ -3,19 +3,19 @@ Tests for Generative FS Service
 """
 
 import json
-import pytest
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from generative_fs.generative_fs import (
+    FeatureFlag,
+    FeatureFlags,
+    FileTemplate,
+    FileType,
+    GenerationRequest,
     GenerativeFS,
     TemplateEngine,
-    FeatureFlags,
-    FeatureFlag,
-    FileType,
-    FileTemplate,
-    GenerationRequest,
-    GenerationResult,
 )
 
 

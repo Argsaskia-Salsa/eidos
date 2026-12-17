@@ -19,22 +19,16 @@ from autonomy_core.governance import (
     CheckResult,
     CheckStatus,
     ContractValidationResult,
-    ContractValidator,
     ContractViolationError,
-    FilterResult,
     FilterVerdict,
     Sheckley1Filter,
     Sheckley2Filter,
-    ThreeFilter,
     ThreeFilterResult,
     get_contract_validator,
     get_three_filter,
-    reset_contract_validator,
-    reset_three_filter,
 )
 from autonomy_core.governance.types import (
     ActionPlan,
-    ActionType,
     Effect,
     EffectType,
     FilterResultLegacy,  # re-export: moved to types.py (integration lane, Phase 2)

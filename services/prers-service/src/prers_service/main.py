@@ -6,19 +6,13 @@ MCP Server exposing PRERS assessment tools.
 
 from mcp.server.fastmcp import FastMCP
 
-from prers_service.config import PRERSConfig, load_config
+from prers_service.config import load_config
 from prers_service.prers import (
-    PRERSTestBattery,
-    PRERDimension,
-    PRERTestItem,
-    PRERProfile,
-    IRTModel,
-    ReliabilityAnalyzer,
     NormativeDatabase,
+    PRERDimension,
     PRERSDashboard,
-    run_prers_assessment,
-    get_prers_dashboard,
-    run_reliability_analysis,
+    PRERSTestBattery,
+    ReliabilityAnalyzer,
 )
 
 mcp = FastMCP("prers-service")
@@ -69,7 +63,6 @@ async def get_prers_dashboard_tool(agent_id: str = "autonomy_core") -> dict:
 @mcp.tool()
 async def run_reliability_analysis_tool(scores: list[list[float]]) -> dict:
     """Run reliability analysis on test scores."""
-    from prers_service.prers import ReliabilityAnalyzer
     analyzer = ReliabilityAnalyzer()
     alpha = analyzer.cronbach_alpha(scores)
     omega = analyzer.mcdonald_omega(scores)
@@ -84,7 +77,6 @@ async def run_reliability_analysis_tool(scores: list[list[float]]) -> dict:
 @mcp.tool()
 async def run_dif_analysis(item_scores: dict[str, list[float]], groups: dict[str, list[int]]) -> dict:
     """Run Differential Item Functioning analysis."""
-    from prers_service.prers import ReliabilityAnalyzer
     analyzer = ReliabilityAnalyzer()
     dif_results = analyzer.dif_analysis(item_scores, groups)
     return {
@@ -96,7 +88,6 @@ async def run_dif_analysis(item_scores: dict[str, list[float]], groups: dict[str
 @mcp.tool()
 async def update_norms(dimension: str, scores: list[float]) -> dict:
     """Update normative baselines with new sample."""
-    from prers_service.prers import PRERDimension, NormativeDatabase
     try:
         dim = PRERDimension(dimension)
     except ValueError:
@@ -114,7 +105,6 @@ async def update_norms(dimension: str, scores: list[float]) -> dict:
 @mcp.tool()
 async def generate_test_battery(dimension: str | None = None) -> dict:
     """Generate PRERS test battery for dimension(s)."""
-    from prers_service.prers import PRERSTestBattery, PRERDimension
     battery = PRERSTestBattery()
     if dimension:
         try:

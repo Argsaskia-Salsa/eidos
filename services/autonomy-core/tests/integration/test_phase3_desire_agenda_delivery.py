@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from eidos_shared.types import (
@@ -31,31 +31,30 @@ from eidos_shared.types import (
     SystemState,
 )
 
-from autonomy_core.agenda import AgendaAction, AgendaEngine, AgendaGoal, ActionType
+# future-letters imports
+from future_letters.config import FutureLettersConfig
+from future_letters.pipeline import DeliveryContext, DeliveryDecision, create_delivery_pipeline
+from future_letters.scheduler import create_teleological_scheduler
+
+from autonomy_core.agenda import ActionType, AgendaAction, AgendaEngine, AgendaGoal
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore
 from autonomy_core.desire import IntrinsicDesireEngine
-from autonomy_core.governance import GovernanceEngine
 from autonomy_core.goal import AutonomousGoalGenerator
 from autonomy_core.goal_monitor import GoalPursuitMonitor
-from autonomy_core.meaning import MeaningGenerationEngine
+from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     PredictLearnClient,
     ReflexdClient,
     TemporalStoreClient,
 )
+from autonomy_core.meaning import MeaningGenerationEngine
 from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector
 from autonomy_core.teleological_persistence import TeleologicalPersistence
 from autonomy_core.tick import create_core
-
-# future-letters imports
-from future_letters.config import FutureLettersConfig
-from future_letters.pipeline import DeliveryContext, DeliveryDecision, create_delivery_pipeline
-from future_letters.scheduler import create_teleological_scheduler
-
 
 # ============================================================================
 # FIXTURES & HELPERS

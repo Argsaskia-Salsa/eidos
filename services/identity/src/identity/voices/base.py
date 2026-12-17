@@ -4,8 +4,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
-from eidos_shared.types import CouplingType
 from eidos_shared.llm_gateway_client import SharedLLMGateway
+from eidos_shared.types import CouplingType
 
 
 @dataclass

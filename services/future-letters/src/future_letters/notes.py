@@ -9,9 +9,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import portalocker
+from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 from .config import FutureLettersConfig
-from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 
 def _get_notes_path(config: FutureLettersConfig) -> Path:
@@ -250,7 +250,7 @@ Write the letter now:"""
             )
         finally:
             await llm_gateway.close()
-    
+
     return await llm_gateway.complete(
         prompt=prompt,
         model_type="reasoning",

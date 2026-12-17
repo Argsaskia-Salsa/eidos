@@ -1,12 +1,11 @@
 """MCP Server wrapper for eidos-gateway LLMGateway."""
 
 import asyncio
-import json
 from typing import Any
 
 from fastmcp import FastMCP
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.responses import JSONResponse, Response
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from gateway import GatewayConfig, LLMGateway
 
@@ -172,7 +171,7 @@ async def run_mcp_server(port: int = 8768, host: str = "0.0.0.0") -> None:
     print(f"Eidos LLM Gateway MCP server starting on {host}:{port}")
     print(f"  Health: http://{host}:{port}/health")
     print(f"  Metrics: http://{host}:{port}/metrics")
-    print(f"  Tools: execute_action, execute_simple, execute_reasoning, complete, health_check")
+    print("  Tools: execute_action, execute_simple, execute_reasoning, complete, health_check")
 
     import uvicorn
     config_uvicorn = uvicorn.Config(app, host=host, port=port, log_level="info")

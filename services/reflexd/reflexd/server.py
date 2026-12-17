@@ -8,9 +8,9 @@ from pathlib import Path
 
 import aiohttp
 from aiohttp import web
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from jsonschema import ValidationError, validate
 
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from .gateway_client import get_gateway_client
 from .gateway_tools import GATEWAY_TOOLS
 from .registry import (
@@ -553,15 +553,7 @@ async def _event_processor() -> None:
                 await handle_inject_event("thinking_end", payload)
             elif event_type == "idle_tick":
                 await handle_inject_event("idle_tick", payload)
-            elif event_type in ("touch_tap", "touch_stroke", "touch_hold", "touch_double_tap", "touch_attention"):
-                await handle_inject_event(event_type, payload)
-            elif event_type in ("startle_sound", "startle_motion"):
-                await handle_inject_event(event_type, payload)
-            elif event_type in ("battery_low", "battery_critical", "battery_charging", "battery_full", "battery_update"):
-                await handle_inject_event(event_type, payload)
-            elif event_type in ("screen_on", "screen_off"):
-                await handle_inject_event(event_type, payload)
-            elif event_type in ("attention_idle", "user_interaction", "user_approached", "user_left"):
+            elif event_type in ("touch_tap", "touch_stroke", "touch_hold", "touch_double_tap", "touch_attention") or event_type in ("startle_sound", "startle_motion") or event_type in ("battery_low", "battery_critical", "battery_charging", "battery_full", "battery_update") or event_type in ("screen_on", "screen_off") or event_type in ("attention_idle", "user_interaction", "user_approached", "user_left"):
                 await handle_inject_event(event_type, payload)
             else:
                 logger.debug("Unhandled event type: %s", event_type)

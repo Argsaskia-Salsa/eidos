@@ -5,11 +5,11 @@ Fetches new arXiv papers, RSS feeds, generates hypotheses, and creates daily dig
 """
 
 import asyncio
-import httpx
 import json
-import os
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
+
+import httpx
 
 # Configuration
 CURIOSITY_MCP_URL = "http://localhost:8790/mcp"

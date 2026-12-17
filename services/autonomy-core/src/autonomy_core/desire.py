@@ -7,7 +7,6 @@ from enum import Enum
 from typing import Any, ClassVar
 
 from eidos_shared.types import (
-    CouplingType,
     GoalPriority,
     GoalSpec,
     SystemState,

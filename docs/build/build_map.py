@@ -61,13 +61,13 @@ EXIT_ERROR = 1
 # binary content. The viewer detects this and decompresses automatically.
 GRAPH_TAG_RE = re.compile(
     r'(<script id="graph-data" type="application/octet-stream">)(.*?)(</script>)',
-    re.S,
+    re.DOTALL,
 )
 
 # Legacy pattern for backward compatibility (if viewer hasn't been updated yet)
 LEGACY_GRAPH_TAG_RE = re.compile(
     r'(<script id="graph-data" type="application/json">)(.*?)(</script>)',
-    re.S,
+    re.DOTALL,
 )
 
 

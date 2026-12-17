@@ -5,8 +5,6 @@ Teleological Delivery Scheduler — Future-Letters Integration
 import hashlib
 import json
 from datetime import UTC, date, datetime, time, timedelta
-from pathlib import Path
-from typing import Any
 
 from eidos_shared.types import (
     DeliveryDecision,
@@ -43,7 +41,7 @@ class TeleologicalDeliveryScheduler:
         """Load scheduled deliveries from persistence file."""
         if self._persistence_path.exists():
             try:
-                with open(self._persistence_path, "r") as f:
+                with open(self._persistence_path) as f:
                     data = json.load(f)
                 self._scheduled_deliveries = [
                     ScheduledDelivery(

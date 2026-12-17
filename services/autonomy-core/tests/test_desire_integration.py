@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
-from eidos_shared.types import SystemState, StressSource
+from eidos_shared.types import StressSource, SystemState
 
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesire, IntrinsicDesireEngine, IntrinsicDesireType
@@ -125,19 +125,18 @@ class TestDesireGenerationIntegration:
     def test_future_letters_integration_writes_to_notes(self, engine, realistic_system_state):
         """Desires should be written to notes.md via future_letters integration."""
         # Mock the future_letters modules to avoid dependency chain
-        import sys
         from unittest.mock import MagicMock
-        
+
         mock_config = MagicMock()
         mock_config.notes_path = "/tmp/test_notes.md"
-        
+
         mock_future_letters_config = MagicMock()
         mock_future_letters_config.FutureLettersConfig = MagicMock(return_value=mock_config)
-        
+
         mock_future_letters_notes = MagicMock()
         mock_append_letter = MagicMock()
         mock_future_letters_notes.append_letter = mock_append_letter
-        
+
         # Patch sys.modules before the import happens
         with patch.dict('sys.modules', {
             'future_letters': MagicMock(),

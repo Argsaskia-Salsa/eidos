@@ -18,7 +18,6 @@ import importlib
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from reflexd.registry import clear, get_handler
 
 

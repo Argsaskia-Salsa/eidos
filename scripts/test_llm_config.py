@@ -3,10 +3,9 @@
 Test script to verify LLM configuration using current .env settings.
 Does not expose API keys - uses them directly from environment.
 """
+import asyncio
 import os
 import sys
-import asyncio
-import argparse
 from pathlib import Path
 
 # Default path to .env file (can be overridden via CLI arg or env var)
@@ -104,36 +103,35 @@ async def test_litellm():
     print(f"Base URL: {base_url}")
 
     try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": model,
-                    "messages": [{"role": "user", "content": "Say 'hello' in one word"}],
-                    "max_tokens": 10,
-                    "temperature": 0
-                },
-                timeout=aiohttp.ClientTimeout(total=30)
-            ) as resp:
-                if resp.status != 200:
-                    text = await resp.text()
-                    print(f"❌ FAILED: HTTP {resp.status}: {text}")
-                    return False
+        async with aiohttp.ClientSession() as session, session.post(
+            f"{base_url}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": "Say 'hello' in one word"}],
+                "max_tokens": 10,
+                "temperature": 0
+            },
+            timeout=aiohttp.ClientTimeout(total=30)
+        ) as resp:
+            if resp.status != 200:
+                text = await resp.text()
+                print(f"❌ FAILED: HTTP {resp.status}: {text}")
+                return False
 
-                data = await resp.json()
-                print(f"DEBUG response keys: {list(data.keys())}")
-                choice = data["choices"][0]
-                message = choice["message"]
-                content = message.get("content") or message.get("reasoning_content")
-                if content is None:
-                    print(f"❌ FAILED: No content or reasoning_content, full response: {data}")
-                    return False
-                print(f"✅ SUCCESS: {content.strip()}")
-                return True
+            data = await resp.json()
+            print(f"DEBUG response keys: {list(data.keys())}")
+            choice = data["choices"][0]
+            message = choice["message"]
+            content = message.get("content") or message.get("reasoning_content")
+            if content is None:
+                print(f"❌ FAILED: No content or reasoning_content, full response: {data}")
+                return False
+            print(f"✅ SUCCESS: {content.strip()}")
+            return True
 
     except Exception as e:
         print(f"❌ FAILED: {type(e).__name__}: {e}")

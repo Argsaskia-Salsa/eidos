@@ -3,12 +3,10 @@ Unit tests for StreamRegistry base class.
 """
 
 import tempfile
-import sys
 from pathlib import Path
 
 import pytest
-
-from reflexd.streams.base.registry import StreamRegistry, SpecProtocol
+from reflexd.streams.base.registry import SpecProtocol, StreamRegistry
 
 
 class DummySpec:
@@ -104,24 +102,20 @@ def test_load_custom_creates_directory():
 @pytest.mark.skip(reason="Module import fails due to sys.path pollution from integration tests; covered by integration tests")
 def test_load_custom_loads_valid_module(tmp_path):
     """Test loading a valid custom module."""
-    pass
 
 
 @pytest.mark.skip(reason="Module import fails due to sys.path pollution from integration tests; covered by integration tests")
 def test_load_custom_hot_reload(tmp_path):
     """Test that load_custom correctly reloads modules (fixes double-reload bug)."""
-    pass
 
 
 @pytest.mark.skip(reason="Module import fails due to sys.path pollution from integration tests; covered by integration tests")
 def test_reload_all_merges_custom_over_builtin(tmp_path):
     """Test that custom patterns override builtins with same name."""
-    pass
 
 
 def test_spec_protocol_structural_typing():
     """Test that SpecProtocol works with structural typing (no inheritance)."""
-    from typing import Protocol
     
     class PlainObject:
         name = "plain"

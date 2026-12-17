@@ -2,21 +2,22 @@
 Tests for Temporal Dream Integration.
 """
 
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
-from datetime import datetime, UTC
 
 from autonomy_core.temporal_dream import (
-    TemporalStoreConfig,
+    DreamCycleTemporalIntegration,
     DreamEvent,
     TemporalEventStoreClient,
-    DreamCycleTemporalIntegration,
+    TemporalStoreConfig,
 )
 
 
 class TestTemporalStoreConfig:
     """Tests for TemporalStoreConfig."""
-    
+
     def test_default_config(self):
         """Test default configuration values."""
         config = TemporalStoreConfig()
@@ -30,7 +31,7 @@ class TestTemporalStoreConfig:
 
 class TestDreamEvent:
     """Tests for DreamEvent."""
-    
+
     def test_event_creation(self):
         """Test creating a dream event."""
         event = DreamEvent(
@@ -50,7 +51,7 @@ class TestDreamEvent:
 
 class TestTemporalEventStoreClient:
     """Tests for TemporalEventStoreClient."""
-    
+
     @pytest.fixture
     def config(self):
         return TemporalStoreConfig(
@@ -58,30 +59,30 @@ class TestTemporalEventStoreClient:
             batch_size=2,
             flush_interval_seconds=1.0,
         )
-    
+
     @pytest.fixture
     def client(self, config):
         return TemporalEventStoreClient(config)
-    
+
     @pytest.mark.asyncio
     async def test_start_stop(self, client):
         """Test starting and stopping client."""
         await client.start()
         assert client._running is True
         assert client._client is not None
-        
+
         await client.stop()
         assert client._running is False
-    
+
     @pytest.mark.asyncio
     async def test_record_event_buffers(self, client):
         """Test events are buffered and flush on batch size."""
         await client.start()
-        
+
         # Mock the HTTP client to avoid actual network calls
         client._client = AsyncMock()
         client._client.post = AsyncMock()
-        
+
         event1 = DreamEvent(
             event_id="1", event_type="test", timestamp=datetime.now(UTC),
             cycle_number=1, payload={}
@@ -90,31 +91,31 @@ class TestTemporalEventStoreClient:
             event_id="2", event_type="test", timestamp=datetime.now(UTC),
             cycle_number=1, payload={}
         )
-        
+
         await client.record_event(event1)
         assert len(client._buffer) == 1
-        
+
         await client.record_event(event2)
         # Should trigger flush at batch_size=2
         assert len(client._buffer) == 0
-        
+
         await client.stop()
-    
+
     @pytest.mark.asyncio
     async def test_record_event_no_auto_flush(self, client):
         """Test events buffer until batch size."""
         await client.start()
-        
+
         event = DreamEvent(
             event_id="1", event_type="test", timestamp=datetime.now(UTC),
             cycle_number=1, payload={}
         )
-        
+
         await client.record_event(event)
         assert len(client._buffer) == 1
-        
+
         await client.stop()
-    
+
     @pytest.mark.asyncio
     async def test_flush_buffer_empty(self, client):
         """Test flushing empty buffer does nothing."""
@@ -125,7 +126,7 @@ class TestTemporalEventStoreClient:
 
 class TestDreamCycleTemporalIntegration:
     """Tests for DreamCycleTemporalIntegration."""
-    
+
     @pytest.fixture
     def mock_dream_cycle(self):
         """Create a mock DreamCycle."""
@@ -134,7 +135,7 @@ class TestDreamCycleTemporalIntegration:
         dream.soul_manager = MagicMock()
         dream.bicameral = MagicMock()
         dream._cycle_counter = 0
-        
+
         # Mock NREM phase result
         nrem_result = MagicMock()
         nrem_result.phi_result = MagicMock()
@@ -143,14 +144,14 @@ class TestDreamCycleTemporalIntegration:
         nrem_result.phi_result.computation_time_ms = 5.0
         nrem_result.duration_ms = 10.0
         nrem_result.success = True
-        
+
         # Mock REM phase result
         rem_result = MagicMock()
         rem_result.mice_explored = 0
         rem_result.concepts_crystallized = 0
         rem_result.duration_ms = 5.0
         rem_result.success = True
-        
+
         dream._run_nrem_phase = AsyncMock(return_value=nrem_result)
         dream._run_rem_phase = AsyncMock(return_value=rem_result)
         dream._apply_phi_feedback = AsyncMock()
@@ -161,40 +162,40 @@ class TestDreamCycleTemporalIntegration:
         dream._generate_identity_md = AsyncMock(return_value="# Identity")
         dream._compact_future_letters = AsyncMock()
         dream._retain_dream_results = AsyncMock()
-        
+
         return dream
-    
+
     @pytest.mark.asyncio
     async def test_integration_creation(self, mock_dream_cycle):
         """Test creating integration."""
         config = TemporalStoreConfig()
         client = TemporalEventStoreClient(config)
-        
+
         integration = DreamCycleTemporalIntegration(mock_dream_cycle, client)
-        
+
         assert integration.dream_cycle == mock_dream_cycle
         assert integration.temporal_client == client
         assert integration._cycle_counter == 0
-    
+
     @pytest.mark.asyncio
     async def test_run_dream_cycle_with_temporal(self, mock_dream_cycle):
         """Test running dream cycle with temporal logging."""
         config = TemporalStoreConfig()
         client = TemporalEventStoreClient(config)
-        
+
         integration = DreamCycleTemporalIntegration(mock_dream_cycle, client)
-        
+
         # Mock the temporal client's record_event
         client.record_event = AsyncMock()
-        
+
         result = await integration.run_dream_cycle_with_temporal()
-        
+
         # Verify cycle counter incremented
         assert integration._cycle_counter == 1
-        
+
         # Verify events were recorded
         assert client.record_event.call_count >= 4  # start, nrem, rem, complete at minimum
-        
+
         # Verify result structure
         assert result is not None
         assert hasattr(result, 'mice_explored')

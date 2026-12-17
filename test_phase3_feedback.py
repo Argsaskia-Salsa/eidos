@@ -4,20 +4,18 @@ Phase 3 Integration Test: PRERS ↔ Φ Feedback Loop
 """
 import asyncio
 import sys
+
 sys.path.insert(0, '/home/erika/projects/eidos/services/autonomy-core/src')
 sys.path.insert(0, '/home/erika/projects/eidos/services/identity/src')
 
-import numpy as np
-from autonomy_core.phi_monitor import PhiMonitor, PhiResult
 from autonomy_core.phi_feedback_gate import (
     PhiFeedbackConfig,
-    compute_phi_feedback,
     apply_phi_feedback,
+    compute_phi_feedback,
 )
-from identity.dream import DreamCycle
+from autonomy_core.phi_monitor import PhiResult
 from identity.config import IdentityConfig
-from identity.soul import SoulManager
-import numpy as np
+from identity.dream import DreamCycle
 
 
 class MockStateVector:
@@ -192,5 +190,5 @@ async def test_feedback_integration():
 
 if __name__ == '__main__':
     import asyncio
-    import numpy as np
+
     asyncio.run(test_feedback_integration())

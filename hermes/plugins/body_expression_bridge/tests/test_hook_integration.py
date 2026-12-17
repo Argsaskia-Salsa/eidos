@@ -3,9 +3,10 @@
 import threading
 from unittest.mock import MagicMock, patch
 
-import body_expression_bridge as bb
 import pytest
 from aiohttp import web
+
+import body_expression_bridge as bb
 
 pytestmark = pytest.mark.order(4)
 

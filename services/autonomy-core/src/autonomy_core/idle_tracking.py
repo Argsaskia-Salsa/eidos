@@ -27,8 +27,9 @@ the persisted ``StateVector`` (``ethical_A_O_idle_hours`` /
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from typing import Any, Callable, Iterable
+from typing import Any
 
 # Canonical coupling/motive ids whose idle hours are tracked (GAP1-P0-2).
 TRACKED_MOTIVES: tuple[str, ...] = ("ethical_A_O", "strategic_A_W")
@@ -53,7 +54,7 @@ class IdleHoursTracker:
         """
         self._now = now_fn or (lambda: datetime.now(UTC))
         self._last_update: datetime = self._ensure_aware(self._now())
-        self._idle_hours: dict[str, float] = {m: 0.0 for m in TRACKED_MOTIVES}
+        self._idle_hours: dict[str, float] = dict.fromkeys(TRACKED_MOTIVES, 0.0)
         self._last_fired: dict[str, datetime] = {}
 
     @staticmethod

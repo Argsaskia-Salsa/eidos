@@ -137,7 +137,7 @@ class BaseMCPClient:
         """Perform MCP initialize handshake if not done."""
         if self._initialized:
             return
-        
+
         payload = {
             "jsonrpc": "2.0",
             "method": "initialize",
@@ -154,10 +154,10 @@ class BaseMCPClient:
             headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
         )
         resp.raise_for_status()
-        
+
         # Extract session ID from headers
         self._session_id = resp.headers.get("mcp-session-id")
-        
+
         # Send initialized notification
         init_payload = {
             "jsonrpc": "2.0",
@@ -168,7 +168,7 @@ class BaseMCPClient:
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
         await self._client.post(f"{self.base_url}/mcp", json=init_payload, headers=headers)
-        
+
         self._initialized = True
 
     @retry(
@@ -182,7 +182,7 @@ class BaseMCPClient:
     async def _do_call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Call MCP tool via JSON-RPC."""
         await self._ensure_initialized()
-        
+
         payload = {
             "jsonrpc": "2.0",
             "method": "tools/call",
@@ -192,14 +192,14 @@ class BaseMCPClient:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
-        
+
         resp = await self._client.post(
             f"{self.base_url}/mcp",
             json=payload,
             headers=headers,
         )
         resp.raise_for_status()
-        
+
         # Handle SSE response
         for line in resp.text.split('\n'):
             if line.startswith('data: '):
@@ -211,7 +211,7 @@ class BaseMCPClient:
                     return data['result']['structuredContent']
                 if 'error' in data:
                     raise Exception(f"MCP error: {data['error']}")
-        
+
         raise Exception(f"Unexpected response format: {resp.text[:200]}")
 
     async def health_check(self) -> bool:

@@ -8,12 +8,11 @@ import asyncio
 import json
 import logging
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Optional
+from typing import Any
 
 import httpx
-import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -45,21 +44,21 @@ class TemporalEventStoreClient:
 
     def __init__(self, config: TemporalStoreConfig = None):
         self.config = config or TemporalStoreConfig()
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client: httpx.AsyncClient | None = None
         self._buffer: list[DreamEvent] = []
-        self._flush_task: Optional[asyncio.Task] = None
+        self._flush_task: asyncio.Task | None = None
         self._running = False
-        self._session_id: Optional[str] = None
+        self._session_id: str | None = None
 
     async def start(self) -> None:
         """Start the client and background flush task."""
         self._client = httpx.AsyncClient(timeout=self.config.timeout_seconds)
         self._running = True
         self._flush_task = asyncio.create_task(self._periodic_flush())
-        
+
         # Initialize MCP session
         await self._initialize_mcp_session()
-        
+
         logger.info("TemporalEventStoreClient started")
 
     async def _initialize_mcp_session(self) -> None:
@@ -176,10 +175,10 @@ class TemporalEventStoreClient:
 
     async def query_cycle_history(
         self,
-        cycle_number: Optional[int] = None,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None,
-        event_types: Optional[list[str]] = None,
+        cycle_number: int | None = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        event_types: list[str] | None = None,
         limit: int = 100,
     ) -> list[DreamEvent]:
         """Query dream cycle history via MCP query_facts tool."""
@@ -220,10 +219,10 @@ class TemporalEventStoreClient:
                 headers=headers
             )
             resp.raise_for_status()
-            
+
             # Parse SSE response
             content = resp.text
-            
+
             # Extract JSON from SSE format: "event: message\r\ndata: {...}\r\n\r\n"
             data = None
             for line in content.split('\n'):
@@ -233,7 +232,7 @@ class TemporalEventStoreClient:
                         break
                     except json.JSONDecodeError:
                         continue
-            
+
             if data is None:
                 # Try parsing as plain JSON
                 try:
@@ -241,10 +240,10 @@ class TemporalEventStoreClient:
                 except json.JSONDecodeError:
                     logger.error(f"Failed to parse response: {content[:200]}")
                     return []
-            
+
             # Parse results from MCP response
             result = data.get("result", {})
-            
+
             # Handle different response structures
             if isinstance(result, dict):
                 # Structured content from FastMCP
@@ -254,14 +253,14 @@ class TemporalEventStoreClient:
                 facts = result
             else:
                 facts = []
-            
+
             events = []
             for fact in facts:
                 # Parse fact back to DreamEvent
                 content = fact.get("content", "")
                 tags = fact.get("tags", [])
                 occurred_at = fact.get("occurred_at")
-                
+
                 # Extract event type and cycle from tags
                 event_type = "unknown"
                 cycle_number = 0
@@ -273,12 +272,12 @@ class TemporalEventStoreClient:
                             pass
                     elif tag not in ("dream_cycle",):
                         event_type = tag
-                
+
                 try:
                     timestamp = datetime.fromisoformat(occurred_at) if occurred_at else datetime.now(UTC)
                 except (ValueError, TypeError):
                     timestamp = datetime.now(UTC)
-                
+
                 events.append(DreamEvent(
                     event_id=fact.get("fact_id", str(uuid.uuid4())),
                     event_type=event_type,
@@ -287,19 +286,19 @@ class TemporalEventStoreClient:
                     payload={"content": content},
                     metadata={"tags": tags},
                 ))
-            
+
             return events
         except Exception as e:
             logger.error(f"Query failed: {e}")
             return []
 
-    async def get_cycle_summary(self, cycle_number: int) -> Optional[dict]:
+    async def get_cycle_summary(self, cycle_number: int) -> dict | None:
         """Get complete summary of a dream cycle."""
         events = await self.query_cycle_history(cycle_number=cycle_number, limit=1000)
-        
+
         if not events:
             return None
-        
+
         summary = {
             "cycle_number": cycle_number,
             "events": [],
@@ -310,14 +309,14 @@ class TemporalEventStoreClient:
             "concepts_crystallized": 0,
             "feedback_applied": [],
         }
-        
+
         for event in events:
             summary["events"].append({
                 "type": event.event_type,
                 "timestamp": event.timestamp.isoformat(),
                 "payload": event.payload,
             })
-            
+
             if event.event_type == "nrem_phase":
                 summary["nrem_phase"] = event.payload
             elif event.event_type == "rem_phase":
@@ -329,16 +328,16 @@ class TemporalEventStoreClient:
                 summary["concepts_crystallized"] = event.payload.get("concepts_crystallized", 0)
             elif event.event_type == "phi_feedback":
                 summary["feedback_applied"].append(event.payload)
-        
+
         return summary
-    
+
     async def get_phi_trend(self, cycles: int = 10) -> list[dict]:
         """Get Φ trend over recent cycles."""
         events = await self.query_cycle_history(
             event_types=["phi_result", "nrem_phase"],
             limit=cycles * 2,
         )
-        
+
         trends = []
         for event in events:
             if event.event_type in ("phi_result", "nrem_phase") and "phi" in event.payload:
@@ -347,7 +346,7 @@ class TemporalEventStoreClient:
                     "phi": event.payload["phi"],
                     "timestamp": event.timestamp.isoformat(),
                 })
-        
+
         # Sort by cycle number
         trends.sort(key=lambda x: x["cycle_number"])
         return trends[-cycles:]
@@ -357,9 +356,9 @@ async def create_temporal_integration(dream_cycle, config: TemporalStoreConfig =
     """Create and start temporal integration."""
     temporal_client = TemporalEventStoreClient(config)
     await temporal_client.start()
-    
+
     integration = DreamCycleTemporalIntegration(dream_cycle, temporal_client)
-    
+
     return integration, temporal_client
 
 

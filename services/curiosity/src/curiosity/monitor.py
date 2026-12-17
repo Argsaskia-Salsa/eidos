@@ -10,7 +10,6 @@ import logging
 import re
 import time
 from pathlib import Path
-from typing import Any, Optional
 
 from aiohttp import web
 
@@ -33,7 +32,7 @@ class CuriosityMonitorServer:
         self.port = port
         self.mcp_url = mcp_url
         self.app = web.Application()
-        self._mcp_session_id: Optional[str] = None
+        self._mcp_session_id: str | None = None
         self._start_time = time.time()
         self._setup_routes()
 
@@ -123,14 +122,14 @@ class CuriosityMonitorServer:
                             if 'error' in data:
                                 return {"error": data['error']}
                     return {"error": "No valid response"}
-                
+
                 # Session expired or invalid - re-initialize and retry once
                 if resp.status_code in (401, 404) and attempt == 0:
                     logger.warning(f"MCP session expired (HTTP {resp.status_code}), re-initializing...")
                     self._mcp_session_id = None
                     await self._initialize_session()
                     continue
-                
+
                 return {"error": f"HTTP {resp.status_code}: {resp.text}"}
 
         return {"error": "Max retries exceeded"}
@@ -138,8 +137,7 @@ class CuriosityMonitorServer:
     async def _initialize_session(self) -> None:
         """Initialize MCP session with curiosity daemon."""
         import httpx
-        import re
-        
+
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.post(
                 self.mcp_url,

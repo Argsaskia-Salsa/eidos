@@ -5,16 +5,20 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-from autonomy_core.core import AutonomousCore, TickResult
-from autonomy_core.state import StateVector
+from autonomy_core.core import TickResult
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     PredictLearnClient,
     ReflexdClient,
 )
+from autonomy_core.state import StateVector
 from autonomy_core.tick import create_core
-from eidos_shared.types import ApperceptionResult, ApperceptionMode, PreventivePlan, SystemState, StressSource
+from eidos_shared.types import (
+    ApperceptionMode,
+    ApperceptionResult,
+    PreventivePlan,
+    StressSource,
+)
 
 
 class TestFullTickCycle:

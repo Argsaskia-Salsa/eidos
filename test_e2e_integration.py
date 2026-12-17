@@ -6,34 +6,30 @@ Tests the complete pipeline: Tick → Dream Cycle → Temporal Store → Monitor
 
 import asyncio
 import sys
-import os
 from pathlib import Path
-from datetime import datetime, UTC
 
 sys.path.insert(0, '/home/erika/projects/eidos/services/autonomy-core/src')
 sys.path.insert(0, '/home/erika/projects/eidos/services/identity/src')
 
-import numpy as np
-from datetime import datetime, UTC
 
-from autonomy_core.config import AutonomyConfig, load_config
-from autonomy_core.state import create_state_vector
-from autonomy_core.core import AutonomousCore
 from autonomy_core.agenda import AgendaEngine
+from autonomy_core.config import AutonomyConfig, load_config
+from autonomy_core.core import AutonomousCore
 from autonomy_core.desire import IntrinsicDesireEngine
-from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.stress import StressDetector
 from autonomy_core.mcp_client import (
-    ApperceptionClient, CuriosityClient, PredictLearnClient, 
-    ReflexdClient, TemporalStoreClient
+    ApperceptionClient,
+    CuriosityClient,
+    PredictLearnClient,
+    ReflexdClient,
+    TemporalStoreClient,
 )
-
-from identity.dream import DreamCycle
+from autonomy_core.motive import MotiveHierarchy
+from autonomy_core.state import create_state_vector
+from autonomy_core.stress import StressDetector
+from autonomy_core.temporal_dream import TemporalStoreConfig, create_temporal_integration
 from identity.config import IdentityConfig
-from autonomy_core.temporal_dream import create_temporal_integration, TemporalStoreConfig
-
-from autonomy_core.metrics import REGISTRY, TICK_COUNT, TICK_DURATION
+from identity.dream import DreamCycle
 from prometheus_client import generate_latest
 
 
@@ -118,7 +114,6 @@ async def test_full_e2e_pipeline():
         # Check metrics are being recorded
         if i == 4:
             # Check Prometheus metrics
-            from autonomy_core.metrics import TICK_COUNT, TICK_DURATION, TICK_STRESS, TICK_COHERENCE, ACTIVE_GOALS
             output = generate_latest()
             if b'eidos_autonomy_tick_total' in output:
                 print('   ✅ Prometheus metrics recorded')
@@ -135,7 +130,7 @@ async def test_full_e2e_pipeline():
     print('   Running dream cycle...')
     dream_result = await integration.run_dream_cycle_with_temporal()
     
-    print(f'   Dream Cycle Results:')
+    print('   Dream Cycle Results:')
     print(f'   - mice_explored: {dream_result.mice_explored}')
     print(f'   - concepts_crystallized: {dream_result.concepts_crystallized}')
     print(f'   - phi: {dream_result.phi_result.phi if dream_result.phi_result else "N/A"}')
@@ -150,7 +145,7 @@ async def test_full_e2e_pipeline():
     # Get cycle summary
     summary = await temporal_client.get_cycle_summary(1)
     if summary:
-        print(f'\n   Cycle 1 Summary:')
+        print('\n   Cycle 1 Summary:')
         print(f'   - NREM phase: phi={summary["nrem_phase"].get("phi", "N/A") if summary["nrem_phase"] else "N/A"}')
         print(f'   - REM phase: mice={summary["rem_phase"].get("mice_explored", "N/A") if summary["rem_phase"] else "N/A"}')
         print(f'   - Mice explored: {summary["mice_explored"]}')
@@ -239,5 +234,4 @@ async def test_full_e2e_pipeline():
 
 
 if __name__ == '__main__':
-    import aiohttp
     asyncio.run(test_full_e2e_pipeline())

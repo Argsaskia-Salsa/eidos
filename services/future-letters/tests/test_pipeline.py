@@ -342,7 +342,7 @@ async def test_pipeline_run_failure_notes_writer(config, scheduler, sample_decis
     """Pipeline stops and reports failure when a step raises."""
 
     def failing_writer(cfg, letter):
-        raise IOError("disk on fire")
+        raise OSError("disk on fire")
 
     test_pipeline = create_delivery_pipeline(
         config, scheduler,

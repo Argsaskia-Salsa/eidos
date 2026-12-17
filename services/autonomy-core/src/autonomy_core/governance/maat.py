@@ -12,23 +12,20 @@ Coupling Architecture v2 — T4.4
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
-from autonomy_core.governance.three_filter import ThreeFilter, get_three_filter
-from autonomy_core.governance.contract_validator import ContractValidator, get_contract_validator
-from autonomy_core.governance.invariants import (
-    InvariantRegistry,
-    InvariantEnforcer,
-    get_invariant_registry,
-    get_invariant_enforcer,
-)
 from autonomy_core.governance.component_contract import (
     ComponentContractRegistry,
     ComponentContractValidator,
-    get_component_registry,
-    get_component_validator,
 )
+from autonomy_core.governance.contract_validator import ContractValidator
+from autonomy_core.governance.invariants import (
+    InvariantEnforcer,
+    InvariantRegistry,
+)
+from autonomy_core.governance.three_filter import ThreeFilter
 
 logger = logging.getLogger(__name__)
 

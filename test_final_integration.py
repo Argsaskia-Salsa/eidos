@@ -4,17 +4,17 @@ Final integration test for Phase 1 + Phase 2 completion.
 """
 import asyncio
 import sys
+
 sys.path.insert(0, '/home/erika/projects/eidos/services/autonomy-core/src')
 sys.path.insert(0, '/home/erika/projects/eidos/services/identity/src')
 
 import numpy as np
+from autonomy_core.llm_cost_tracker import CostBudget, LLMCostTracker
 from autonomy_core.phi_monitor import PhiMonitor
-from autonomy_core.simulation.shadow_simulator import ShadowSimulator, SimulationConfig
-from autonomy_core.llm_cost_tracker import LLMCostTracker, CostBudget
-from identity.dream import DreamCycle
+from autonomy_core.simulation.shadow_simulator import ShadowSimulator
 from identity.config import IdentityConfig
+from identity.dream import DreamCycle
 from identity.soul import SoulManager
-import numpy as np
 
 
 async def main():
@@ -48,7 +48,6 @@ async def main():
     assert result['terminated_reason'] == 'completed'
 
     # 4. Cost Tracker
-    from autonomy_core.llm_cost_tracker import LLMCostTracker, CostBudget
     import os
     # Clear any existing data BEFORE creating tracker
     if os.path.exists('/tmp/final_test_integration.jsonl'):
@@ -74,7 +73,7 @@ async def main():
     print('Budget enforcement: OK')
 
     # Budget affordability
-    from autonomy_core.llm_cost_tracker import LLMCostTracker, CostBudget
+    from autonomy_core.llm_cost_tracker import CostBudget, LLMCostTracker
     if os.path.exists('/tmp/test_afford_integration.jsonl'):
         os.unlink('/tmp/test_afford_integration.jsonl')
     tracker2 = LLMCostTracker(budget=CostBudget(daily_limit_usd=0.01), storage_path='/tmp/test_afford_integration.jsonl')
@@ -89,7 +88,6 @@ async def main():
     print(f'Full Dream Cycle: phi={result.phi_result.phi if result.phi_result else None:.4f}, mice={result.mice_explored}, crystallized={result.concepts_crystallized}')
 
     # Check SOUL.md
-    from identity.soul import SoulManager
     soul = SoulManager(IdentityConfig())
     soul.load()
     print(f'SOUL.md irreducible_core count: {len(soul._irreducible_core)}')
@@ -102,5 +100,6 @@ async def main():
 
 if __name__ == '__main__':
     import asyncio
+
     import numpy as np
     asyncio.run(main())

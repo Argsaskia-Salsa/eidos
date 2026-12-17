@@ -40,7 +40,7 @@ import subprocess
 import sys
 import traceback
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -111,11 +111,11 @@ MAX_FUNCS_PER_MODULE = 20
 
 def node_id(kind: str, path: str) -> str:
     """Stable 12-hex id of (type, path) — rebuilds are diff-stable (§4)."""
-    return hashlib.sha1(f"{kind}\x1f{path}".encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha1(f"{kind}\x1f{path}".encode()).hexdigest()[:12]
 
 
 def iso_z(timestamp: float) -> str:
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
+    return datetime.fromtimestamp(timestamp, tz=UTC).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -718,7 +718,7 @@ class Scanner:
         collected.sort(key=lambda t: (t[0], t[1]))
         budget = max(0, min(CALLS_EDGE_BUDGET,
                             TOTAL_EDGE_BUDGET - len(self.edges)))
-        if len(collected) > budget and budget > 0:
+        if len(collected) > budget > 0:
             step = len(collected) / budget
             collected = [collected[int(i * step)] for i in range(budget)]
             self.warnings.append(
@@ -1010,9 +1010,7 @@ class Scanner:
                     imp += 15.0
 
             label = node["label"]
-            if ntype != "function" and len(label) >= 4 and label in doc_text:
-                imp += 5.0
-            elif path in doc_text:
+            if ntype != "function" and len(label) >= 4 and label in doc_text or path in doc_text:
                 imp += 5.0
 
             node["importance"] = round(max(0.0, min(100.0, imp)), 1)
@@ -1200,7 +1198,7 @@ class Scanner:
 
         meta = {
             "schema_version": SCHEMA_VERSION,
-            "generated_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "generated_at": datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "generator": GENERATOR,
             "root": str(self.root),
             "node_count": len(nodes_out),

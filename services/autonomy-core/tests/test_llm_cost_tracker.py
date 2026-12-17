@@ -2,20 +2,19 @@
 Tests for LLMCostTracker - Cost model validation for Dream Cycle v2.
 """
 
-import pytest
-import numpy as np
-import asyncio
-import tempfile
 import os
-from datetime import UTC, datetime, timedelta
+import tempfile
+from datetime import UTC, datetime
+
+import pytest
 
 from autonomy_core.llm_cost_tracker import (
-    LLMCostTracker,
+    BudgetExceededError,
     CostBudget,
     CostReport,
     LLMCallRecord,
+    LLMCostTracker,
     estimate_cost,
-    BudgetExceededError,
 )
 
 
@@ -70,8 +69,6 @@ class TestCostEstimation:
 
 def _make_fresh_tracker():
     """Helper to create a fresh tracker for each test."""
-    import tempfile
-    import os
     tmpfile = tempfile.NamedTemporaryFile(suffix='.jsonl', delete=False)
     tmpfile.close()
     tracker = LLMCostTracker(
@@ -97,7 +94,7 @@ class TestLLMCostTracker:
                 endpoint="openrouter",
                 success=True
             )
-            
+
             assert isinstance(record, LLMCallRecord)
             assert record.model == "anthropic/claude-3.5-sonnet"
             assert record.provider == "anthropic"
@@ -125,7 +122,7 @@ class TestLLMCostTracker:
                 success=False,
                 error="Rate limit exceeded"
             )
-            
+
             assert record.success is False
             assert record.error == "Rate limit exceeded"
             assert record.cost_usd > 0  # Still counts cost
@@ -157,12 +154,12 @@ class TestLLMCostTracker:
                 endpoint="openrouter",
                 success=True
             )
-            
+
             # Check daily cost
             today = datetime.now(UTC).strftime("%Y-%m-%d")
             daily_cost = tracker.get_daily_cost()
             assert daily_cost > 0
-            
+
             # Check cost report
             report = tracker.get_cost_report(days=1)
             assert report.total_calls == 2
@@ -187,9 +184,9 @@ class TestLLMCostTracker:
                 endpoint="openrouter",
                 success=True
             )
-            
+
             report = tracker.get_cost_report(days=1)
-            
+
             assert isinstance(report, CostReport)
             assert report.total_calls == 1
             assert report.total_cost_usd > 0
@@ -211,7 +208,7 @@ class TestLLMCostTracker:
         try:
             # Set very low budget
             tracker.budget.daily_limit_usd = 0.001
-            
+
             # This should exceed budget
             with pytest.raises(BudgetExceededError):
                 tracker.record_call(
@@ -234,10 +231,10 @@ class TestLLMCostTracker:
         tracker, tmpfile = _make_fresh_tracker()
         try:
             tracker.budget.daily_limit_usd = 0.01  # 1 cent daily limit
-            
+
             # Should afford small call
             assert tracker.can_afford_call("openai/gpt-4o-mini", 100, 50) is True
-            
+
             # Should not afford large call
             assert tracker.can_afford_call("anthropic/claude-3.5-sonnet", 10000, 5000) is False
         finally:
@@ -259,9 +256,9 @@ class TestLLMCostTracker:
                 endpoint="openrouter",
                 success=True
             )
-            
+
             status = tracker.get_budget_status()
-            
+
             assert "daily_cost_usd" in status
             assert "daily_limit_usd" in status
             assert "daily_utilization_pct" in status
@@ -289,9 +286,9 @@ class TestLLMCostTracker:
                 endpoint="openrouter",
                 success=True
             )
-            
+
             report = tracker.get_cost_report(days=7)
-            
+
             assert report.projected_daily_cost >= 0
             assert report.projected_monthly_cost >= 0
             assert report.projected_monthly_cost >= report.projected_daily_cost
@@ -308,25 +305,24 @@ class TestCostTrackerIntegration:
     @pytest.mark.asyncio
     async def test_dream_cycle_cost_tracking(self):
         """Test cost tracking during dream cycle."""
-        from autonomy_core.llm_cost_tracker import LLMCostTracker, CostBudget
-        from autonomy_core.phi_monitor import PhiMonitor
-        from autonomy_core.simulation.shadow_simulator import ShadowSimulator, SimulationConfig
-        from identity.dream import DreamCycle
         from identity.config import IdentityConfig
-        import numpy as np
-        
+        from identity.dream import DreamCycle
+
+        from autonomy_core.llm_cost_tracker import CostBudget, LLMCostTracker
+        from autonomy_core.simulation.shadow_simulator import ShadowSimulator
+
         tracker = LLMCostTracker(
             budget=CostBudget(daily_limit_usd=5.0, monthly_limit_usd=100.0),
             storage_path="/tmp/test_dream_costs.jsonl"
         )
-        
+
         # Simulate dream cycle with cost tracking
         config = IdentityConfig()
         dream = DreamCycle(config)
-        
+
         # Track NREM phase (no LLM calls in current implementation)
         nrem_result = await DreamCycle(IdentityConfig())._run_nrem_phase()
-        
+
         # Track REM phase with ShadowSimulator
         sim = ShadowSimulator()
         result = await ShadowSimulator().run_counterfactual(
@@ -334,7 +330,7 @@ class TestCostTrackerIntegration:
             perturbation={'voice_activation': {'erika': False}},
             max_steps=2
         )
-        
+
         # Verify cost tracking works
         report = tracker.get_cost_report(days=1)
         assert report.total_calls >= 0

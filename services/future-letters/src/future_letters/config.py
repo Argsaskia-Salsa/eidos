@@ -87,7 +87,7 @@ class FutureLettersConfig(BaseServiceSettings):
         description="URL for LLM Gateway MCP server (legacy, kept for compat)",
     )
 
-    def create_gateway_config(self) -> "GatewayConfig":
+    def create_gateway_config(self) -> GatewayConfig:
         """Create GatewayConfig for in-process LLMGateway."""
         if not GATEWAY_CONFIG_AVAILABLE:
             raise RuntimeError("eidos-gateway not installed. Run: pip install -e ../eidos-gateway")

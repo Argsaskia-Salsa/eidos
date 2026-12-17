@@ -5,14 +5,12 @@ import pytest
 
 from curiosity.config import CuriosityConfig
 from curiosity.engine import (
-    CuriosityEngine,
-    NoveltyBuffer,
-    WorldModelUncertainty,
-    RelationalGapTracker,
     CompetenceTracker,
-    ExplorationGoal,
-    GoalType,
+    CuriosityEngine,
     ExplorationSource,
+    NoveltyBuffer,
+    RelationalGapTracker,
+    WorldModelUncertainty,
 )
 
 

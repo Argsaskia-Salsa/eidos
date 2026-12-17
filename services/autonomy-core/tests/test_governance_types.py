@@ -1,41 +1,39 @@
 #!/usr/bin/env python3
 """Unit tests for governance types."""
 
+
 import pytest
-from datetime import UTC, datetime
 
 from autonomy_core.governance.types import (
-    # ThreeFilter types
-    FilterVerdict,
-    FilterResult,
-    ThreeFilterResult,
+    ActionPlan,
+    CheckResult,
+    # Contract Validator types
+    CheckStatus,
+    ComponentContract,
+    # Component Contract types
+    ComponentInterface,
+    ComponentValidationResult,
+    ConstraintScope,
+    # Voice Contract types
+    ConstraintType,
+    ContractValidationResult,
+    ContractViolationError,
+    Effect,
     # Tool Registry types
     EffectType,
-    Effect,
+    FilterResult,
+    # ThreeFilter types
+    FilterVerdict,
+    InvariantResult,
+    # Invariant types
+    InvariantStatus,
     ResourceCost,
     ReversibilityLevel,
     ReversibilitySpec,
     SandboxMode,
-    SandboxSpec,
-    ActionPlan,
-    ToolSpec,
-    # Contract Validator types
-    CheckStatus,
-    CheckResult,
-    ContractValidationResult,
-    ContractViolationError,
-    # Component Contract types
-    ComponentInterface,
-    ComponentContract,
-    ComponentValidationResult,
-    ValidationResult,
-    # Invariant types
-    InvariantStatus,
-    InvariantResult,
     SystemSnapshot,
-    # Voice Contract types
-    ConstraintType,
-    ConstraintScope,
+    ThreeFilterResult,
+    ValidationResult,
     VoiceConstraint,
 )
 

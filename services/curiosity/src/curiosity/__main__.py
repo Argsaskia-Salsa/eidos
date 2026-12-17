@@ -6,9 +6,9 @@ import logging
 import signal
 
 from curiosity.config import load_config
+from curiosity.engine import CuriosityEngine
 from curiosity.mcp_server import create_mcp_server
 from curiosity.monitor import CuriosityMonitorServer
-from curiosity.engine import CuriosityEngine
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("curiosity")

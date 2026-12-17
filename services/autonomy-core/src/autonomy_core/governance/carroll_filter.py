@@ -166,8 +166,8 @@ class CarrollFilter:
         3. Unachievable effort (> 10)
         4. Low coupling for motive
         """
+
         from autonomy_core.governance.engine import FilterResultLegacy
-        from eidos_shared.types import GoalSpec
 
         goal_spec = action.get("goal_spec")
         if not goal_spec:

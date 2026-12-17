@@ -2,17 +2,17 @@
 import asyncio
 import json
 import logging
+
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
-from typing import Dict, Set
-
 from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
 from .config import config
 
 logger = logging.getLogger(__name__)
 
 # SSE clients
-_sse_clients: Set[StreamResponse] = set()
+_sse_clients: set[StreamResponse] = set()
 
 async def broadcast_event(event_type: str, payload: dict):
     """Broadcast event to all connected SSE clients."""

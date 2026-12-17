@@ -7,11 +7,11 @@ Implements:
 - Compassion regulation: avoid empathic distress, maintain helping stance
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
 
 
 class EmpathyType(Enum):

@@ -24,21 +24,20 @@ from autonomy_core.agenda import AgendaEngine, AgendaGoal
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore
 from autonomy_core.desire import IntrinsicDesireEngine
-from autonomy_core.governance import GovernanceEngine
 from autonomy_core.goal import AutonomousGoalGenerator
 from autonomy_core.goal_monitor import GoalPursuitMonitor
-from autonomy_core.meaning import MeaningGenerationEngine
+from autonomy_core.governance import GovernanceEngine
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     PredictLearnClient,
     ReflexdClient,
     TemporalStoreClient,
 )
+from autonomy_core.meaning import MeaningGenerationEngine
 from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector
 from autonomy_core.teleological_persistence import TeleologicalPersistence
-
 
 # ============================================================================
 # FIXTURES & HELPERS

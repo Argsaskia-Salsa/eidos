@@ -1,56 +1,90 @@
+import asyncio
+import random
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-import asyncio
-import random
-import logging
 
+from eidos_shared.logging import setup_logging
 from eidos_shared.types import (
     CouplingType,
     SystemState,
 )
 
-from autonomy_core.governance.types import SystemSnapshot, InvariantStatus
-
-from eidos_shared.logging import setup_logging
+from autonomy_core.governance.types import InvariantStatus, SystemSnapshot
 
 logger = setup_logging("autonomy-core", log_level="INFO")
 
+from autonomy_core.affect import (
+    AllostasisSystem,
+    CareSystem,
+    CareTrigger,
+    FearSystem,
+    FearTrigger,
+    HomeostaticVariable,
+    InteroceptionSystem,
+    LustSystem,
+    LustTrigger,
+    PanicGriefSystem,
+    PlaySystem,
+    PlayType,
+    RageSystem,
+    RageTrigger,
+    SeekingMode,
+    SeekingSystem,
+)
 from autonomy_core.agenda import AgendaEngine, AgendaGoal
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine
+from autonomy_core.goal import AutonomousGoalGenerator, Goal
+from autonomy_core.goal_monitor import GoalPursuitMonitor, system_state_to_coupling_state
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.motive import MotiveHierarchy, Context, CouplingSignature, LeadingMotiveResult
 from autonomy_core.idle_tracking import IdleHoursTracker
+from autonomy_core.mcp_client import (
+    ApperceptionClient,
+    CuriosityClient,
+    PredictLearnClient,
+    ReflexdClient,
+    TemporalStoreClient,
+)
+from autonomy_core.meaning import (
+    MeaningGenerationEngine,
+    check_meaning_extraction_invariant,
+    create_episode,
+    integrate_meaning_into_hierarchy,
+)
+from autonomy_core.meta import (
+    AgencyModule,
+    ErrorMonitor,
+    ErrorSeverity,
+    ErrorType,
+    FeelingOfKnowing,
+    MetacognitiveMonitor,
+    MonitoringTarget,
+)
+from autonomy_core.motive import Context, LeadingMotiveResult, MotiveHierarchy
+from autonomy_core.social import (
+    AttentionTarget,
+    AttentionTargetType,
+    CulturalEvolution,
+    EmpathyEngine,
+    EmpathyTrigger,
+    GazeDirection,
+    JointAttention,
+    MirrorNeuronSystem,
+    TheoryOfMind,
+)
+from autonomy_core.state import StateVector, StateVectorPersistence
+from autonomy_core.stress import StressDetector, StressSignal
 from autonomy_core.system_state_population import (
     apply_idle_hours,
     record_acceptor_actuals,
     refresh_prer11_activation,
 )
-from autonomy_core.meaning import (MeaningGenerationEngine, Episode, Meaning,
-                                    create_episode, integrate_meaning_into_hierarchy,
-                                    check_meaning_extraction_invariant, NO_SELF_MODIFICATION)
-from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
-from autonomy_core.meta import (MetacognitiveMonitor, FeelingOfKnowing, AgencyModule, ErrorMonitor,
-                                MonitoringTarget, ErrorType, ErrorSeverity)
-from autonomy_core.affect import (SeekingSystem, RageSystem, FearSystem, LustSystem, CareSystem,
-                                  PanicGriefSystem, PlaySystem, InteroceptionSystem, AllostasisSystem,
-                                  SeekingMode, RageTrigger, RageIntensity, FearTrigger, FearResponse,
-                                  LustTrigger, LustIntensity, CareTrigger, CareIntensity,
-                                  PanicTrigger, GriefStage, PanicIntensity, PlayType, PlayIntensity,
-                                  VisceralState, HomeostaticVariable, AllostaticMode, AllostaticThreat)
-from autonomy_core.social import (EmpathyEngine, MirrorNeuronSystem, TheoryOfMind,
-                                  JointAttention, CulturalEvolution,
-                                  EmpathyTrigger, AttentionTarget, GazeDirection,
-                                  AttentionTargetType, JointAttentionState,
-                                  CulturalUnit, CulturalUnitType)
-from autonomy_core.state import StateVector, StateVectorPersistence
-from autonomy_core.stress import StressDetector, StressSignal
-from autonomy_core.goal import AutonomousGoalGenerator, Goal
-from autonomy_core.goal_monitor import GoalPursuitMonitor, system_state_to_coupling_state
-from autonomy_core.teleological_persistence import (TeleologicalPersistence,
-                                                     create_teleological_persistence,
-                                                     serialize_active_goals)
+from autonomy_core.teleological_persistence import (
+    TeleologicalPersistence,
+    create_teleological_persistence,
+    serialize_active_goals,
+)
 
 
 @dataclass
@@ -320,7 +354,7 @@ class AutonomousCore:
             if not desire_cycle_run:
                 additional_goals = self._generate_goals(system_state)
                 goals_generated += additional_goals
-            
+
             result.goals_generated = goals_generated
 
             # Phase 3.8.5: AgendaEngine.reprioritize() — recompute priorities
@@ -414,7 +448,7 @@ class AutonomousCore:
         self, system_state: SystemState, stress_signal: StressSignal, external_input: dict[str, Any] | None
     ) -> Any:
         """Call apperception service via MCP."""
-        print(f"[DEBUG] _perceive ENTERED", flush=True)
+        print("[DEBUG] _perceive ENTERED", flush=True)
         mass = {
             "raw_perception": external_input or {},
             "stress": {
@@ -496,7 +530,7 @@ class AutonomousCore:
 
             # 2. Mirror Neurons: Simulate observed actions
             if "action" in agent_info:
-                from autonomy_core.social import ObservedAction, ObservationType
+                from autonomy_core.social import ObservationType, ObservedAction
                 observed = ObservedAction(
                     actor_id=agent_id,
                     action_type=ObservationType.COGNITIVE,

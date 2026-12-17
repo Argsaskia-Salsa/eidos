@@ -4,18 +4,15 @@ MCP Server for Curiosity Service using FastMCP.
 
 import argparse
 import asyncio
-import json
 import logging
 from typing import Any
 
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
-
-from aiohttp import web
-
 import numpy as np
+from aiohttp import web
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from fastmcp import FastMCP
 
-from curiosity.config import CuriosityConfig, load_config
+from curiosity.config import load_config
 from curiosity.engine import CuriosityEngine
 
 logger = logging.getLogger("curiosity.mcp")
@@ -179,7 +176,6 @@ def create_mcp_server(engine: CuriosityEngine | None = None) -> FastMCP:
 
 def create_app() -> web.Application:
     """Create the HTTP app with custom routes."""
-    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 
     app = web.Application(
         middlewares=[create_metrics_middleware("curiosity")]

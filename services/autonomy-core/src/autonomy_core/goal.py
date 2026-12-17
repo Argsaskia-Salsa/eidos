@@ -11,8 +11,6 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
-from typing import Any
 
 from eidos_shared.types import GoalPriority, GoalSpec, SystemState
 
@@ -290,8 +288,8 @@ def generate_goals_from_state(state: SystemState) -> list[Goal]:
     # 12. INTRINSIC DESIRES (from IntrinsicDesireEngine via notes.md)
     if getattr(state, "intrinsic_desires_processed", False) is False:
         # Read intrinsic desires from notes.md
-        from future_letters.notes import parse_letters, update_letter_state
         from future_letters.config import FutureLettersConfig
+        from future_letters.notes import parse_letters, update_letter_state
 
         config = FutureLettersConfig()
         letters = parse_letters(config=config)
@@ -576,7 +574,6 @@ class AutonomousGoalGenerator:
         Currently a stub - could be extended to track goal lifecycle.
         """
         # For now, just log. Could be extended to track in a goal store.
-        pass
 
 
 # ============================================================================

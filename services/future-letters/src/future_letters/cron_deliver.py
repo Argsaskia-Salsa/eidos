@@ -8,13 +8,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from future_letters.config import FutureLettersConfig
-from future_letters.scheduler import create_teleological_scheduler
-from future_letters.mcp_server import _get_pipeline, DeliveryContext
-from future_letters.pipeline import DeliveryPipeline
 from autonomy_core.goal import create_goal_generator
-from eidos_shared.types import DeliveryDecision, DeliveryPriority, GoalPriority, GoalSpec
 from eidos_shared.llm_gateway_client import SharedLLMGateway
+from eidos_shared.types import DeliveryDecision, DeliveryPriority, GoalPriority, GoalSpec
+
+from future_letters.config import FutureLettersConfig
+from future_letters.mcp_server import DeliveryContext
+from future_letters.pipeline import DeliveryPipeline
+from future_letters.scheduler import create_teleological_scheduler
 
 
 async def main() -> None:

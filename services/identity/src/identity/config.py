@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 
 from eidos_shared.config import BaseServiceSettings
+from pydantic import Field
+
 from identity.voice_config import (
     VOICE_IDENTITY_YAML,
     VOICE_SAFETY_YAML,
@@ -11,7 +13,6 @@ from identity.voice_config import (
     VoiceSafetyConfig,
     validate_voice_configs,
 )
-from pydantic import Field
 
 try:
     from gateway.config import GatewayConfig
@@ -121,7 +122,7 @@ class IdentityConfig(BaseServiceSettings):
         """Get configuration for a specific voice."""
         return self.voice_configs.get(voice_id, {})
 
-    def create_gateway_config(self) -> "GatewayConfig":
+    def create_gateway_config(self) -> GatewayConfig:
         """Create GatewayConfig for in-process LLMGateway.
         
         Reads from environment variables (same as GatewayConfig does).

@@ -8,10 +8,11 @@ Run once after temporal store is deployed.
 import logging
 import sys
 from datetime import datetime
+
 sys.path.insert(0, '/home/erika/projects/coupling-architecture/src')
 
-from coupling_architecture.temporal_store import get_store as get_temporal_store
 from coupling_architecture.hindsight_integration import get_hindsight_integration
+from coupling_architecture.temporal_store import get_store as get_temporal_store
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -41,7 +42,6 @@ def estimate_occurred_at(fact: dict) -> str:
 def backfill():
     """Migrate existing Hindsight facts to Temporal store."""
     import hashlib
-    from datetime import datetime
     
     temporal = get_temporal_store()
     hindsight = get_hindsight_integration()

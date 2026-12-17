@@ -5,13 +5,14 @@ Enqueues a temporal reconciliation intent event for the daemon to process.
 """
 
 import sys
-import os
 
 # Ensure coupling_architecture is on path
 sys.path.insert(0, "/home/erika/projects/coupling-architecture/src")
 
-from coupling_architecture.state_store import get_state_store
 from datetime import UTC, datetime
+
+from coupling_architecture.state_store import get_state_store
+
 
 def main() -> int:
     """Enqueue a temporal reconciliation intent event and exit."""

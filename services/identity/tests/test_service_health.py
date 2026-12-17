@@ -8,9 +8,9 @@ hindsight :8888 ConnectError).
 
 import os
 import socket
+import subprocess
 
 import pytest
-import subprocess
 
 
 def _service_port_open(port: int, host: str = "localhost", timeout: float = 0.5) -> bool:

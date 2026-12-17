@@ -45,11 +45,11 @@ def _fetch_identity_data() -> dict[str, Any] | None:
         # Fetch evolution vector
         with urlopen(f"{IDENTITY_SERVICE_URL}/api/identity", timeout=TIMEOUT_SECONDS) as resp:
             identity_data = json.loads(resp.read().decode())
-        
+
         # Fetch SOUL.md content
         with urlopen(f"{IDENTITY_SERVICE_URL}/api/soul", timeout=TIMEOUT_SECONDS) as resp:
             soul_data = json.loads(resp.read().decode())
-        
+
         return {
             "evolution_vector": identity_data.get("evolution_vector", {}),
             "soul_content": soul_data.get("content", "").strip(),
@@ -63,12 +63,12 @@ def _fetch_identity_data() -> dict[str, Any] | None:
 def _get_cached_evolution() -> dict[str, Any] | None:
     """Get cached evolution data, fetching if needed."""
     global _last_fetch_time, _evolution_cache
-    
+
     now = time.time()
     with _cache_lock:
         if _evolution_cache and (now - _last_fetch_time) < CACHE_TTL_SECONDS:
             return _evolution_cache
-        
+
         data = _fetch_identity_data()
         if data:
             _evolution_cache = data
@@ -80,7 +80,7 @@ def _get_cached_evolution() -> dict[str, Any] | None:
 def _format_evolution_for_prompt(evolution: dict[str, float], last_updated: float) -> str:
     """Format evolution vector for system prompt injection."""
     from datetime import datetime
-    
+
     ts = datetime.fromtimestamp(last_updated).strftime('%Y-%m-%d %H:%M:%S') if last_updated else 'never'
     return f"""
 ## Current Evolution Vector
@@ -102,18 +102,18 @@ async def _build_system_prompt_hook(agent: Any, system_message: str | None) -> d
         data = _get_cached_evolution()
         if not data or not data.get("evolution_vector"):
             return None
-        
+
         evolution = data.get("evolution_vector", {})
         last_updated = data.get("last_updated", 0)
         soul_content = data.get("soul_content", "").strip()
-        
+
         if not evolution or not soul_content:
             return None
-        
+
         # Format evolution vector for prompt
         from datetime import datetime
         ts = datetime.fromtimestamp(data.get("last_updated", 0)).strftime('%Y-%m-%d %H:%M:%S') if data.get("last_updated", 0) else 'never'
-        
+
         ev_text = f"""
 ## Current Evolution Vector
 - architectural_clarity: {evolution.get('architectural_clarity', 0):.2f}
@@ -121,17 +121,17 @@ async def _build_system_prompt_hook(agent: Any, system_message: str | None) -> d
 - long_term_coherence: {evolution.get('long_term_coherence', 0):.2f}
 Last updated: {datetime.fromtimestamp(data.get("last_updated", 0)).strftime('%Y-%m-%d %H:%M:%S') if data.get("last_updated", 0) else 'never'}
 """
-        
+
         # Return a dict with the identity section to inject
         # The stable tier includes the identity section
         identity_section = f"{soul_content}\n{ev_text}"
-        
+
         # Return the modified identity section
         # The system prompt builder expects a dict with 'stable' key
         return {
             "stable": identity_section,
         }
-        
+
     except Exception as e:
         logger.warning(f"identity_evolution: failed to build system prompt hook: {e}")
         return None
@@ -143,30 +143,30 @@ async def _on_session_start_hook(agent: Any) -> None:
         data = _get_cached_evolution()
         if not data or not data.get("evolution_vector"):
             return
-        
+
         # Write evolution vector to session context file for future-letters
         session_context_path = Path.home() / ".hermes" / "session_context" / "identity_evolution.json"
         session_context_path.parent.mkdir(parents=True, exist_ok=True)
-        
+
         context = {
             "timestamp": time.time(),
             "evolution_vector": data.get("evolution_vector", {}),
             "evolution_last_updated": data.get("last_updated", 0),
         }
-        
+
         # Write atomically
         import tempfile
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", 
-            dir=session_context_path.parent, 
+            mode="w", encoding="utf-8",
+            dir=session_context_path.parent,
             delete=False, suffix=".tmp"
         ) as tmp:
             json.dump(context, tmp)
             tmp_path = tmp.name
         os.replace(tmp_path, session_context_path)
-        
+
         logger.info("identity_evolution: injected evolution vector into session context")
-        
+
     except Exception as e:
         logger.warning(f"identity_evolution: failed to inject evolution vector into session: {e}")
 
@@ -174,11 +174,11 @@ async def _on_session_start_hook(agent: Any) -> None:
 def register(ctx: Any) -> None:
     """Plugin entry point — called by Hermes on startup."""
     logger.info("Identity Evolution plugin loaded: registering hooks")
-    
+
     # Register hooks
     ctx.register_hook("build_system_prompt", _build_system_prompt_hook)
     ctx.register_hook("on_session_start", _on_session_start_hook)
-    
+
     logger.info(
         "Identity Evolution plugin hooks registered: "
         "build_system_prompt, on_session_start"

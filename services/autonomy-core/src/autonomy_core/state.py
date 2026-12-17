@@ -207,7 +207,7 @@ class StateVector:
         }
         # Remove unknown fields
         filtered_data = {k: v for k, v in data.items() if k in known_fields}
-        
+
         filtered_data["timestamp"] = datetime.fromisoformat(filtered_data["timestamp"])
         if filtered_data.get("last_tick"):
             filtered_data["last_tick"] = datetime.fromisoformat(filtered_data["last_tick"])

@@ -12,7 +12,6 @@ from typing import cast
 
 import pytest
 
-from autonomy_core.motive import CouplingSignature, MotiveHierarchy
 from autonomy_core.meaning import (
     NO_SELF_MODIFICATION,
     Episode,
@@ -33,6 +32,7 @@ from autonomy_core.meaning import (
     integrate_meaning_into_hierarchy,
     synthesize_cross_source,
 )
+from autonomy_core.motive import CouplingSignature, MotiveHierarchy
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1059,7 +1059,7 @@ class TestIntegrateMeaningIntoHierarchy:
 
 def build_real_hierarchy():
     """Build a real MotiveHierarchy (auto_load off) with injected signatures."""
-    from autonomy_core.motive import CouplingSignature, MotiveHierarchy
+    from autonomy_core.motive import MotiveHierarchy
 
     hierarchy = MotiveHierarchy(
         soul_manager=None, coupling_monitor=None, auto_load=False

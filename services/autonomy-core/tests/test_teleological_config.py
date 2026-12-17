@@ -2,17 +2,17 @@
 Unit tests for Teleological Configuration (Phase 3.1)
 """
 
-import pytest
 from datetime import time
 from pathlib import Path
 
+import pytest
+
 from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.teleological_config import (
-    TeleologicalConfig,
     CONFIG,
+    TeleologicalConfig,
     get_prers_mapping,
     load_prers_mapping,
-    PRERS_MAPPING,
 )
 
 
@@ -84,30 +84,30 @@ class TestTeleologicalConfig:
     def test_convenience_exports(self):
         """Test convenience exports match config."""
         from autonomy_core.teleological_config import (
+            ATROPHY_RECOVERY_RATE,
             ATROPHY_WARNING_RATE,
+            CLARIFY_TTL_SECONDS,
+            COOLDOWN_HOURS,
             CRITICAL_ATROPHY_RATE,
-            ETHICAL_IDLE_THRESHOLD,
+            DENIED_TTL_SECONDS,
             ETHICAL_CRITICAL_IDLE_HOURS,
-            NEGATIVE_VALENCE_THRESHOLD,
-            HIGH_ERROR_THRESHOLD,
+            ETHICAL_IDLE_THRESHOLD,
             FORMATION_RATE_CRITICAL,
             FORMATION_RATE_WARNING,
-            VALENCE_RECOVERY_THRESHOLD,
-            VALENCE_ABANDON_THRESHOLD,
-            PREDICTION_ERROR_RECOVERY,
-            PREDICTION_ERROR_ABANDON,
-            ATROPHY_RECOVERY_RATE,
-            COOLDOWN_HOURS,
-            MAX_HOURS_WITHOUT_DELIVERY,
-            TELEOLOGICAL_ENABLED,
+            HIGH_ERROR_THRESHOLD,
             LEGACY_CRON_FALLBACK,
-            PRER11_ACTIVATION_BASELINE,
+            MAX_HOURS_WITHOUT_DELIVERY,
             METRICS_ENABLED,
             METRICS_PATH,
-            TELEOLOGICAL_STORAGE_PATH,
+            NEGATIVE_VALENCE_THRESHOLD,
             PENDING_TTL_SECONDS,
-            CLARIFY_TTL_SECONDS,
-            DENIED_TTL_SECONDS,
+            PREDICTION_ERROR_ABANDON,
+            PREDICTION_ERROR_RECOVERY,
+            PRER11_ACTIVATION_BASELINE,
+            TELEOLOGICAL_ENABLED,
+            TELEOLOGICAL_STORAGE_PATH,
+            VALENCE_ABANDON_THRESHOLD,
+            VALENCE_RECOVERY_THRESHOLD,
         )
 
         assert ATROPHY_WARNING_RATE == CONFIG.ATROPHY_WARNING_RATE

@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from eidos_shared.types import (
@@ -15,14 +15,19 @@ from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig
 from autonomy_core.core import AutonomousCore, TickResult
 from autonomy_core.desire import IntrinsicDesireEngine
-from autonomy_core.governance import GovernanceEngine
+from autonomy_core.effect_gateway import EffectGateway, EffectGatewayConfig
+from autonomy_core.governance import GovernanceEngine, get_tool_registry
+from autonomy_core.mcp_client import (
+    ApperceptionClient,
+    CuriosityClient,
+    PredictLearnClient,
+    ReflexdClient,
+    TemporalStoreClient,
+)
 from autonomy_core.motive import MotiveHierarchy
-from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
+from autonomy_core.phase4_tick import Phase4Budgets, Phase4TickLoop
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import StressDetector
-from autonomy_core.phase4_tick import Phase4TickLoop, Phase4Budgets
-from autonomy_core.effect_gateway import EffectGateway, EffectGatewayConfig
-from autonomy_core.governance import get_tool_registry
 
 
 class TestAutonomousCore:
@@ -106,6 +111,7 @@ class TestAutonomousCore:
         # Create TeleologicalPersistence with a unique temp path to avoid loading real goals
         import tempfile
         from pathlib import Path
+
         from autonomy_core.teleological_persistence import create_teleological_persistence
         tmpdir = tempfile.mkdtemp()
         teleological_persistence = create_teleological_persistence(
@@ -118,13 +124,13 @@ class TestAutonomousCore:
             EffectGatewayConfig(),
             registry=tool_registry,
         )
-        
+
         coupling_monitor = None  # Let Phase4TickLoop create default
         reality_testing = None
         social_model = None
         rumination_detector = None
         self_efficacy_tracker = None
-        
+
         phase4_loop = Phase4TickLoop(
             config=config,
             state_vector=state,
@@ -242,7 +248,7 @@ class TestAutonomousCore:
         await core.reflexd_client.close()
         await core.temporal_store_client.close()
         await core.curiosity_client.close()
-        
+
         core.shutdown()
         core.state_persistence.save.assert_called_once()
 

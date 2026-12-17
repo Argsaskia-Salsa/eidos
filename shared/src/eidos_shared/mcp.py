@@ -1,13 +1,19 @@
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-import time
 
 import httpx
-from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, generate_latest, CONTENT_TYPE_LATEST
-from tenacity import retry, stop_after_attempt, wait_exponential
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
+from prometheus_client import (
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+)
+from tenacity import retry, stop_after_attempt, wait_exponential
 
 # =============================================================================
 # Prometheus Metrics Infrastructure
@@ -49,20 +55,20 @@ ACTIVE_REQUESTS = Gauge(
 
 def create_metrics_middleware(service_name: str):
     """Create aiohttp middleware for Prometheus metrics collection."""
-    
+
     @web.middleware
     async def metrics_middleware(request: web.Request, handler: Callable) -> StreamResponse:
         start_time = time.time()
         endpoint = request.path
         method = request.method
-        
+
         # Track active requests
         ACTIVE_REQUESTS.labels(service=service_name, endpoint=endpoint).inc()
-        
+
         try:
             response = await handler(request)
             latency = time.time() - start_time
-            
+
             # Record metrics
             REQUEST_COUNT.labels(
                 service=service_name,
@@ -70,15 +76,15 @@ def create_metrics_middleware(service_name: str):
                 endpoint=endpoint,
                 status=response.status
             ).inc()
-            
+
             REQUEST_LATENCY.labels(
                 service=service_name,
                 method=method,
                 endpoint=endpoint
             ).observe(latency)
-            
+
             return response
-            
+
         except Exception as e:
             latency = time.time() - start_time
             ERROR_COUNT.labels(
@@ -89,37 +95,37 @@ def create_metrics_middleware(service_name: str):
             raise
         finally:
             ACTIVE_REQUESTS.labels(service=service_name, endpoint=endpoint).dec()
-    
+
     return metrics_middleware
 
 
 def create_starlette_metrics_middleware(service_name: str):
     """Create Starlette middleware for Prometheus metrics collection."""
-    
+
     class MetricsMiddleware:
         def __init__(self, app):
             self.app = app
-        
+
         async def __call__(self, scope, receive, send):
             if scope["type"] != "http":
                 await self.app(scope, receive, send)
                 return
-            
+
             start_time = time.time()
             endpoint = scope.get("path", "/")
             method = scope.get("method", "GET")
-            
+
             # Track active requests
             ACTIVE_REQUESTS.labels(service=service_name, endpoint=endpoint).inc()
-            
+
             status_code = 200
-            
+
             async def send_wrapper(message):
                 nonlocal status_code
                 if message["type"] == "http.response.start":
                     latency = time.time() - start_time
                     status_code = message.get("status", 200)
-                    
+
                     # Record metrics
                     REQUEST_COUNT.labels(
                         service=service_name,
@@ -127,15 +133,15 @@ def create_starlette_metrics_middleware(service_name: str):
                         endpoint=endpoint,
                         status=status_code
                     ).inc()
-                    
+
                     REQUEST_LATENCY.labels(
                         service=service_name,
                         method=method,
                         endpoint=endpoint
                     ).observe(time.time() - start_time)
-                
+
                 await send(message)
-            
+
             try:
                 await self.app(scope, receive, send_wrapper)
             except Exception as e:
@@ -148,7 +154,7 @@ def create_starlette_metrics_middleware(service_name: str):
                 raise
             finally:
                 ACTIVE_REQUESTS.labels(service=service_name, endpoint=endpoint).dec()
-    
+
     return MetricsMiddleware
 
 
@@ -156,14 +162,14 @@ def add_metrics_routes(app: web.Application, service_name: str, registry=None):
     """Add /metrics and /health endpoints to an aiohttp or Starlette application."""
     if registry is None:
         registry = METRICS_REGISTRY
-    
+
     # Detect app type
     is_starlette = not hasattr(app.router, 'add_get')
-    
+
     if is_starlette:
-        from starlette.responses import Response, JSONResponse
+        from starlette.responses import JSONResponse, Response
         from starlette.routing import Route
-        
+
         async def metrics_handler(request):
             """Prometheus metrics endpoint."""
             body = generate_latest(registry)
@@ -171,29 +177,28 @@ def add_metrics_routes(app: web.Application, service_name: str, registry=None):
                 content=body,
                 media_type="text/plain; version=0.0.4",
             )
-        
+
         async def health_handler(request):
             return JSONResponse({
                 'status': 'healthy',
                 'service': service_name,
                 'timestamp': time.time()
             })
-        
+
         async def ready_handler(request):
             return JSONResponse({
                 'status': 'ready',
                 'service': service_name,
                 'timestamp': time.time()
             })
-        
+
         async def live_handler(request):
             return JSONResponse({
                 'status': 'alive',
                 'service': service_name,
                 'timestamp': time.time()
             })
-        
-        from starlette.routing import Route
+
         app.router.routes.extend([
             Route('/metrics', metrics_handler, methods=['GET']),
             Route('/health', health_handler, methods=['GET']),
@@ -210,28 +215,28 @@ def add_metrics_routes(app: web.Application, service_name: str, registry=None):
                 content_type="text/plain; version=0.0.4",
                 charset="utf-8"
             )
-        
+
         async def health_handler(request: web.Request) -> web.Response:
             return web.json_response({
                 'status': 'healthy',
                 'service': service_name,
                 'timestamp': time.time()
             })
-        
+
         async def ready_handler(request: web.Request) -> web.Response:
             return web.json_response({
                 'status': 'ready',
                 'service': service_name,
                 'timestamp': time.time()
             })
-        
+
         async def live_handler(request: web.Request) -> web.Response:
             return web.json_response({
                 'status': 'alive',
                 'service': service_name,
                 'timestamp': time.time()
             })
-        
+
         app.router.add_get('/metrics', metrics_handler)
         app.router.add_get('/health', health_handler)
         app.router.add_get('/ready', ready_handler)
@@ -257,7 +262,7 @@ class MCPClient:
             )
             resp.raise_for_status()
             latency = time.time() - start_time
-            
+
             # Record client-side metrics
             LLM_REQUESTS.labels(
                 provider=self.base_url,
@@ -268,9 +273,9 @@ class MCPClient:
                 provider=self.base_url,
                 action_type="tool_call"
             ).observe(latency)
-            
+
             return resp.json()  # type: ignore[no-any-return]
-        except Exception as e:
+        except Exception:
             latency = time.time() - start_time
             LLM_REQUESTS.labels(
                 provider=self.base_url,

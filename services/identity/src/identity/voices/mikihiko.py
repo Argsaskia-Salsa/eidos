@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from eidos_shared.types import CouplingType
 from eidos_shared.llm_gateway_client import SharedLLMGateway
+from eidos_shared.types import CouplingType
 
 from identity.voices.base import BaseVoice, DeliberationResult
 

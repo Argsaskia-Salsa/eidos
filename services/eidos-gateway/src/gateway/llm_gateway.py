@@ -3,12 +3,12 @@ import logging
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, ClassVar
+from typing import Any
 
 import aiohttp
+from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
 
 from .config import GatewayConfig
-from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +181,6 @@ class LocalLLMProvider(LLMProvider):
 
 class StrataProvider(OpenRouterProvider):
     """Strata provider - OpenAI-compatible endpoint for vision models."""
-    pass
 
 
 class LLMGateway:

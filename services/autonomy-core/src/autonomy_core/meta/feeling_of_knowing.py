@@ -8,12 +8,11 @@ Implements:
 - FoK accuracy tracking
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
-import math
 
 
 class MemoryState(Enum):
@@ -348,12 +347,12 @@ class FeelingOfKnowing:
         ]
 
         if not domain_judgments:
-            return {q: 0.5 for q in queries}
+            return dict.fromkeys(queries, 0.5)
 
         # Average retrievability for this domain
         avg_retrievability = sum(j.predicted_retrievability for j in domain_judgments) / len(domain_judgments)
 
-        return {q: avg_retrievability for q in queries}
+        return dict.fromkeys(queries, avg_retrievability)
 
     def export_state(self) -> dict:
         """Export FoK state."""

@@ -11,16 +11,13 @@ Coupling Architecture v2 — T4.6
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
 
 from autonomy_core.governance.types import (
-    ActionPlan,
     InvariantCheck,
     InvariantEnforcer,
     InvariantRegistry,
     InvariantResult,
     InvariantStatus,
-    ReversibilityLevel,
     SystemSnapshot,
 )
 
@@ -29,14 +26,14 @@ logger = logging.getLogger(__name__)
 
 # Re-export for convenience
 __all__ = [
-    "InvariantStatus",
-    "InvariantResult",
-    "SystemSnapshot",
     "InvariantCheck",
-    "InvariantRegistry",
     "InvariantEnforcer",
-    "get_invariant_registry",
+    "InvariantRegistry",
+    "InvariantResult",
+    "InvariantStatus",
+    "SystemSnapshot",
     "get_invariant_enforcer",
+    "get_invariant_registry",
     "reset_invariant_registry",
 ]
 

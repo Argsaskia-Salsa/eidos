@@ -401,7 +401,7 @@ class TestConfigFromEnv:
         with patch.dict("os.environ", {}, clear=True):
             import importlib
             importlib.reload(bb)
-            assert bb._EVENTS_SKIP_PLATFORMS == frozenset({"local", "desktop", "cli"})
+            assert frozenset({"local", "desktop", "cli"}) == bb._EVENTS_SKIP_PLATFORMS
 
     def test_events_breaker_threshold_default(self):
         """EVENTS_BREAKER_THRESHOLD defaults to 5."""
@@ -433,7 +433,7 @@ class TestConfigFromEnv:
             assert bb._EVENTS_ENDPOINT == "http://custom:9999/events"
             assert bb._EVENTS_TIMEOUT == 2.5
             assert bb._EVENTS_MAX_PENDING == 100
-            assert bb._EVENTS_SKIP_PLATFORMS == frozenset({"local", "test"})
+            assert frozenset({"local", "test"}) == bb._EVENTS_SKIP_PLATFORMS
             assert bb._EVENTS_BREAKER_THRESHOLD == 3
             assert bb._EVENTS_BREAKER_COOLDOWN == 30
 

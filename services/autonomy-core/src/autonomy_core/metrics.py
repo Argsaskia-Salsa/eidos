@@ -2,9 +2,8 @@
 Prometheus metrics instrumentation for all services.
 """
 
-from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, generate_latest
-from typing import Optional
-import time
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
 # Global registry
 REGISTRY = CollectorRegistry()
@@ -353,20 +352,19 @@ DB_CONNECTIONS = Gauge(
 # =============================================================================
 
 from aiohttp import web
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
-import asyncio
+
 
 class MetricsServer:
     """Simple metrics HTTP server for Prometheus scraping."""
-    
+
     def __init__(self, port: int = 9090, host: str = '0.0.0.0'):
         self.port = port
         self.host = host
         self.app = web.Application()
         self.app.router.add_get('/metrics', self.metrics_handler)
         self.app.router.add_get('/health', self.health_handler)
-        self.runner: Optional[web.AppRunner] = None
-    
+        self.runner: web.AppRunner | None = None
+
     async def metrics_handler(self, request: web.Request) -> web.Response:
         """Prometheus metrics endpoint."""
         body = generate_latest(REGISTRY)
@@ -375,11 +373,11 @@ class MetricsServer:
             body=body,
             content_type="text/plain; version=0.0.4"
         )
-    
+
     async def health_handler(self, request: web.Request) -> web.Response:
         """Health check endpoint."""
         return web.json_response({'status': 'healthy', 'service': 'metrics'})
-    
+
     async def start(self) -> 'MetricsServer':
         """Start the metrics server."""
         self.runner = web.AppRunner(self.app)
@@ -387,7 +385,7 @@ class MetricsServer:
         site = web.TCPSite(self.runner, self.host, self.port)
         await site.start()
         return self
-    
+
     async def stop(self):
         """Stop the metrics server."""
         if self.runner:
@@ -395,7 +393,7 @@ class MetricsServer:
 
 
 # Global metrics server instance
-_metrics_server: Optional[MetricsServer] = None
+_metrics_server: MetricsServer | None = None
 
 
 async def start_metrics_server(port: int = 9090) -> MetricsServer:

@@ -7,11 +7,11 @@ Implements:
 - Attention coordination for collaborative tasks
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
 
 
 class AttentionTargetType(Enum):

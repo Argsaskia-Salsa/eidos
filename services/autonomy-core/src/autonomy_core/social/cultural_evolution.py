@@ -8,12 +8,12 @@ Implements:
 - Cultural drift and evolution tracking
 """
 
+import random
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
-import random
 
 
 class CulturalUnitType(Enum):

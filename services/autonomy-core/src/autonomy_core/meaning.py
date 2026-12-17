@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from autonomy_core.teleological_config import get_prers_mapping
 
 if TYPE_CHECKING:
-    from .motive import MotiveHierarchy  # noqa: F401
+    from .motive import MotiveHierarchy
 
 
 class MeaningType(StrEnum):

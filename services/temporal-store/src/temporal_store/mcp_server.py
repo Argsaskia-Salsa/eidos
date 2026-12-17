@@ -9,15 +9,14 @@ Tools:
 
 import logging
 import os
-import asyncio
 import time
 from typing import Any
 
 from fastmcp import FastMCP
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket
-from starlette.responses import JSONResponse, Response
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from .config import TemporalStoreConfig
 from .store import TemporalStore
@@ -81,7 +80,7 @@ async def store_fact(
         initialize_services()
     assert _store is not None
 
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
     occurred = datetime.fromisoformat(occurred_at) if occurred_at else datetime.now(UTC)
     fact_id = _store.write_fact(content=content, occurred_at=occurred, tags=tags or [], source=source)
     response = {"fact_id": fact_id, "status": "stored"}

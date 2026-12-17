@@ -60,3 +60,6 @@ select = [
     "PIE", # flake8-pie
     "RUF", # ruff-specific rules
 ]
+# isort reordering is unsafe for package __init__ files (re-export / import-time
+# dependency order). See services/autonomy-core/pyproject.toml for rationale.
+per-file-ignores = { "__init__.py" = ["I001"] }

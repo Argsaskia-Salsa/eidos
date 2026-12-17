@@ -4,14 +4,13 @@ Launch monitoring dashboards for Eidos services.
 Opens browser tabs for all available debug/monitoring HTML pages.
 """
 
-import webbrowser
 import time
-import sys
+import webbrowser
+
 import requests
-from typing import List, Tuple
 
 # Dashboard configurations: (name, url, service_port)
-DASHBOARDS: List[Tuple[str, str, int]] = [
+DASHBOARDS: list[tuple[str, str, int]] = [
     ("Reflexd Event Monitor", "http://localhost:8770/tests/debug/event_monitor.html", 8770),
     ("Pose Stream Monitor", "http://localhost:8774/tests/debug/pose_monitor.html", 8774),
     ("Identity Service Monitor", "http://localhost:8776/debug/identity_monitor.html", 8776),

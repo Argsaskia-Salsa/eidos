@@ -11,14 +11,12 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from autonomy_core.governance.types import (
     ComponentContract,
-    ComponentInterface,
-    ComponentValidationResult,
     ComponentContractRegistry,
     ComponentContractValidator,
+    ComponentInterface,
+    ComponentValidationResult,
     ValidationResult,
 )
 
@@ -27,12 +25,12 @@ logger = logging.getLogger(__name__)
 
 # Re-export for convenience
 __all__ = [
-    "ComponentInterface",
     "ComponentContract",
-    "ComponentValidationResult",
-    "ValidationResult",
     "ComponentContractRegistry",
     "ComponentContractValidator",
+    "ComponentInterface",
+    "ComponentValidationResult",
+    "ValidationResult",
     "get_component_registry",
     "get_component_validator",
     "reset_component_registry",

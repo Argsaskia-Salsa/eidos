@@ -32,7 +32,6 @@ from autonomy_core.goal import (
 )
 from autonomy_core.teleological_config import get_prers_mapping
 
-
 # ============================================================================
 # HELPERS / FIXTURES
 # ============================================================================

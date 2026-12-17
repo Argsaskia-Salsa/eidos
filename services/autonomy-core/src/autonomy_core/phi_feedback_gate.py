@@ -6,9 +6,6 @@ ADR-006: No silent drift. All Φ→PRERS changes logged with reason.
 
 import logging
 from dataclasses import dataclass
-from typing import Any
-
-import numpy as np
 
 from autonomy_core.phi_monitor import PhiResult
 
@@ -76,11 +73,11 @@ def compute_phi_feedback(
         PhiFeedbackResult with updates, reasons, and skipped dimensions
     """
     config = config or PhiFeedbackConfig()
-    
+
     updates = {}
     reasons = {}
     skipped = {}
-    
+
     # Check cooldown
     if current_cycle - last_feedback_cycle < config.cooldown_cycles:
         cooldown_remaining = config.cooldown_cycles - (current_cycle - last_feedback_cycle)
@@ -94,18 +91,18 @@ def compute_phi_feedback(
             crystallized_count=len(crystallized_concepts),
             cooldown_remaining=cooldown_remaining,
         )
-    
+
     # Valence dampening
     dampening_factor = 1.0
     if valence < 0 and config.valence_dampening > 0:
         dampening_factor = 1.0 - (abs(valence) * config.valence_dampening)
         dampening_factor = max(0.1, dampening_factor)  # Floor at 10%
-    
+
     # 1. architectural_clarity ← Φ level (gated)
     current_arch = prers_scores.get("architectural_clarity", 0.5)
     target_arch = phi_result.phi
     delta_arch = abs(target_arch - current_arch)
-    
+
     if (
         phi_result.phi >= config.min_phi_for_architectural
         and delta_arch > config.update_threshold
@@ -119,7 +116,7 @@ def compute_phi_feedback(
         clamped_update = max(current_arch - max_change, min(current_arch + max_change, dampened_update))
         # Final clamp to [0, 1]
         clamped_update = max(0.0, min(1.0, clamped_update))
-        
+
         updates["architectural_clarity"] = clamped_update
         reasons["architectural_clarity"] = (
             f"Phi={phi_result.phi:.3f} shifted from {current_arch:.3f} to {clamped_update:.3f} "
@@ -135,13 +132,13 @@ def compute_phi_feedback(
             f"Phi={phi_result.phi:.3f} delta={delta_arch:.3f} <= threshold={config.update_threshold} "
             f"or phi < {config.min_phi_for_architectural}"
         )
-    
+
     # 2. long_term_coherence ← concept stability (gated)
     if crystallized_concepts and len(crystallized_concepts) > 0:
         avg_stability = sum(c.get("stability_score", 0.8) for c in crystallized_concepts) / len(crystallized_concepts)
         current_coherence = prers_scores.get("long_term_coherence", 0.5)
         delta_coherence = abs(avg_stability - current_coherence)
-        
+
         if (
             avg_stability >= config.min_stability_for_coherence
             and delta_coherence > config.update_threshold
@@ -151,7 +148,7 @@ def compute_phi_feedback(
             max_change = config.max_update_per_cycle
             clamped_update = max(current_coherence - max_change, min(current_coherence + max_change, dampened_update))
             clamped_update = max(0.0, min(1.0, clamped_update))
-            
+
             updates["long_term_coherence"] = clamped_update
             reasons["long_term_coherence"] = (
                 f"Crystallized={len(crystallized_concepts)}, avg_stability={avg_stability:.3f} "
@@ -170,13 +167,13 @@ def compute_phi_feedback(
             )
     else:
         skipped["long_term_coherence"] = "No crystallized concepts this cycle"
-    
+
     # 3. exploratory_A_W ← concept exploration rate (gated)
     mice_above_threshold = len([m for m in mice if m.get('phi', 0) > 0.3])
     exploration_rate = mice_above_threshold / 5.0  # 5 voices max
     current_exploratory = prers_scores.get("exploratory_A_W", 0.5)
     delta_exploratory = abs(exploration_rate - current_exploratory)
-    
+
     if (
         mice_above_threshold >= config.min_mice_for_exploration
         and delta_exploratory > config.update_threshold
@@ -186,7 +183,7 @@ def compute_phi_feedback(
         max_change = config.max_update_per_cycle
         clamped_update = max(current_exploratory - max_change, min(current_exploratory + max_change, dampened_update))
         clamped_update = max(0.0, min(1.0, clamped_update))
-        
+
         updates["exploratory_A_W"] = clamped_update
         reasons["exploratory_A_W"] = (
             f"MICE>0.3={mice_above_threshold}, rate={exploration_rate:.3f} "
@@ -204,7 +201,7 @@ def compute_phi_feedback(
             f"delta={delta_exploratory:.3f} <= threshold={config.update_threshold} "
             f"or mice < {config.min_mice_for_exploration}"
         )
-    
+
     # Log summary
     if updates:
         logger.info(
@@ -216,7 +213,7 @@ def compute_phi_feedback(
             "phi_feedback_gate: No updates applied (phi=%.3f, mice=%d, crystallized=%d)",
             phi_result.phi, len(mice), len(crystallized_concepts)
         )
-    
+
     return PhiFeedbackResult(
         updates=updates,
         reasons=reasons,
@@ -253,16 +250,16 @@ async def apply_phi_feedback(
         PhiFeedbackResult with details of what was applied/skipped
     """
     config = config or PhiFeedbackConfig()
-    
+
     # Get current PRERS scores
     prers_scores = dict(state_vector.prers_scores) if hasattr(state_vector, 'prers_scores') else {}
-    
+
     # Get current valence
     valence = state_vector.valence if hasattr(state_vector, 'valence') else 0.0
-    
+
     # Get last feedback cycle from state vector (stored in phi_history or similar)
     last_feedback_cycle = getattr(state_vector, '_last_phi_feedback_cycle', -999)
-    
+
     # Compute feedback
     result = compute_phi_feedback(
         prers_scores=prers_scores,
@@ -274,15 +271,15 @@ async def apply_phi_feedback(
         last_feedback_cycle=last_feedback_cycle,
         valence=valence,
     )
-    
+
     # Apply updates to StateVector if any
     if result.updates:
         for dim, value in result.updates.items():
             state_vector.prers_scores[dim] = value
-        
+
         # Record last feedback cycle
         state_vector._last_phi_feedback_cycle = dream_cycle_count
-        
+
         # Log to phi_history
         state_vector.phi_history.append({
             "cycle": dream_cycle_count,
@@ -293,7 +290,7 @@ async def apply_phi_feedback(
             "reasons": result.reasons,
             "valence": valence,
         })
-    
+
     return result
 
 

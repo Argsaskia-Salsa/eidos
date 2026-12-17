@@ -266,7 +266,7 @@ def test_neuromodulator_indices_clipped_to_unit_range() -> None:
 def test_self_efficacy_defaults_and_axes() -> None:
     se = SelfEfficacyState()
     assert len(se.all_axes()) == 11
-    assert se.to_dict() == {axis: 0.5 for axis in se.all_axes()}
+    assert se.to_dict() == dict.fromkeys(se.all_axes(), 0.5)
     # AXES is a ClassVar, not a dataclass field.
     assert "AXES" not in {f.name for f in fields(SelfEfficacyState)}
 

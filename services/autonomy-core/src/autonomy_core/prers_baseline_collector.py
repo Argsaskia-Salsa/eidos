@@ -8,14 +8,10 @@ Integrates with Dream Cycle, Bicameral Deliberation, Stress Detector, and Apperc
 import asyncio
 import json
 import logging
-import os
-import signal
 import sys
-from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
 
 import numpy as np
 
@@ -23,7 +19,7 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from autonomy_core.prers_validation import PRERSValidator, PRERSSample, PRERSValidator
+from autonomy_core.prers_validation import PRERSSample, PRERSValidator
 
 logger = logging.getLogger(__name__)
 
@@ -34,52 +30,52 @@ class PRERSBaselineConfig:
     # Storage
     state_file: Path = Path("/home/erika/.local/share/prers/baseline_state.json")
     backup_dir: Path = Path("/home/erika/.local/share/prers/backups")
-    
+
     # Collection settings
     collection_interval_hours: int = 1
     max_samples_in_memory: int = 10000
     auto_backup_interval_hours: int = 24
-    
+
     # Collection sources
     enable_cron_collection: bool = True
     enable_dream_cycle_collection: bool = True
     enable_bicameral_collection: bool = True
     enable_stress_collection: bool = True
     enable_apparception_collection: bool = True
-    
+
     # Alerting
     alert_threshold: float = 0.5
     alert_on_regression: bool = True
     regression_sigma_threshold: float = 2.0
-    
+
     # Persistence
     auto_save_interval_seconds: int = 300
     max_samples_in_memory: int = 10000
     backup_interval_hours: int = 24
     max_backups: int = 30
-    
+
     # Alerting
     alert_on_regression: bool = True
     regression_sigma_threshold: float = 2.0
-    alert_webhook_url: Optional[str] = None
-    
+    alert_webhook_url: str | None = None
+
     # Dream Cycle integration
     dream_cycle_collection_enabled: bool = True
     dream_cycle_source: str = "dream_cycle"
-    
+
     # Bicameral integration
     bicameral_collection_enabled: bool = True
     bicameral_source: str = "bicameral_deliberation"
-    
+
     # Stress detector integration
     stress_collection_enabled: bool = True
     stress_source: str = "stress_detector"
     stress_threshold: float = 0.7
-    
+
     # Apperception integration
     apperception_collection_enabled: bool = True
     apperception_source: str = "apperception_layer"
-    
+
     # Validation
     min_sample_size: int = 30
 
@@ -89,7 +85,7 @@ class PRERSBaselineState:
     """Persistent state of the PRERS baseline service."""
     samples: list[dict] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
-    last_save: Optional[str] = None
+    last_save: str | None = None
     stats: dict = field(default_factory=lambda: {
         "total_samples": 0,
         "by_source": {},
@@ -97,7 +93,7 @@ class PRERSBaselineState:
         "last_backup": None,
         "alerts_triggered": 0,
     })
-    
+
     def to_dict(self) -> dict:
         return {
             "samples": self.samples,
@@ -105,7 +101,7 @@ class PRERSBaselineState:
             "last_save": self.last_save,
             "stats": self.stats,
         }
-    
+
     @classmethod
     def from_dict(cls, data: dict) -> "PRERSBaselineState":
         state = cls()
@@ -121,30 +117,30 @@ class PRERSBaselineCollector:
     Production-ready PRERS Baseline Collection Service.
     Collects, persists, and monitors PRERS samples from multiple sources.
     """
-    
+
     def __init__(self, config: PRERSBaselineConfig):
         self.config = config
         self.validator = PRERSValidator()
         self.state = PRERSBaselineState()
         self._running = False
-        self._save_task: Optional[asyncio.Task] = None
-        self._collection_task: Optional[asyncio.Task] = None
-        self._backup_task: Optional[asyncio.Task] = None
+        self._save_task: asyncio.Task | None = None
+        self._collection_task: asyncio.Task | None = None
+        self._backup_task: asyncio.Task | None = None
         self._webhook_tasks: set[asyncio.Task] = set()
         self._shutdown_event = asyncio.Event()
-        
+
         # Ensure directories exist
         self.config.state_file.parent.mkdir(parents=True, exist_ok=True)
         self.config.backup_dir.mkdir(parents=True, exist_ok=True)
-        
+
         # Load persisted state
         self._load_state()
-        
+
         # Restore samples to validator
         self._restore_validator_state()
-        
+
         logger.info(f"PRERS Baseline Collector initialized with {len(self.validator.samples)} existing samples")
-    
+
     def _load_state(self) -> None:
         """Load persisted state from disk."""
         if self.config.state_file.exists():
@@ -158,35 +154,35 @@ class PRERSBaselineCollector:
         else:
             self.state = PRERSBaselineState()
             logger.info("No existing state found, starting fresh")
-    
+
     def _save_state(self) -> None:
         """Save current state to disk atomically."""
         self.state.last_save = datetime.now(UTC).isoformat()
         self.state.stats["total_samples"] = len(self.state.samples)
         self.state.stats["by_source"] = self._compute_source_stats()
         self.state.stats["last_collection"] = self.state.samples[-1].get("timestamp") if self.state.samples else None
-        
+
         # Atomic write
         tmp_file = self.config.state_file.with_suffix(".tmp")
         tmp_file.write_text(json.dumps(self.state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         tmp_file.replace(self.config.state_file)
         logger.debug(f"State saved: {len(self.state.samples)} samples")
-    
+
     def _create_backup(self) -> None:
         """Create timestamped backup of current state."""
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         backup_file = self.config.backup_dir / f"prers_baseline_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.json"
         backup_file.write_text(json.dumps(self.state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-        
+
         # Clean old backups
         backups = sorted(self.config.backup_dir.glob("prers_baseline_*.json"))
         if len(backups) > self.config.max_backups:
             for old_backup in backups[:-self.config.max_backups]:
                 old_backup.unlink()
-        
+
         self.state.stats["last_backup"] = datetime.now(UTC).isoformat()
         logger.info(f"Backup created: {backup_file.name}")
-    
+
     def _restore_validator_state(self) -> None:
         """Restore samples to PRERSValidator for analysis."""
         for sample_data in self.state.samples:
@@ -202,7 +198,7 @@ class PRERSBaselineCollector:
             except Exception as e:
                 logger.warning(f"Failed to restore sample: {e}")
         logger.info(f"Restored {len(self.validator.samples)} samples to validator")
-    
+
     def _compute_source_stats(self) -> dict:
         """Compute sample counts by source."""
         stats = {}
@@ -210,11 +206,11 @@ class PRERSBaselineCollector:
             source = sample.get("source", "unknown")
             stats[source] = stats.get(source, 0) + 1
         return stats
-    
+
     def _add_sample(self, sample: PRERSSample) -> None:
         """Add sample to validator and state."""
         self.validator.add_sample(sample)
-        
+
         sample_data = {
             "timestamp": sample.timestamp.isoformat(),
             "prers_scores": sample.prers_scores,
@@ -223,17 +219,17 @@ class PRERSBaselineCollector:
             "context": sample.context,
         }
         self.state.samples.append(sample_data)
-        
+
         # Trim if exceeds max
         if len(self.state.samples) > self.config.max_samples_in_memory:
             # Keep most recent samples
             self.state.samples = self.state.samples[-self.config.max_samples_in_memory:]
-        
+
         # Update stats
         self.state.stats["total_samples"] = len(self.state.samples)
         self.state.stats["by_source"] = self._compute_source_stats()
         self.state.stats["last_collection"] = datetime.now(UTC).isoformat()
-    
+
     def collect_sample(self, prers_scores: dict, source: str, session_id: str, context: dict = None) -> PRERSSample:
         """Collect a PRERS sample from a source."""
         sample = PRERSSample(
@@ -244,40 +240,40 @@ class PRERSBaselineCollector:
             context=context or {},
         )
         self._add_sample(sample)
-        
+
         # Check for regression alerts
         self._check_regression_alert(prers_scores)
-        
+
         logger.info(f"Collected PRERS sample from {source}: {session_id}")
         return sample
-    
+
     def _check_regression_alert(self, prers_scores: dict) -> None:
         """Check for regression alerts based on historical data."""
         if not self.config.alert_on_regression:
             return
-        
+
         if len(self.state.samples) < 30:  # Need minimum samples
             return
-        
+
         # Compute recent mean and std for each dimension
         recent_samples = self.state.samples[-30:]
         for dim in PRERSValidator.PRERS_DIMENSIONS:
             values = [s["prers_scores"].get(dim, 0.5) for s in self.state.samples[-30:]]
             if len(values) < 10:
                 continue
-            
+
             mean = np.mean(values)
             std = np.std(values)
             current = self._get_current_prers().get(dim, 0.5)
-            
+
             # Check for >2 sigma regression
             if current < mean - self.config.regression_sigma_threshold * std:
                 self._trigger_regression_alert(dim, current, mean, std)
-    
+
     def _trigger_regression_alert(self, dimension: str, current: float, mean: float, std: float) -> None:
         """Trigger regression alert."""
         self.state.stats["alerts_triggered"] = self.state.stats.get("alerts_triggered", 0) + 1
-        
+
         alert = {
             "timestamp": datetime.now(UTC).isoformat(),
             "type": "regression_alert",
@@ -287,16 +283,16 @@ class PRERSBaselineCollector:
             "std": std,
             "sigma_deviation": (mean - current) / std if std > 0 else 0,
         }
-        
+
         logger.warning(f"REGRESSION ALERT: {dimension} = {current:.3f} (mean={mean:.3f}, std={std:.3f}, deviation={((mean - current) / std if std > 0 else 0):.2f}σ)")
-        
+
         # Webhook alert if configured. Hold task references so the webhook
         # coroutine is not garbage-collected before completion (RUF006).
         if self.config.alert_webhook_url:
             task = asyncio.create_task(self._send_webhook_alert(alert))
             self._webhook_tasks.add(task)
             task.add_done_callback(self._webhook_tasks.discard)
-    
+
     async def _send_webhook_alert(self, alert: dict) -> None:
         """Send alert to webhook."""
         try:
@@ -305,7 +301,7 @@ class PRERSBaselineCollector:
                 await session.post(self.config.alert_webhook_url, json=alert, timeout=aiohttp.ClientTimeout(total=10))
         except Exception as e:
             logger.error(f"Failed to send webhook alert: {e}")
-    
+
     def _get_current_prers(self) -> dict:
         """Get current PRERS scores from the live system."""
         # This should integrate with the actual system
@@ -319,12 +315,12 @@ class PRERSBaselineCollector:
             "ethical_A_O": 0.71,
             "pattern_A_W": 0.58,
         }
-    
+
     async def collect_cron_sample(self) -> None:
         """Collect hourly cron sample."""
         if not self.config.enable_cron_collection:
             return
-        
+
         prers_scores = self._get_current_prers()
         session_id = f"cron_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}"
         self.collect_sample(
@@ -333,28 +329,28 @@ class PRERSBaselineCollector:
             session_id=f"cron_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}",
             context={"collection_type": "scheduled_hourly"}
         )
-    
+
     async def collect_dream_cycle_sample(self, dream_cycle_count: int, context: dict = None) -> None:
         """Collect sample at Dream Cycle start."""
         if not self.config.dream_cycle_collection_enabled:
             return
-        
+
         prers_scores = self._get_current_prers()
         # Add pattern_A_W if missing
         prers_scores = {**self._get_current_prers(), "pattern_A_W": 0.58}
-        
+
         self.collect_sample(
             prers_scores=prers_scores,
             source="dream_cycle",
             session_id=f"dream_cycle_{dream_cycle_count}",
             context={"dream_cycle_count": dream_cycle_count, **(context or {})}
         )
-    
+
     async def collect_bicameral_sample(self, synthesis_result: dict, context: dict = None) -> None:
         """Collect sample after bicameral deliberation."""
         if not self.config.bicameral_collection_enabled:
             return
-        
+
         prers_scores = self._get_current_prers()
         # Update based on synthesis
         updated_scores = {
@@ -362,53 +358,53 @@ class PRERSBaselineCollector:
             "ethical_A_O": max(prers_scores.get("ethical_A_O", 0.5), 0.7),  # Ethics boosted after deliberation
             "strategic_A_W": max(prers_scores.get("strategic_A_W", 0.5), 0.6),
         }
-        
+
         self.collect_sample(
             prers_scores=updated_scores,
             source="bicameral_deliberation",
             session_id=f"bicameral_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}",
             context={"synthesis": synthesis_result, **(context or {})}
         )
-    
+
     async def collect_stress_sample(self, stress_level: float, context: dict = None) -> None:
         """Collect sample when stress detector triggers."""
         if not self.config.stress_collection_enabled:
             return
         if stress_level < self.config.stress_threshold:
             return
-        
+
         prers_scores = self._get_current_prers()
         # Stress affects risk calibration
         updated_scores = {
             **prers_scores,
             "risk_calibration": min(1.0, prers_scores.get("risk_calibration", 0.5) + stress_level * 0.3),
         }
-        
+
         self.collect_sample(
             prers_scores=updated_scores,
             source="stress_detector",
             session_id=f"stress_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}",
             context={"stress_level": stress_level, **(context or {})}
         )
-    
+
     async def collect_apparception_sample(self, prers_focus: list, context: dict = None) -> None:
         """Collect sample from Apperception Layer focus."""
         if not self.config.apperception_collection_enabled:
             return
-        
+
         prers_scores = self._get_current_prers()
         # Boost focused dimensions
         for dim in prers_focus:
             if dim in prers_scores:
                 prers_scores[dim] = min(1.0, prers_scores.get(dim, 0.5) + 0.1)
-        
+
         self.collect_sample(
             prers_scores=prers_scores,
             source="apperception_layer",
             session_id=f"apperception_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}",
             context={"prers_focus": prers_focus, **(context or {})}
         )
-    
+
     async def _persist_loop(self) -> None:
         """Periodically persist state to disk."""
         while not self._shutdown_event.is_set():
@@ -421,29 +417,29 @@ class PRERSBaselineCollector:
             except Exception as e:
                 logger.error(f"Persist loop error: {e}")
                 await asyncio.sleep(60)
-    
+
     async def _collection_loop(self) -> None:
         """Hourly collection loop."""
         while not self._shutdown_event.is_set():
             try:
                 # Wait until next hour boundary + randomized delay
                 now = datetime.now(UTC)
-                next_hour = (now.replace(minute=0, second=0, microsecond=0) + 
+                next_hour = (now.replace(minute=0, second=0, microsecond=0) +
                            timedelta(hours=1))
                 delay = (next_hour - datetime.now(UTC)).total_seconds()
                 delay += np.random.uniform(0, 300)  # 0-5 min randomization
-                
+
                 await asyncio.sleep(delay)
-                
+
                 if not self._shutdown_event.is_set() and self.config.enable_cron_collection:
                     await self.collect_cron_sample()
-                    
+
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error(f"Collection loop error: {e}")
                 await asyncio.sleep(60)
-    
+
     async def _backup_loop(self) -> None:
         """Periodic backup loop."""
         while not self._shutdown_event.is_set():
@@ -456,33 +452,33 @@ class PRERSBaselineCollector:
             except Exception as e:
                 logger.error(f"Backup loop error: {e}")
                 await asyncio.sleep(3600)
-    
+
     async def start(self) -> None:
         """Start the collector service."""
         if self._running:
             return
-        
+
         self._running = True
         self._shutdown_event.clear()
-        
+
         # Start background tasks
         self._save_task = asyncio.create_task(self._persist_loop())
         self._collection_task = asyncio.create_task(self._collection_loop())
         self._backup_task = asyncio.create_task(self._backup_loop())
-        
+
         # Initial collection
         await self.collect_cron_sample()
-        
+
         logger.info("PRERS Baseline Collector started")
-    
+
     async def stop(self) -> None:
         """Stop the collector service gracefully."""
         if not self._running:
             return
-        
+
         self._running = False
         self._shutdown_event.set()
-        
+
         # Cancel tasks
         for task in [self._save_task, self._collection_task, self._backup_task]:
             if task:
@@ -491,13 +487,13 @@ class PRERSBaselineCollector:
                     await task
                 except asyncio.CancelledError:
                     pass
-        
+
         # Final save
         self._save_state()
         self._create_backup()
-        
+
         logger.info("PRERS Baseline Collector stopped")
-    
+
     def get_stats(self) -> dict:
         """Get current statistics."""
         return {
@@ -510,24 +506,24 @@ class PRERSBaselineCollector:
             "validator_samples": len(self.validator.samples),
             "memory_usage_mb": len(json.dumps(self.state.to_dict()).encode()) / 1024 / 1024,
         }
-    
+
     def _compute_source_stats(self) -> dict:
         stats = {}
         for sample in self.state.samples:
             source = sample.get("source", "unknown")
             stats[source] = stats.get(source, 0) + 1
         return stats
-    
+
     def run_validation(self) -> dict:
         """Run PRERS validation on current samples."""
         if len(self.validator.samples) < self.config.min_sample_size:
             return {"error": f"Insufficient samples: {len(self.validator.samples)} < {self.config.min_sample_size}"}
-        
+
         dimensionality = self.validator.analyze_dimensionality()
         reliability = self.validator.analyze_reliability()
         validity = self.validator.analyze_validity()
         # normative = self.validator.analyze_normative()  # Method not yet implemented
-        
+
         return {
             "dimensionality": asdict(self.validator.analyze_dimensionality()),
             "reliability": asdict(self.validator.analyze_reliability()),
@@ -547,16 +543,16 @@ class PRERSBaselineCollector:
 try:
     from fastapi import FastAPI, HTTPException
     from pydantic import BaseModel
-    
+
     app = FastAPI(title="PRERS Baseline Collector API")
-    collector: Optional[PRERSBaselineCollector] = None
-    
+    collector: PRERSBaselineCollector | None = None
+
     class SampleRequest(BaseModel):
         prers_scores: dict[str, float]
         source: str
         session_id: str
         context: dict = {}
-    
+
     @app.post("/collect")
     async def collect_endpoint(request: SampleRequest):
         if collector is None:
@@ -568,13 +564,13 @@ try:
             context=request.context
         )
         return {"status": "ok", "sample_id": sample.session_id}
-    
+
     @app.get("/stats")
     async def stats_endpoint():
         if collector is None:
             raise HTTPException(503, "Collector not initialized")
         return collector.get_stats()
-    
+
     @app.post("/validate")
     async def validate_endpoint():
         if collector is None:
@@ -589,7 +585,7 @@ except ImportError:
 async def main():
     """Main entry point for the PRERS Baseline Collector service."""
     import argparse
-    
+
     parser = argparse.ArgumentParser(description="PRERS Baseline Collection Service")
     parser.add_argument("--config", type=Path, help="Path to config file")
     parser.add_argument("--daemon", action="store_true", help="Run as daemon")
@@ -597,7 +593,7 @@ async def main():
     parser.add_argument("--validate", action="store_true", help="Run validation and exit")
     parser.add_argument("--stats", action="store_true", help="Show stats and exit")
     args = parser.parse_args()
-    
+
     # Setup logging
     logging.basicConfig(
         level=logging.INFO,
@@ -607,40 +603,40 @@ async def main():
             logging.FileHandler("/home/erika/.local/share/prers/collector.log")
         ]
     )
-    
+
     # Load config
     config = PRERSBaselineConfig()
     if args.config and args.config.exists():
         # Load from file if provided
         pass  # TODO: implement config file loading
-    
+
     # Create collector
     global collector
     collector = PRERSBaselineCollector(config)
-    
+
     try:
         if args.once:
             # Single collection
             await collector.collect_cron_sample()
             print(f"Collected 1 sample. Total: {len(collector.state.samples)}")
             return
-        
+
         if args.validate:
             result = collector.run_validation()
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return
-        
+
         if args.stats:
             stats = collector.get_stats()
             print(json.dumps(stats, indent=2, default=str))
             return
-        
+
         # Daemon mode
         await collector.start()
-        
+
         # Wait for shutdown
         await collector._shutdown_event.wait()
-        
+
     except KeyboardInterrupt:
         logger.info("Interrupted")
     finally:

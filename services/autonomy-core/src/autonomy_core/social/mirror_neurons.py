@@ -7,11 +7,11 @@ Implements:
 - Imitation learning scaffold for skill acquisition
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
 
 import numpy as np
 

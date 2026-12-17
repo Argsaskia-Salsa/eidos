@@ -9,15 +9,13 @@ Implements:
 - MCP tool exposure
 """
 
+import json
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
-import uuid
-import json
-import shutil
-import os
 
 
 class FeatureFlag(Enum):
@@ -412,14 +410,13 @@ class GenerativeFS:
 
         if file_type == "python":
             return f'"""\n{request.spec}\n"""\n\n# TODO: Implement based on spec\npass\n'
-        elif file_type == "markdown":
+        if file_type == "markdown":
             return f"# Generated Document\n\n{request.spec}\n"
-        elif file_type == "yaml":
+        if file_type == "yaml":
             return f"# Generated from spec\n# {request.spec}\nkey: value\n"
-        elif file_type == "json":
+        if file_type == "json":
             return '{\n  "generated": true,\n  "spec": "' + request.spec.replace('"', '\\"') + '"\n}'
-        else:
-            return f"# Generated from spec\n{request.spec}\n"
+        return f"# Generated from spec\n{request.spec}\n"
 
     def register_template(self, template: FileTemplate) -> str:
         """Register a new template."""

@@ -24,11 +24,11 @@ from typing import Any
 
 from reflexd import call, on_cleanup, on_event
 from reflexes.shared import (
-    PoseStreamClient,
     LEDStreamClient,
-    safe_call,
-    get_pose_stream_client,
+    PoseStreamClient,
     get_led_stream_client,
+    get_pose_stream_client,
+    safe_call,
 )
 
 # =============================================================================

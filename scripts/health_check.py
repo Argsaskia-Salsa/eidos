@@ -21,7 +21,6 @@ import json
 import sys
 import time
 from dataclasses import dataclass
-from typing import Any, Optional
 
 import httpx
 
@@ -32,7 +31,7 @@ class ServiceCheck:
     url: str
     endpoint: str
     method: str = "GET"
-    payload: Optional[dict] = None
+    payload: dict | None = None
     expected_status: int = 200
     timeout: float = 10.0
     description: str = ""

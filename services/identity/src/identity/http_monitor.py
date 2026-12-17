@@ -10,13 +10,11 @@ import time
 import uuid
 from collections import deque
 from pathlib import Path
-from typing import Any
 
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
-
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 from eidos_shared.llm_gateway_client import SharedLLMGateway
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 
 try:
     import psutil
@@ -26,9 +24,8 @@ except ImportError:
     HAS_PSUTIL = False
 
 from identity.config import IdentityConfig
-from identity.soul import SoulManager
 from identity.mcp_server import create_mcp_server
-
+from identity.soul import SoulManager
 
 # History storage (in-memory, max 100 entries)
 DELIBERATION_HISTORY: deque = deque(maxlen=100)
@@ -114,7 +111,7 @@ def _save_dream_history(entry: dict) -> None:
         entries = _load_dream_history()
         entries.append(entry)
         entries = entries[-MAX_DREAM_ENTRIES:]
-        
+
         tmp_path = DREAM_HISTORY_FILE.with_suffix(".tmp")
         with tmp_path.open("w", encoding="utf-8") as f:
             for e in entries:
@@ -139,10 +136,10 @@ class IdentityMonitorServer:
         )
         self.soul_manager = SoulManager(self.config)
         self.mcp = create_mcp_server()
-        
+
         # Create shared LLM gateway for in-process LLM calls
         self.llm_gateway = SharedLLMGateway(self.config.create_gateway_config())
-        
+
         self._start_time = time.time()
         self._setup_routes()
         # Add metrics routes
@@ -173,7 +170,7 @@ class IdentityMonitorServer:
                     response.headers['Expires'] = '0'
                     return response
                 return await handler(request)
-            
+
             self.app.middlewares.append(no_cache_middleware)
             self.app.router.add_static("/debug/", path=debug_path, name="debug")
             self.app.router.add_get("/debug", lambda r: web.HTTPFound("/debug/identity_monitor.html"))
@@ -196,19 +193,16 @@ class IdentityMonitorServer:
 
     async def handle_get_voices(self, request: web.Request) -> web.Response:
         try:
-            from identity.voices import (
-                TatsuyaVoice, MiyukiVoice, ErikaVoice, MikihikoVoice, PixieVoice
-            )
-            from identity.config import IdentityConfig
             from identity.bicameral import BicameralOrchestrator
-            
+            from identity.config import IdentityConfig
+
             # Get voice config from IdentityConfig
             config = IdentityConfig()
             voice_configs = config.voice_configs
-            
+
             # Create a temporary bicameral to get voice instances with llm_gateway
             bicameral = BicameralOrchestrator(config, self.llm_gateway)
-            
+
             voices_info = {}
             for vid, voice in bicameral._voices.items():
                 vc = voice_configs.get(vid, {})
@@ -229,20 +223,17 @@ class IdentityMonitorServer:
             # Load soul data for evolution vector and voices
             self.soul_manager.load()
             evolution_vector = self.soul_manager.get_evolution_vector()
-            
+
             # Get voice details with PRERS adjustments and drift
-            from identity.voices import (
-                TatsuyaVoice, MiyukiVoice, ErikaVoice, MikihikoVoice, PixieVoice
-            )
-            from identity.config import IdentityConfig
             from identity.bicameral import BicameralOrchestrator
-            
+            from identity.config import IdentityConfig
+
             config = IdentityConfig()
             voice_configs = config.voice_configs
-            
+
             # Create bicameral with llm_gateway to get voice instances
             bicameral = BicameralOrchestrator(config, self.llm_gateway)
-            
+
             voices_info = {}
             for vid, voice in bicameral._voices.items():
                 vc = voice_configs.get(vid, {})
@@ -252,7 +243,7 @@ class IdentityMonitorServer:
                 drift = signature.get('drift', 0.0)
                 strengthened = signature.get('strengthened_dimension')
                 weakened = signature.get('weakened_dimension')
-                
+
                 voices_info[vid] = {
                     "type": voice.role.value if hasattr(voice.role, 'value') else str(voice.role),
                     "style": voice.style,
@@ -264,13 +255,13 @@ class IdentityMonitorServer:
                     "strengthened_dimension": strengthened,
                     "weakened_dimension": weakened,
                 }
-            
+
             # Dream cycle status with next scheduled calculation
             dream_status = self._get_dream_status()
-            
+
             # System metrics
             system_metrics = self._get_system_metrics()
-            
+
             # Deliberation history stats
             history = list(DELIBERATION_HISTORY)
             history.reverse()
@@ -282,7 +273,7 @@ class IdentityMonitorServer:
                 for vid2, contrib in last_deliberation['result']['voice_contributions'].items():
                     if vid2 in voices_info and 'evolution_updates' in contrib:
                         voices_info[vid2]['last_deliberation_evolution'] = contrib['evolution_updates']
-            
+
             return web.json_response({
                 "evolution_vector": evolution_vector,
                 "voices": voices_info,
@@ -301,17 +292,17 @@ class IdentityMonitorServer:
         import datetime
         dream_hour = self.config.dream_hour
         now = datetime.datetime.now()
-        
+
         # Calculate next scheduled dream cycle
         # Dream runs at dream_hour:00 daily
         next_run = now.replace(hour=dream_hour, minute=0, second=0, microsecond=0)
         if next_run <= now:
             next_run += datetime.timedelta(days=1)
-        
+
         # Load last dream cycle from history
         dream_history = _load_dream_history()
         last_run = dream_history[-1] if dream_history else None
-        
+
         return {
             "status": "scheduled",
             "dream_hour": dream_hour,
@@ -331,12 +322,11 @@ class IdentityMonitorServer:
 
     def _get_system_metrics(self) -> dict:
         """Get system metrics (uptime, memory, etc.)."""
-        import os
         metrics = {
             "pid": os.getpid(),
             "uptime_seconds": time.time() - self._start_time if hasattr(self, '_start_time') else 0,
         }
-        
+
         if HAS_PSUTIL:
             try:
                 process = psutil.Process(os.getpid())
@@ -351,17 +341,17 @@ class IdentityMonitorServer:
         else:
             # Fallback without psutil
             try:
-                with open(f"/proc/{os.getpid()}/stat", "r") as f:
+                with open(f"/proc/{os.getpid()}/stat") as f:
                     stats = f.read().split()
                 # stats[13] = utime, stats[14] = stime (in clock ticks)
                 # uptime from /proc/uptime
-                with open("/proc/uptime", "r") as f:
+                with open("/proc/uptime") as f:
                     uptime_total = float(f.read().split()[0])
                 # Not precise but gives rough idea
                 metrics["uptime_seconds"] = uptime_total
             except Exception:
                 pass
-        
+
         return metrics
 
     async def handle_deliberate(self, request: web.Request) -> web.Response:
@@ -412,15 +402,12 @@ class IdentityMonitorServer:
             data = await request.json()
             directions = data.get("directions", [])
             context = data.get("context", {})
-            
+
             from identity.bicameral import BicameralOrchestrator
-            from identity.voices import (
-                TatsuyaVoice, MiyukiVoice, ErikaVoice, MikihikoVoice, PixieVoice
-            )
-            
+
             bicameral = BicameralOrchestrator(self.config)
             voices = bicameral.spawn_voices(directions)
-            
+
             # Prepare streaming response
             response = StreamResponse(
                 status=200,
@@ -432,19 +419,19 @@ class IdentityMonitorServer:
                 }
             )
             await response.prepare(request)
-            
+
             async def send_event(event_type: str, data: dict):
                 """Send SSE event."""
                 payload = f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
                 await response.write(payload.encode('utf-8'))
-            
+
             # Send start event
             await send_event("start", {
                 "directions": directions,
                 "voice_count": len(voices),
                 "timestamp": time.time()
             })
-            
+
             # Run deliberations and stream results as they complete
             async def run_voice(voice):
                 try:
@@ -452,10 +439,10 @@ class IdentityMonitorServer:
                     return voice.voice_id, result, None
                 except Exception as e:
                     return voice.voice_id, None, str(e)
-            
+
             # Start all voice tasks
             tasks = [asyncio.create_task(run_voice(v)) for v in voices]
-            
+
             # Stream results as they complete
             completed = {}
             for coro in asyncio.as_completed(tasks):
@@ -476,10 +463,9 @@ class IdentityMonitorServer:
                         "evolution_updates": result.evolution_updates,
                         "timestamp": time.time()
                     })
-            
+
             # Synthesize final result
             if completed:
-                from identity.bicameral import DeliberationResult
                 valid_deliberations = list(completed.values())
                 synthesis = bicameral.synthesize(valid_deliberations)
 
@@ -515,11 +501,11 @@ class IdentityMonitorServer:
                     **final_result,
                     "timestamp": time.time()
                 })
-            
+
             await send_event("end", {"timestamp": time.time()})
             await response.write_eof()
             return response
-            
+
         except Exception as e:
             error_resp = StreamResponse(
                 status=500,
@@ -527,7 +513,7 @@ class IdentityMonitorServer:
                 headers={'Content-Type': 'text/event-stream'}
             )
             await error_resp.prepare(request)
-            await error_resp.write(f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n".encode('utf-8'))
+            await error_resp.write(f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n".encode())
             await error_resp.write_eof()
             return error_resp
 
@@ -536,12 +522,12 @@ class IdentityMonitorServer:
         try:
             limit = int(request.query.get('limit', 50))
             offset = int(request.query.get('offset', 0))
-            
+
             history = list(DELIBERATION_HISTORY)
             history.reverse()  # Most recent first
-            
+
             paginated = history[offset:offset + limit]
-            
+
             return web.json_response({
                 "history": paginated,
                 "total": len(history),
@@ -647,7 +633,7 @@ class IdentityMonitorServer:
     async def start(self) -> None:
         # Initialize LLM gateway
         await self.llm_gateway.initialize()
-        
+
         runner = web.AppRunner(self.app)
         await runner.setup()
         site = web.TCPSite(runner, "0.0.0.0", self.port)

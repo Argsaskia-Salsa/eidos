@@ -8,11 +8,11 @@ Implements:
 - Cross-system integration
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
 
 
 class AllostaticMode(Enum):
@@ -214,7 +214,6 @@ class AllostasisSystem:
     def initiate_recovery(self) -> None:
         """Initiate active recovery mode."""
         # This would be called when overload detected
-        pass
 
     def apply_recovery(self) -> None:
         """Apply recovery processes (call each tick)."""

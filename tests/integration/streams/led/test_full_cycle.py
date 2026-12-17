@@ -4,18 +4,15 @@ Integration tests for LED Stream - full cycle: server + WS + HTTP + MCP + hot-re
 
 import asyncio
 import json
-import tempfile
-from pathlib import Path
 
-import pytest
 import aiohttp
+import pytest
 import websockets
-
 from reflexd.streams.led import (
-    LEDStreamServer,
+    PATTERNS,
     LEDPatternRegistry,
     LEDStreamClient,
-    PATTERNS,
+    LEDStreamServer,
     reload_all_patterns,
 )
 from reflexd.streams.led.config import CONFIG

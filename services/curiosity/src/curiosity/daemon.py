@@ -3,16 +3,14 @@ MCP server exposing observe/hypothesize/verify/consolidate tools.
 """
 
 import asyncio
-import json
 import logging
 import signal
 import sys
-from pathlib import Path
-from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, field
-from datetime import datetime
 from collections import deque
-from typing import Optional as Opt  # avoid conflict with local Optional
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -58,21 +56,21 @@ class NoveltyEntry:
     source: str
     novelty_score: float
     uncertainty_score: float
-    relational_gaps: List[str]
+    relational_gaps: list[str]
     competence_delta: float
-    context_tags: List[str]
-    voice_routing: Dict[str, float]
+    context_tags: list[str]
+    voice_routing: dict[str, float]
 
 
 @dataclass
 class Hypothesis:
     id: str
-    observation_ids: List[str]
+    observation_ids: list[str]
     statement: str
     voice: str
     confidence: float
     falsification_criteria: str
-    prers_impact: Dict[str, float]
+    prers_impact: dict[str, float]
     created_ts: datetime
     status: str = "pending"
 
@@ -81,18 +79,18 @@ class NoveltyBuffer:
     """Ring buffer for novelty-scored observations."""
     def __init__(self, max_size: int = 1000):
         self.buffer: deque = deque(maxlen=max_size)
-    
+
     def add(self, entry: NoveltyEntry):
         self.buffer.append(entry)
-    
-    def get_recent(self, n: int = 10) -> List[NoveltyEntry]:
+
+    def get_recent(self, n: int = 10) -> list[NoveltyEntry]:
         return list(self.buffer)[-n:]
-    
+
     def mean_novelty(self) -> float:
         if not self.buffer:
             return 0.0
         return sum(e.novelty_score for e in self.buffer) / len(self.buffer)
-    
+
     def mean_uncertainty(self) -> float:
         if not self.buffer:
             return 0.0
@@ -102,12 +100,12 @@ class NoveltyBuffer:
 class RelationalGapTracker:
     """Tracks cross-domain gaps between observations."""
     def __init__(self):
-        self.gaps: Dict[str, int] = {}
-    
-    def add_gaps(self, gaps: List[str]):
+        self.gaps: dict[str, int] = {}
+
+    def add_gaps(self, gaps: list[str]):
         for g in gaps:
             self.gaps[g] = self.gaps.get(g, 0) + 1
-    
+
     def density(self) -> float:
         if not self.gaps:
             return 0.0
@@ -118,8 +116,8 @@ class RelationalGapTracker:
 class CompetenceTracker:
     """Tracks competence growth rate per domain."""
     def __init__(self):
-        self.domain_scores: Dict[str, List[float]] = {}
-    
+        self.domain_scores: dict[str, list[float]] = {}
+
     def record(self, domain: str, score: float):
         if domain not in self.domain_scores:
             self.domain_scores[domain] = []
@@ -127,7 +125,7 @@ class CompetenceTracker:
         # Keep last 50
         if len(self.domain_scores[domain]) > 50:
             self.domain_scores[domain] = self.domain_scores[domain][-50:]
-    
+
     def growth_rate(self) -> float:
         if not self.domain_scores:
             return 0.0
@@ -140,37 +138,37 @@ class CompetenceTracker:
 
 class CuriosityDaemon:
     """Main curiosity daemon with MCP server."""
-    
+
     def __init__(self, config: dict):
         self.config = config
         # Support both config structures
         self.cycle_interval = config.get("cycle_interval_sec", config.get("tick_interval", 60))
         self.novelty_threshold = config.get("novelty_threshold", config.get("novelty_buffer", {}).get("surprise_threshold", 0.6))
-        
+
         self.voice_weights = config.get("voice_weights", {
             "tatsuya": 1.0, "miyuki": 1.0, "erika": 1.0, "mikihiko": 1.0, "pixie": 1.5
         })
-        
+
         safety = config.get("safety_gate", config.get("safety", {}))
         self.stress_threshold = safety.get("stress_threshold", 0.7)
         self.coherence_threshold = safety.get("coherence_threshold", 0.3)
-        
+
         # Drive weights
         self.uncertainty_weight = config.get("uncertainty_weight", 1.0)
         self.relational_gap_weight = config.get("relational_gap_weight", 2.5)
         self.competence_weight = config.get("competence_weight", 0.8)
-        
+
         # State
         self.novelty_buffer = NoveltyBuffer()
         self.gap_tracker = RelationalGapTracker()
         self.competence_tracker = CompetenceTracker()
-        self.hypotheses: Dict[str, Hypothesis] = {}
+        self.hypotheses: dict[str, Hypothesis] = {}
         self.drive_level = 0.0
         self.cycles_completed = 0
-        self.last_cycle_ts: Optional[datetime] = None
-        
+        self.last_cycle_ts: datetime | None = None
+
         # LLM Gateway
-        self.llm_gateway: Optional["SharedLLMGateway"] = None
+        self.llm_gateway: SharedLLMGateway | None = None
         self.llm_initialized = False
         if LLM_GATEWAY_AVAILABLE:
             try:
@@ -183,15 +181,15 @@ class CuriosityDaemon:
         else:
             logger.warning("LLM Gateway not available - using mock hypotheses")
             self.llm_gateway = None
-        
+
         # MCP server
         if FASTMCP_AVAILABLE:
-            self.mcp: Optional[FastMCP] = FastMCP("curiosity")
+            self.mcp: FastMCP | None = FastMCP("curiosity")
             self._register_tools()
         else:
             self.mcp = None
             logger.warning("FastMCP not available - MCP server disabled")
-    
+
     async def _ensure_llm_ready(self) -> bool:
         """Ensure LLM gateway is initialized."""
         if self.llm_gateway and not self.llm_initialized:
@@ -204,13 +202,13 @@ class CuriosityDaemon:
                 logger.error(f"Failed to initialize LLM gateway: {e}")
                 return False
         return self.llm_initialized
-    
+
     async def _generate_hypothesis_llm(self, voice: str, obs_context: str, constraint: str) -> str:
         """Generate hypothesis using LLM with voice-specific prompt."""
         if not await self._ensure_llm_ready():
             # Fallback to template
             return f"[{voice}] Hypothesis about observations: {constraint} explanation (mock - LLM unavailable)"
-        
+
         voice_prompts = {
             "tatsuya": "You are Tatsuya (Strategist, INTJ). Analyze from strategic/long-term/risk perspective. Focus on architecture, scaling, systemic implications.",
             "miyuki": "You are Miyuki (Anchor, INFJ). Analyze from ethical/human/protective perspective. Focus on values, team, safety, alignment.",
@@ -218,19 +216,19 @@ class CuriosityDaemon:
             "mikihiko": "You are Mikihiko (Pattern, Ni-Fe). Analyze from intuitive/pattern/hidden-connections perspective. Focus on resonance, analogies, cross-domain links.",
             "pixie": "You are Pixie (Explorer, SEEKING). Analyze from playful/random-walk/cross-domain perspective. Focus on novelty, serendipity, wild ideas."
         }
-        
+
         system_prompt = f"""{voice_prompts.get(voice, voice_prompts['erika'])}
 
 Generate a {constraint} hypothesis explaining the observations below.
 Be specific, actionable, and falsifiable. One paragraph max."""
-        
+
         user_prompt = f"""Observations:
 {obs_context}
 
 Constraint: {constraint}
 
 Your hypothesis:"""
-        
+
         try:
             response = await self.llm_gateway.complete(
                 prompt=f"{system_prompt}\n\n{user_prompt}",
@@ -242,7 +240,7 @@ Your hypothesis:"""
         except Exception as e:
             logger.error(f"LLM hypothesis generation failed for {voice}: {e}")
             return f"[{voice}] Hypothesis about observations: {constraint} explanation (LLM error: {e})"
-    
+
     async def _verify_hypothesis_llm(self, hyp: Hypothesis, method: str) -> tuple:
         """Verify hypothesis using LLM."""
         system_prompt = """You are a scientific verifier. Evaluate the hypothesis against the method.
@@ -255,14 +253,14 @@ Status meanings:
 - falsified: evidence contradicts
 
 confidence_delta: +0.1 (supported), -0.1 (falsified), 0.0 (partial/inconclusive)"""
-        
+
         user_prompt = f"""Hypothesis: {hyp.statement}
 Voice: {hyp.voice}
 Falsification criteria: {hyp.falsification_criteria}
 Method: {method}
 
 Evaluate and return JSON."""
-        
+
         try:
             response = await self.llm_gateway.complete(
                 prompt=f"{system_prompt}\n\n{user_prompt}",
@@ -270,7 +268,7 @@ Evaluate and return JSON."""
                 temperature=0.3,
                 max_tokens=1024
             )
-            
+
             import json
             try:
                 result = json.loads(response.strip())
@@ -282,17 +280,17 @@ Evaluate and return JSON."""
             except json.JSONDecodeError:
                 # Try to extract from text
                 return "inconclusive", [response[:300]], 0.0, []
-                
+
         except Exception as e:
             logger.error(f"LLM verification failed: {e}")
             return "inconclusive", [f"LLM error: {e}"], 0.0, []
-    
+
     async def _fetch_arxiv(self, uri: str, query: str) -> tuple:
         """Fetch and parse arXiv RSS feed."""
         try:
             import feedparser
             import httpx
-            
+
             # Convert arXiv URL to RSS feed URL
             if "arxiv.org/abs/" in uri:
                 arxiv_id = uri.split("/abs/")[-1].split("v")[0]
@@ -305,24 +303,24 @@ Evaluate and return JSON."""
                 rss_url = f"http://export.arxiv.org/rss/{category}"
             else:
                 rss_url = "http://export.arxiv.org/rss/cs.AI"
-            
+
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
                 resp = await client.get(rss_url)
                 resp.raise_for_status()
                 feed = feedparser.parse(resp.text)
-            
+
             if not feed.entries:
                 return "", []
-            
+
             # Filter by query if provided
             entries = feed.entries[:10]
             if query:
                 query_lower = query.lower()
                 entries = [e for e in entries if query_lower in e.get("title", "").lower() or query_lower in e.get("summary", "").lower()]
-            
+
             if not entries:
                 return "", []
-            
+
             # Build content from entries
             content_parts = []
             tags = set()
@@ -331,74 +329,74 @@ Evaluate and return JSON."""
                 summary = entry.get("summary", "").strip()[:500]
                 link = entry.get("link", "")
                 published = entry.get("published", "")
-                
+
                 content_parts.append(f"**{title}**\n{summary}\nLink: {link}\nPublished: {published}")
-                
+
                 # Extract tags from categories
                 for cat in entry.get("tags", []):
                     tags.add(cat.get("term", "").replace(".", "-"))
-            
+
             content = "\n\n---\n\n".join(content_parts)
             return content, list(tags)
-            
+
         except Exception as e:
             logger.error(f"arXiv fetch failed: {e}")
             return "", []
-    
+
     async def _fetch_rss(self, uri: str, query: str) -> tuple:
         """Fetch and parse generic RSS/Atom feed."""
         try:
             import feedparser
             import httpx
-            
+
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
                 resp = await client.get(uri)
                 resp.raise_for_status()
                 feed = feedparser.parse(resp.text)
-            
+
             if not feed.entries:
                 return "", []
-            
+
             entries = feed.entries[:10]
             if query:
                 query_lower = query.lower()
                 entries = [e for e in entries if query_lower in e.get("title", "").lower() or query_lower in e.get("summary", "").lower()]
-            
+
             if not entries:
                 return "", []
-            
+
             content_parts = []
             tags = set()
             for entry in entries[:5]:
                 title = entry.get("title", "").strip()
                 summary = entry.get("summary", "").strip()[:500]
                 link = entry.get("link", "")
-                
+
                 content_parts.append(f"**{title}**\n{summary}\nLink: {link}")
-                
+
                 for cat in entry.get("tags", []):
                     tags.add(cat.get("term", "").replace(".", "-"))
-            
+
             content = "\n\n---\n\n".join(content_parts)
             return content, list(tags)
-            
+
         except Exception as e:
             logger.error(f"RSS fetch failed: {e}")
             return "", []
-    
+
     async def _fetch_web(self, uri: str) -> str:
         """Fetch web page content (simplified)."""
         try:
             import httpx
-            
+
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
                 resp = await client.get(uri, headers={"User-Agent": "Mozilla/5.0 (compatible; CuriosityBot/1.0)"})
                 resp.raise_for_status()
-                
+
                 # Simple HTML text extraction (in production use BeautifulSoup)
-                from html import unescape
                 import re
-                
+                from html import unescape
+
                 text = resp.text
                 # Remove scripts and styles
                 text = re.sub(r'<script[^>]*>.*?</script>', '', text, flags=re.DOTALL | re.IGNORECASE)
@@ -409,40 +407,40 @@ Evaluate and return JSON."""
                 text = unescape(text)
                 # Normalize whitespace
                 text = re.sub(r'\s+', ' ', text).strip()
-                
+
                 return text[:5000]
-                
+
         except Exception as e:
             logger.error(f"Web fetch failed: {e}")
             return ""
-    
+
     def _register_tools(self):
         """Register MCP tools."""
         if self.mcp is None:
             return
-        
+
         @self.mcp.tool()
         async def observe(
             source: str,
             uri: str,
             query: str = "",
-            context_tags: Optional[List[str]] = None,
+            context_tags: list[str] | None = None,
             priority: float = 0.5
-        ) -> Dict[str, Any]:
+        ) -> dict[str, Any]:
             """Ingest raw observation from any source (arXiv, RSS, web, custom)."""
             obs_id = f"obs_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
-            
+
             # Initialize variables
             content = query or f"Observation from {source}: {uri}"
             fetched_novelty = 0.5
             fetched_uncertainty = 0.5
             fetched_tags = context_tags or []
             fetched_gaps = [f"gap_{tag}" for tag in fetched_tags]
-            
+
             # Determine fetch method based on source and URI
             is_arxiv_abs = "arxiv.org/abs/" in uri
             is_arxiv_list = "arxiv.org/list/" in uri
-            
+
             if source == "arxiv" and is_arxiv_list:
                 # arXiv category listing -> RSS feed
                 fetched_content, arxiv_tags = await self._fetch_arxiv(uri, query)
@@ -489,9 +487,9 @@ Evaluate and return JSON."""
                     fetched_uncertainty = min(1.0, 0.5 + priority * 0.2)
                 else:
                     logger.warning(f"Web fetch returned empty content for {uri}")
-            
+
             gaps = [f"gap_{tag}" for tag in fetched_tags]
-            
+
             entry = NoveltyEntry(
                 observation_id=obs_id,
                 timestamp=datetime.now(),
@@ -504,10 +502,10 @@ Evaluate and return JSON."""
                 context_tags=fetched_tags,
                 voice_routing={v: fetched_novelty * w for v, w in self.voice_weights.items()}
             )
-            
+
             self.novelty_buffer.add(entry)
             self.gap_tracker.add_gaps(gaps)
-            
+
             return {
                 "observation_id": obs_id,
                 "content_preview": entry.content[:200],
@@ -515,17 +513,17 @@ Evaluate and return JSON."""
                 "uncertainty_score": fetched_uncertainty,
                 "relational_gaps": gaps
             }
-        
+
         @self.mcp.tool()
         async def hypothesize(
-            observation_ids: List[str],
+            observation_ids: list[str],
             voice_perspective: str = "synthesis",
             hypothesis_count: int = 3,
             constraint: str = "falsifiable"
-        ) -> Dict[str, Any]:
+        ) -> dict[str, Any]:
             """Generate hypotheses explaining observations using LLM."""
             hypotheses = []
-            
+
             # Get observations
             observations = []
             for oid in observation_ids:
@@ -533,25 +531,25 @@ Evaluate and return JSON."""
                     if entry.observation_id == oid:
                         observations.append(entry)
                         break
-            
+
             if not observations:
                 return {"hypotheses": []}
-            
+
             voices = list(self.voice_weights.keys()) if voice_perspective == "synthesis" else [voice_perspective]
-            
+
             # Build context from observations
             obs_context = "\n".join([
                 f"- [{o.source}] {o.content[:300]} (novelty: {o.novelty_score:.2f}, uncertainty: {o.uncertainty_score:.2f}, tags: {o.context_tags})"
                 for o in observations[:5]
             ])
-            
+
             for voice in voices:
                 for i in range(min(hypothesis_count, 2)):
                     hyp_id = f"hyp_{voice}_{datetime.now().strftime('%H%M%S')}_{i}"
-                    
+
                     # Generate hypothesis via LLM
                     statement = await self._generate_hypothesis_llm(voice, obs_context, constraint)
-                    
+
                     hyp = Hypothesis(
                         id=hyp_id,
                         observation_ids=observation_ids,
@@ -571,15 +569,15 @@ Evaluate and return JSON."""
                         "voice": voice,
                         "prers_impact": hyp.prers_impact
                     })
-            
+
             return {"hypotheses": hypotheses}
-        
+
         async def _generate_hypothesis_llm(self, voice: str, obs_context: str, constraint: str) -> str:
             """Generate hypothesis using LLM with voice-specific prompt."""
             if not await self._ensure_llm_ready():
                 # Fallback to template
                 return f"[{voice}] Hypothesis about observations: {constraint} explanation (mock - LLM unavailable)"
-            
+
             voice_prompts = {
                 "tatsuya": "You are Tatsuya (Strategist, INTJ). Analyze from strategic/long-term/risk perspective. Focus on architecture, scaling, systemic implications.",
                 "miyuki": "You are Miyuki (Anchor, INFJ). Analyze from ethical/human/protective perspective. Focus on values, team, safety, alignment.",
@@ -587,19 +585,19 @@ Evaluate and return JSON."""
                 "mikihiko": "You are Mikihiko (Pattern, Ni-Fe). Analyze from intuitive/pattern/hidden-connections perspective. Focus on resonance, analogies, cross-domain links.",
                 "pixie": "You are Pixie (Explorer, SEEKING). Analyze from playful/random-walk/cross-domain perspective. Focus on novelty, serendipity, wild ideas."
             }
-            
+
             system_prompt = f"""{voice_prompts.get(voice, voice_prompts['erika'])}
 
 Generate a {constraint} hypothesis explaining the observations below.
 Be specific, actionable, and falsifiable. One paragraph max."""
-            
+
             user_prompt = f"""Observations:
 {obs_context}
 
 Constraint: {constraint}
 
 Your hypothesis:"""
-            
+
             try:
                 response = await self.llm_gateway.complete(
                     prompt=f"{system_prompt}\n\n{user_prompt}",
@@ -611,17 +609,17 @@ Your hypothesis:"""
             except Exception as e:
                 logger.error(f"LLM hypothesis generation failed for {voice}: {e}")
                 return f"[{voice}] Hypothesis about observations: {constraint} explanation (LLM error: {e})"
-        
+
         @self.mcp.tool()
         async def hypothesize(
-            observation_ids: List[str],
+            observation_ids: list[str],
             voice_perspective: str = "synthesis",
             hypothesis_count: int = 3,
             constraint: str = "falsifiable"
-        ) -> Dict[str, Any]:
+        ) -> dict[str, Any]:
             """Generate hypotheses explaining observations using LLM."""
             hypotheses = []
-            
+
             # Get observations
             observations = []
             for oid in observation_ids:
@@ -629,25 +627,25 @@ Your hypothesis:"""
                     if entry.observation_id == oid:
                         observations.append(entry)
                         break
-            
+
             if not observations:
                 return {"hypotheses": []}
-            
+
             voices = list(self.voice_weights.keys()) if voice_perspective == "synthesis" else [voice_perspective]
-            
+
             # Build context from observations
             obs_context = "\n".join([
                 f"- [{o.source}] {o.content[:300]} (novelty: {o.novelty_score:.2f}, uncertainty: {o.uncertainty_score:.2f}, tags: {o.context_tags})"
                 for o in observations[:5]
             ])
-            
+
             for voice in voices:
                 for i in range(min(hypothesis_count, 2)):
                     hyp_id = f"hyp_{voice}_{datetime.now().strftime('%H%M%S')}_{i}"
-                    
+
                     # Generate hypothesis via LLM
                     statement = await self._generate_hypothesis_llm(voice, obs_context, constraint)
-                    
+
                     hyp = Hypothesis(
                         id=hyp_id,
                         observation_ids=observation_ids,
@@ -667,9 +665,9 @@ Your hypothesis:"""
                         "voice": voice,
                         "prers_impact": hyp.prers_impact
                     })
-            
+
             return {"hypotheses": hypotheses}
-        
+
         async def _verify_hypothesis_llm(self, hyp: Hypothesis, method: str) -> tuple:
             """Verify hypothesis using LLM."""
             system_prompt = """You are a scientific verifier. Evaluate the hypothesis against the method.
@@ -682,14 +680,14 @@ Status meanings:
 - falsified: evidence contradicts
 
 confidence_delta: +0.1 (supported), -0.1 (falsified), 0.0 (partial/inconclusive)"""
-            
+
             user_prompt = f"""Hypothesis: {hyp.statement}
 Voice: {hyp.voice}
 Falsification criteria: {hyp.falsification_criteria}
 Method: {method}
 
 Evaluate and return JSON."""
-            
+
             try:
                 response = await self.llm_gateway.complete(
                     prompt=f"{system_prompt}\n\n{user_prompt}",
@@ -697,7 +695,7 @@ Evaluate and return JSON."""
                     temperature=0.3,
                     max_tokens=1024
                 )
-                
+
                 import json
                 try:
                     result = json.loads(response.strip())
@@ -709,20 +707,20 @@ Evaluate and return JSON."""
                 except json.JSONDecodeError:
                     # Try to extract from text
                     return "inconclusive", [response[:300]], 0.0, []
-                    
+
             except Exception as e:
                 logger.error(f"LLM verification failed: {e}")
                 return "inconclusive", [f"LLM error: {e}"], 0.0, []
-        
+
         @self.mcp.tool()
         async def verify(
-            hypothesis_ids: List[str],
+            hypothesis_ids: list[str],
             method: str = "citation_search",
             evidence_threshold: float = 0.7
-        ) -> Dict[str, Any]:
+        ) -> dict[str, Any]:
             """Verify/falsify hypotheses using LLM."""
             results = []
-            
+
             for hyp_id in hypothesis_ids:
                 hyp = self.hypotheses.get(hyp_id)
                 if not hyp:
@@ -734,7 +732,7 @@ Evaluate and return JSON."""
                         "new_gaps": []
                     })
                     continue
-                
+
                 if not await self._ensure_llm_ready():
                     # Fallback to mock
                     import random
@@ -750,13 +748,13 @@ Evaluate and return JSON."""
                         "new_gaps": [f"gap_after_{method}"]
                     })
                     continue
-                
+
                 # Verify using LLM
                 status, evidence, conf_delta, new_gaps = await self._verify_hypothesis_llm(hyp, method)
-                
+
                 hyp.status = status
                 hyp.confidence = max(0.0, min(1.0, hyp.confidence + conf_delta))
-                
+
                 results.append({
                     "hypothesis_id": hyp_id,
                     "status": status,
@@ -764,35 +762,35 @@ Evaluate and return JSON."""
                     "confidence_delta": conf_delta,
                     "new_gaps": new_gaps
                 })
-            
+
             return {"results": results}
-        
+
         @self.mcp.tool()
         async def consolidate(
-            verified_hypotheses: List[str],
+            verified_hypotheses: list[str],
             target: str = "hindsight",
             context_note: str = ""
-        ) -> Dict[str, Any]:
+        ) -> dict[str, Any]:
             """Write verified insights to long-term memory."""
             consolidated = 0
             deltas = {}
-            
+
             for hyp_id in verified_hypotheses:
                 hyp = self.hypotheses.get(hyp_id)
                 if hyp and hyp.status == "supported":
                     consolidated += 1
                     for k, v in hyp.prers_impact.items():
                         deltas[k] = deltas.get(k, 0) + v
-            
+
             return {
                 "consolidated_count": consolidated,
                 "evolution_deltas": deltas,
                 "wiki_entries": [f"wiki_{h}" for h in verified_hypotheses],
                 "hindsight_ids": [f"hindsight_{h}" for h in verified_hypotheses]
             }
-        
+
         @self.mcp.tool()
-        async def status() -> Dict[str, Any]:
+        async def status() -> dict[str, Any]:
             """Get daemon state."""
             return {
                 "novelty_buffer_size": len(self.novelty_buffer.buffer),
@@ -807,17 +805,17 @@ Evaluate and return JSON."""
                 "last_cycle_ts": self.last_cycle_ts.isoformat() if self.last_cycle_ts else None,
                 "cycles_completed": self.cycles_completed
             }
-        
+
         @self.mcp.tool()
         async def configure(
-            novelty_threshold: Optional[float] = None,
-            uncertainty_weight: Optional[float] = None,
-            relational_gap_weight: Optional[float] = None,
-            competence_weight: Optional[float] = None,
-            safety_gate_stress_threshold: Optional[float] = None,
-            safety_gate_coherence_threshold: Optional[float] = None,
-            cycle_interval_sec: Optional[int] = None
-        ) -> Dict[str, Any]:
+            novelty_threshold: float | None = None,
+            uncertainty_weight: float | None = None,
+            relational_gap_weight: float | None = None,
+            competence_weight: float | None = None,
+            safety_gate_stress_threshold: float | None = None,
+            safety_gate_coherence_threshold: float | None = None,
+            cycle_interval_sec: int | None = None
+        ) -> dict[str, Any]:
             """Adjust curiosity drive parameters at runtime."""
             updated = {}
             if novelty_threshold is not None:
@@ -832,25 +830,25 @@ Evaluate and return JSON."""
             if safety_gate_coherence_threshold is not None:
                 self.coherence_threshold = safety_gate_coherence_threshold
                 updated["coherence_threshold"] = safety_gate_coherence_threshold
-            
+
             return {"updated": updated, "effective": {
                 "novelty_threshold": self.novelty_threshold,
                 "cycle_interval_sec": self.cycle_interval,
                 "stress_threshold": self.stress_threshold,
                 "coherence_threshold": self.coherence_threshold
             }}
-        
+
         @self.mcp.tool()
         async def curiosity_tick(
-            system_state: Dict[str, Any],
-            world_model_data: Optional[Dict[str, Any]] = None,
-            relational_data: Optional[Dict[str, Any]] = None,
-            competence_data: Optional[Dict[str, Any]] = None
-        ) -> Dict[str, Any]:
+            system_state: dict[str, Any],
+            world_model_data: dict[str, Any] | None = None,
+            relational_data: dict[str, Any] | None = None,
+            competence_data: dict[str, Any] | None = None
+        ) -> dict[str, Any]:
             """Autonomy-core tick callback: compute drive from system state."""
             stress = system_state.get("stress", system_state.get("stress_level", 0.0))
             coherence = system_state.get("coherence", 1.0)
-            
+
             # Ingest observations from autonomy-core data
             if world_model_data:
                 for key, data in world_model_data.items():
@@ -869,7 +867,7 @@ Evaluate and return JSON."""
                     )
                     self.novelty_buffer.add(entry)
                     self.gap_tracker.add_gaps([f"gap_{key}"])
-            
+
             if relational_data:
                 for agent_id, data in relational_data.items():
                     uncertainty = data.get("trust_uncertainty", 0.5)
@@ -888,7 +886,7 @@ Evaluate and return JSON."""
                     )
                     self.novelty_buffer.add(entry)
                     self.gap_tracker.add_gaps([f"gap_rel_{agent_id}"])
-            
+
             if competence_data:
                 for dim, data in competence_data.items():
                     mastery = data.get("mastery", 0.5)
@@ -910,21 +908,21 @@ Evaluate and return JSON."""
                     self.novelty_buffer.add(entry)
                     self.gap_tracker.add_gaps([f"gap_comp_{dim}"])
                     self.competence_tracker.record(dim, mastery)
-            
+
             # Compute drive with safety gate
             drive_value = self.compute_drive(stress, coherence)
             safety_gate_open = drive_value > 0.0
-            
+
             # Run internal cycle
             await self.run_cycle()
-            
+
             # Modulations for autonomy-core
             modulations = {
                 "llm_temperature_delta": drive_value * 0.5 if safety_gate_open else 0.0,
                 "pixie_weight_delta": drive_value * 0.3 if safety_gate_open else 0.0,
                 "goal_spawn_threshold_delta": -drive_value * 0.4 if safety_gate_open else 0.0
             }
-            
+
             return {
                 "drive_value": drive_value,
                 "components": {
@@ -937,9 +935,9 @@ Evaluate and return JSON."""
                 "modulations": modulations,
                 "cycles_completed": self.cycles_completed
             }
-        
+
         @self.mcp.tool()
-        async def curiosity_get_drive() -> Dict[str, Any]:
+        async def curiosity_get_drive() -> dict[str, Any]:
             """Get current curiosity drive state."""
             return {
                 "drive_value": self.drive_level,
@@ -953,14 +951,14 @@ Evaluate and return JSON."""
                 "cycles_completed": self.cycles_completed,
                 "last_cycle_ts": self.last_cycle_ts.isoformat() if self.last_cycle_ts else None
             }
-        
+
         @self.mcp.tool()
-        async def curiosity_generate_goals(max_goals: int = 3) -> Dict[str, Any]:
+        async def curiosity_generate_goals(max_goals: int = 3) -> dict[str, Any]:
             """Generate exploration goals from current hypotheses."""
             # Get pending hypotheses
             pending = [h for h in self.hypotheses.values() if h.status == "pending"]
             goals = []
-            
+
             for hyp in pending[:max_goals]:
                 goals.append({
                     "id": f"goal_{hyp.id}",
@@ -970,15 +968,15 @@ Evaluate and return JSON."""
                     "priority": hyp.confidence,
                     "falsification_criteria": hyp.falsification_criteria
                 })
-            
+
             return {"goals": goals}
-    
+
     def compute_drive(self, stress: float = 0.0, coherence: float = 1.0) -> float:
         """Compute curiosity drive level."""
         # Safety gate
         if stress > self.stress_threshold or coherence < self.coherence_threshold:
             return 0.0
-        
+
         weights = self.config.get("uncertainty_weight", 1.0), self.config.get("relational_gap_weight", 2.5), self.config.get("competence_weight", 0.8)
         drive = (
             1.0 * self.novelty_buffer.mean_novelty() +
@@ -986,16 +984,16 @@ Evaluate and return JSON."""
             weights[1] * self.gap_tracker.density() +
             weights[2] * self.competence_tracker.growth_rate()
         )
-        
+
         self.drive_level = min(1.0, max(0.0, drive))
         return self.drive_level
-    
+
     async def run_cycle(self):
         """Single curiosity cycle."""
         self.cycles_completed += 1
         self.last_cycle_ts = datetime.now()
         logger.info(f"Curiosity cycle #{self.cycles_completed} completed")
-    
+
     async def start(self):
         """Start daemon with MCP server."""
         if self.mcp:
@@ -1020,14 +1018,14 @@ def load_config() -> dict:
 async def main():
     config = load_config()
     curiosity_config = config.get("curiosity", {})
-    
+
     daemon = CuriosityDaemon(curiosity_config)
-    
+
     # Handle signals
     loop = asyncio.get_event_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, lambda: asyncio.create_task(shutdown(daemon)))
-    
+
     await daemon.start()
 
 

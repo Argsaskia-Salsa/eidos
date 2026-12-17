@@ -12,7 +12,7 @@ populated state degrades to field defaults instead of breaking the tick.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 
 def _clip01(value: float) -> float:
@@ -32,7 +32,7 @@ def record_acceptor_actuals(system_state: Any) -> None:
     system_state.actual_clarity = getattr(system_state, "clarity", 0.0)
 
 
-def refresh_prer11_activation(system_state: Any) -> Optional[float]:
+def refresh_prer11_activation(system_state: Any) -> float | None:
     """Refresh ``prer11_activation`` from a PRER-11 signal, when present.
 
     PRER-11 (Recursive Self-Modeling / continual learning) score in

@@ -2,11 +2,10 @@
 Unit tests for StreamClient base class (HTTP method signatures).
 """
 
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import aiohttp
-
+import pytest
 from reflexd.streams.base.client import StreamClient
 
 

@@ -29,6 +29,9 @@ line-length = 100
 target-version = "py311"
 select = ["E", "W", "F", "I", "C4", "PIE", "RUF", "UP"]
 ignore = ["BLE001", "S101", "T201"]
+# isort reordering is unsafe for package __init__ files (re-export / import-time
+# dependency order). See services/autonomy-core/pyproject.toml for rationale.
+per-file-ignores = { "__init__.py" = ["I001"] }
 
 [tool.mypy]
 python_version = "3.11"

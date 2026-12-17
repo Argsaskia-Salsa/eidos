@@ -1,11 +1,12 @@
-import pytest
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from prediction import (
-    retain_prediction,
-    recall_predictions,
     recall_for_replay,
+    recall_predictions,
+    retain_prediction,
 )
 
 

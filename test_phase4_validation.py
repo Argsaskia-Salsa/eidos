@@ -4,26 +4,25 @@ Phase 4 Integration Test: PRERS Validation Suite
 """
 import asyncio
 import sys
+
 sys.path.insert(0, '/home/erika/projects/eidos/services/autonomy-core/src')
 sys.path.insert(0, '/home/erika/projects/eidos/services/identity/src')
 
-import numpy as np
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
-from autonomy_core.prers_validation import (
-    PRERSValidator,
-    PRERSValidationConfig,
-    PRERSSample,
-    generate_synthetic_samples,
-)
+import numpy as np
 from autonomy_core.phi_feedback_gate import (
     PhiFeedbackConfig,
     compute_phi_feedback,
 )
-from autonomy_core.phi_monitor import PhiMonitor, PhiResult
-from identity.dream import DreamCycle
+from autonomy_core.phi_monitor import PhiResult
+from autonomy_core.prers_validation import (
+    PRERSSample,
+    PRERSValidator,
+    generate_synthetic_samples,
+)
 from identity.config import IdentityConfig
-from identity.soul import SoulManager
+from identity.dream import DreamCycle
 
 
 async def test_phase4_validation():
@@ -122,7 +121,7 @@ async def test_phase4_validation():
     )
     validator.add_sample(sample)
     
-    print(f'  Added post-feedback sample to validator')
+    print('  Added post-feedback sample to validator')
     
     # 4. Re-run validation with mixed data
     print('4. Re-running validation with mixed synthetic + feedback data...')
@@ -155,5 +154,6 @@ async def test_phase4_validation():
 
 if __name__ == '__main__':
     import asyncio
+
     import numpy as np
     asyncio.run(test_phase4_validation())

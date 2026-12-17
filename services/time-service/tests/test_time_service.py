@@ -3,15 +3,15 @@
 Tests for Time Service.
 """
 
-import asyncio
-import pytest
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import pytest
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src" / "time_service"))
 
-from time_service import TimeService, TimeConfig, TimeState
+from time_service import TimeConfig, TimeService, TimeState
 
 
 @pytest.fixture

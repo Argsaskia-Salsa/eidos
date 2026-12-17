@@ -23,8 +23,8 @@ from typing import Any, Literal
 from reflexd import call, on_cleanup, on_event
 from reflexes.shared import (
     PoseStreamClient,
-    safe_call,
     get_pose_stream_client,
+    safe_call,
 )
 
 # =============================================================================

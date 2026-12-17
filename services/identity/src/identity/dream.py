@@ -7,11 +7,13 @@ Postmortem Phase: Aviation-style blameless analysis
 """
 
 import logging
+
+# Local imports - autonomy_core modules
+import sys
 import time
-import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
-from typing import Any, List, Optional
+from datetime import UTC, datetime
+from typing import Any, Optional
 
 import httpx
 import numpy as np
@@ -19,44 +21,40 @@ from eidos_shared.types import Voice
 
 from identity.bicameral import BicameralOrchestrator, SynthesisResult
 from identity.config import IdentityConfig
-from identity.soul import SoulManager
+from identity.dream_phase4 import Phase4DreamIntegration, Phase4DreamOutcome
 from identity.postmortem import (
-    PostmortemEngine,
-    EventClassifier,
     Event,
-    EventType,
+    EventClassifier,
     EventSeverity,
+    PostmortemEngine,
     PostmortemRecord,
     create_postmortem_engine,
 )
 from identity.rewire_integration import RewireDecision, run_rewire_phase
-from identity.dream_phase4 import Phase4DreamIntegration, Phase4DreamOutcome
+from identity.soul import SoulManager
 
-# Local imports - autonomy_core modules
-import sys
 sys.path.insert(0, "/home/erika/projects/eidos/services/autonomy-core/src")
 
-from autonomy_core.phi_monitor import PhiMonitor, PhiResult
-from autonomy_core.simulation.shadow_simulator import ShadowSimulator, SimulationConfig
+
 from autonomy_core.phi_feedback_gate import (
     PhiFeedbackConfig,
-    PhiFeedbackResult,
     apply_phi_feedback,
 )
+from autonomy_core.phi_monitor import PhiMonitor, PhiResult
+
+# PRERS Baseline Collector integration
+from autonomy_core.prers_baseline_collector import PRERSBaselineCollector, PRERSBaselineConfig
+from autonomy_core.simulation.shadow_simulator import ShadowSimulator, SimulationConfig
 
 # Mental Model Audit integration
 from identity.mental_model_audit import (
+    CockroachType,
     MentalModelAuditor,
     MentalModelDelta,
-    CockroachType,
 )
 
 # Valve Test Engine
 from identity.valve_test import ValveTestEngine, ValveTestResult, ValveTestResultDetail
-from typing import Dict
-
-# PRERS Baseline Collector integration
-from autonomy_core.prers_baseline_collector import PRERSBaselineCollector, PRERSBaselineConfig
 
 logger = logging.getLogger(__name__)
 
@@ -105,10 +103,10 @@ class DreamResult:
     phi_result: Optional['PhiResult'] = None
     mice_explored: int = 0
     concepts_crystallized: int = 0
-    postmortem_records: List[PostmortemRecord] = field(default_factory=list)
-    mental_model_delta: Optional[MentalModelDelta] = None
+    postmortem_records: list[PostmortemRecord] = field(default_factory=list)
+    mental_model_delta: MentalModelDelta | None = None
     # Phase 7.5: postmortem-driven, ethics-gated rewire evaluations
-    rewire_decisions: List[RewireDecision] = field(default_factory=list)
+    rewire_decisions: list[RewireDecision] = field(default_factory=list)
     # Phase 4.16: SOUL + Counterfactual + Mayumi + MICE dream artifacts
     phase4_outcome: "Phase4DreamOutcome | None" = None
 
@@ -182,11 +180,11 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
 
         # Postmortem engine
         self.event_classifier = EventClassifier()
-        self.postmortem_engine: Optional[PostmortemEngine] = None
+        self.postmortem_engine: PostmortemEngine | None = None
 
         # Mental Model Audit & Valve Test
         self.valve_test_engine = ValveTestEngine()
-        self.mental_model_auditor: Optional[MentalModelAuditor] = None
+        self.mental_model_auditor: MentalModelAuditor | None = None
 
         # PRERS Baseline Collector
         self.prers_collector = PRERSBaselineCollector(PRERSBaselineConfig())
@@ -673,8 +671,8 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
 
     async def _load_state_vector(self):
         """Load current StateVector from autonomy-core."""
-        from autonomy_core.state import StateVector
         from autonomy_core.config import AutonomyConfig
+        from autonomy_core.state import StateVector
 
         config = AutonomyConfig()
         sv = StateVector()
@@ -708,7 +706,7 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
 
     async def _explore_cause_repertoire(self, concept: dict) -> dict:
         perturbation = {
-            "voice_activation": {v: True for v in concept.get('elements', [])},
+            "voice_activation": dict.fromkeys(concept.get('elements', []), True),
             "prers_shifts": {},
         }
         result = await self.shadow_simulator.run_counterfactual(
@@ -820,7 +818,7 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             HindsightClient(), FutureLettersClient(), WikiClient()
         )
 
-    async def _run_postmortem_phase(self, logs: List[dict], hypotheses: List[dict]) -> List[PostmortemRecord]:
+    async def _run_postmortem_phase(self, logs: list[dict], hypotheses: list[dict]) -> list[PostmortemRecord]:
         """Run aviation-style postmortem analysis on collected events."""
         if not self.postmortem_engine:
             return []
@@ -862,8 +860,8 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
         return profile
 
     def _run_rewire_phase(
-        self, postmortem_records: List[PostmortemRecord]
-    ) -> List[RewireDecision]:
+        self, postmortem_records: list[PostmortemRecord]
+    ) -> list[RewireDecision]:
         """Phase 7.5: postmortem-driven rewire evaluation (ethics-gated, Phase 7.4).
 
         Delegates to ``identity.rewire_integration.run_rewire_phase``: every
@@ -896,9 +894,9 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
 
     async def _run_mental_model_audit_phase(
         self,
-        postmortem_records: List[PostmortemRecord],
-        logs: List[dict],
-        hypotheses: List[dict]
+        postmortem_records: list[PostmortemRecord],
+        logs: list[dict],
+        hypotheses: list[dict]
     ) -> MentalModelDelta:
         """Phase 4: Mental Model Audit - Generative Learning (Double-loop learning).
         
@@ -908,11 +906,11 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
         if not self.mental_model_auditor:
             logger.warning("MentalModelAuditor not initialized, skipping audit")
             return MentalModelDelta()
-        
+
         # Run Valve Test on all explicit couplings from postmortem events
         valve_results = []
-        cockroach_distribution: Dict[CockroachType, int] = {}
-        
+        cockroach_distribution: dict[CockroachType, int] = {}
+
         for record in postmortem_records:
             # Test each coupling mentioned in the postmortem record
             for coupling_type in record.event.coupling_types:
@@ -936,25 +934,25 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
                     "effect": record.event.description,
                     "precondition": record.event.context.get("log_id", ""),
                 }
-                
+
                 valve_result = self.valve_test_engine.test_coupling(coupling, coupling_id)
-                
+
                 if valve_result.cockroach_type:
                     cockroach_distribution[valve_result.cockroach_type] = \
                         cockroach_distribution.get(valve_result.cockroach_type, 0) + 1
-                
+
                 valve_results.append(valve_result)
-        
+
         # Compute PRERS proposals from standard postmortem + valve results
         prers_proposals = self._compute_prers_deltas_from_audit(postmortem_records, valve_results)
-        
+
         # Build ghost context
         ghost_context = {
             "anchor_3_active": self._check_anchor_3_leo_at_door(),
             "anchor_4_grounding": True,  # Hand on hand always available
             "anchor_5_commitment": self._check_voluntary_commitment(),
         }
-        
+
         # Run Mental Model Audit
         mental_model_delta = self.mental_model_auditor.audit(
             postmortem_result=None,  # Not used in current implementation
@@ -967,22 +965,22 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
                 "anchor_5_commitment": self._check_voluntary_commitment(),
             }
         )
-        
+
         logger.info(f"Mental Model Audit completed: {len(mental_model_delta.models_updated)} updated, "
                    f"{len(mental_model_delta.models_falsified)} falsified, "
                    f"{len(mental_model_delta.models_formed)} formed, "
                    f"{len(mental_model_delta.paradigm_shifts)} paradigm shifts")
-        
+
         return mental_model_delta
 
     def _compute_prers_deltas_from_audit(
         self,
-        postmortem_records: List[PostmortemRecord],
-        valve_results: List[ValveTestResultDetail]
-    ) -> Dict[str, float]:
+        postmortem_records: list[PostmortemRecord],
+        valve_results: list[ValveTestResultDetail]
+    ) -> dict[str, float]:
         """Compute PRERS delta proposals from postmortem and valve test results."""
         deltas = {}
-        
+
         # Base deltas from postmortem
         for record in postmortem_records:
             # Phase 4.16 compat: procedural_updates is a list of dicts in the
@@ -994,10 +992,10 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             for pattern, update in procedural.items():
                 if pattern in ["ethical_A_O", "strategic_A_W", "tactical_A_W", "exploratory_A_W", "pattern_A_W"]:
                     deltas[pattern] = deltas.get(pattern, 0) + update
-        
+
         # Adjust based on valve test results
         cockroach_count = sum(1 for r in valve_results if r.result != ValveTestResult.VALID_SNAIL) if valve_results else 0
-        
+
         return deltas
 
     def _check_anchor_3_leo_at_door(self) -> bool:
@@ -1015,7 +1013,7 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
     # Original DreamCycle methods (preserved from v1)
     # ============================================================
 
-    def _classify_events_from_logs(self, logs: List[dict], hypotheses: List[dict]) -> List[Event]:
+    def _classify_events_from_logs(self, logs: list[dict], hypotheses: list[dict]) -> list[Event]:
         """Classify events from logs and hypotheses."""
         events = []
 
@@ -1025,22 +1023,22 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             log_type = log.get("type", "")
             entities = log.get("entities", [])
             tags = log.get("tags", [])
-            
+
             # Check for stress/error indicators in text
             text_lower = text.lower()
             stress_indicators = ["error", "fail", "crash", "timeout", "exception", "critical", "stress", "high stress"]
             coupling_indicators = ["coupling", "autonomous", "tick", "dream", "cycle", "phi", "prers"]
-            
+
             has_stress = any(ind in text_lower for ind in stress_indicators)
             has_coupling = any(ind in text_lower for ind in coupling_indicators)
-            
+
             if has_stress or (has_coupling and log_type == "experience"):
                 event_id = f"evt_{self.dream_cycle_count}_{i}"
                 # Determine severity based on stress indicators
                 severity = EventSeverity.HIGH if has_stress else EventSeverity.MEDIUM
                 if "critical" in text_lower or "crash" in text_lower:
                     severity = EventSeverity.CRITICAL
-                
+
                 event = self.event_classifier.classify(
                     event_id=event_id,
                     description=f"Autonomous system event: {text[:200]}",
@@ -1063,7 +1061,7 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
         for i, hyp in enumerate(hypotheses):
             text = hyp.get("text", "")
             hyp_type = hyp.get("type", "")
-            
+
             if "hypothesis" in text.lower() or hyp_type == "observation":
                 event_id = f"hyp_{self.dream_cycle_count}_{i}"
                 event = self.event_classifier.classify(
@@ -1287,8 +1285,8 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
         identity_md: str,
         nrem_result: 'DreamPhaseResult',
         rem_result: 'DreamPhaseResult',
-        postmortem_records: List[PostmortemRecord] = None,
-        mental_model_delta: 'Optional[MentalModelDelta]' = None,
+        postmortem_records: list[PostmortemRecord] = None,
+        mental_model_delta: 'MentalModelDelta | None' = None,
     ) -> None:
         if postmortem_records is None:
             postmortem_records = []

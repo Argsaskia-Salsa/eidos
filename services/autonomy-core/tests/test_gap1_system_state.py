@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from eidos_shared.types import CouplingType, StressSignal, StressSource, SystemState
 
 from autonomy_core.idle_tracking import TRACKED_MOTIVES, IdleHoursTracker
 from autonomy_core.motive import MotiveHierarchy
@@ -34,7 +35,6 @@ from autonomy_core.system_state_population import (
     record_acceptor_actuals,
     refresh_prer11_activation,
 )
-from eidos_shared.types import CouplingType, StressSignal, StressSource, SystemState
 
 BASE = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
 
@@ -314,7 +314,7 @@ class TestMotiveStepPopulation:
         the test does not depend on module-global resolution order under
         pytest's assertion rewriting.
         """
-        from autonomy_core.core import AutonomousCore  # noqa: PLC0415
+        from autonomy_core.core import AutonomousCore
 
         shell = SimpleNamespace(
             motive_hierarchy=MotiveHierarchy(soul_manager=None, coupling_monitor=None)

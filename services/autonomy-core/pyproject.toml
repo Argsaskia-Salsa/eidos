@@ -39,6 +39,12 @@ ignore = [
     "S101",
     "T201",
 ]
+# isort reordering is unsafe for package __init__ files: their import order
+# carries re-export ordering and import-time dependency resolution (e.g.
+# governance/__init__ must import .types before .engine, which does
+# `from autonomy_core.governance import CheckResult` at import time).
+# Reordering breaks those with "partially initialized module" ImportErrors.
+per-file-ignores = { "__init__.py" = ["I001"] }
 
 [tool.mypy]
 python_version = "3.11"

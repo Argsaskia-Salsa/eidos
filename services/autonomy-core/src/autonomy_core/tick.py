@@ -1,18 +1,17 @@
 import asyncio
+import os
 import signal
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-import os
-import time
 
+import websockets
 from eidos_shared.logging import setup_logging
 from eidos_shared.mcp import add_metrics_routes, create_starlette_metrics_middleware
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
-from starlette.websockets import WebSocket
 from starlette.staticfiles import StaticFiles
-import websockets
 
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig, load_config
@@ -20,6 +19,8 @@ from autonomy_core.core import AutonomousCore, TickResult
 from autonomy_core.coupling_monitor import CouplingMonitor
 from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.effect_gateway import EffectGateway, EffectGatewayConfig
+from autonomy_core.goal import AutonomousGoalGenerator
+from autonomy_core.goal_monitor import GoalPursuitMonitor
 from autonomy_core.governance import (
     ComponentContractRegistry,
     ComponentContractValidator,
@@ -28,10 +29,26 @@ from autonomy_core.governance import (
     get_tool_registry,
 )
 from autonomy_core.governance.three_filter import ThreeFilter
-from autonomy_core.motive import MotiveHierarchy
-from autonomy_core.goal import AutonomousGoalGenerator
-from autonomy_core.goal_monitor import GoalPursuitMonitor
+from autonomy_core.mcp_client import (
+    ApperceptionClient,
+    CuriosityClient,
+    PredictLearnClient,
+    ReflexdClient,
+    TemporalStoreClient,
+)
 from autonomy_core.meaning import MeaningGenerationEngine
+from autonomy_core.metrics import (
+    ACTIVE_GOALS,
+    DESIRE_CYCLE_COUNT,
+    DREAM_CYCLE_COUNT,
+    TICK_COHERENCE,
+    TICK_COUNT,
+    TICK_DURATION,
+    TICK_STRESS,
+    start_metrics_server,
+    stop_metrics_server,
+)
+from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.phase4_tick import Phase4TickLoop, Phase4TickResult
 from autonomy_core.reality_test import RealityTest
 from autonomy_core.reality_testing import RealityTestingLayer
@@ -39,15 +56,9 @@ from autonomy_core.rumination import RuminationDetector
 from autonomy_core.self_efficacy import SelfEfficacyTracker
 from autonomy_core.session_context import SessionContextLoader
 from autonomy_core.social_model import SocialModel
-from autonomy_core.teleological_persistence import create_teleological_persistence
-from autonomy_core.mcp_client import ApperceptionClient, CuriosityClient, PredictLearnClient, ReflexdClient, TemporalStoreClient
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import CouplingStressDetector, StressDetector
-from autonomy_core.metrics import (
-    REGISTRY, TICK_COUNT, TICK_DURATION, TICK_STRESS, TICK_COHERENCE,
-    ACTIVE_GOALS, DESIRE_CYCLE_COUNT, DREAM_CYCLE_COUNT,
-    MetricsServer, start_metrics_server, stop_metrics_server
-)
+from autonomy_core.teleological_persistence import create_teleological_persistence
 
 logger = setup_logging("autonomy-core", log_level="INFO")
 
@@ -83,7 +94,7 @@ async def _broadcast_event(event_type: str, payload: dict, meta: dict | None = N
     for ws in list(_ws_clients):
         try:
             await ws.send(event_str)
-            print(f"[DEBUG] Sent event to client")
+            print("[DEBUG] Sent event to client")
         except Exception as e:
             print(f"[DEBUG] Error sending to client: {e}")
             _ws_clients.discard(ws)
@@ -354,7 +365,7 @@ async def _tick_loop(core, config, stop_event):
         if sleep_time > 0:
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=sleep_time)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
 
@@ -402,19 +413,17 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         })
 
     # Create Starlette app with metrics middleware
-    from eidos_shared.mcp import add_metrics_routes, create_starlette_metrics_middleware
-    
+
     metrics_middleware = create_starlette_metrics_middleware("autonomy-core")
-    
+
     app = Starlette(
         routes=[
             Route("/health", health_endpoint, methods=["GET"]),
         ],
         middleware=[Middleware(metrics_middleware)]
     )
-    
+
     # Add metrics and health routes
-    from eidos_shared.mcp import add_metrics_routes
     add_metrics_routes(app, "autonomy-core")
 
     debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
@@ -422,7 +431,6 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
 
     # Start monitoring WebSocket server (using websockets library directly)
-    import json
     ws_server = await websockets.serve(
         _monitor_ws_server,
         "0.0.0.0",

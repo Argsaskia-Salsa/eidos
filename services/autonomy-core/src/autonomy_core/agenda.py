@@ -61,7 +61,7 @@ class Intent:
     attempts: int = 0
     max_attempts: int = 3
 
-    def __lt__(self, other: "Intent") -> bool:
+    def __lt__(self, other: Intent) -> bool:
         return self.priority > other.priority
 
 
@@ -678,7 +678,7 @@ class AgendaEngine:
             heapq.heappush(self.action_heap, (-priority, action.action_id))
             logger.info(f"Re-queued action {action.action_id} after ThreeFilter deferral")
 
-    def to_action_plan(self, action: AgendaAction) -> "ActionPlan":
+    def to_action_plan(self, action: AgendaAction) -> ActionPlan:
         """Convert AgendaAction to a governance ActionPlan for ThreeFilter evaluation.
 
         The plan carries everything the Three-Filter Protocol inspects:
@@ -696,9 +696,9 @@ class AgendaEngine:
             ActionPlan,
             Effect,
             EffectType,
+            ResourceCost,
             ReversibilityLevel,
             ReversibilitySpec,
-            ResourceCost,
             SandboxMode,
             SandboxSpec,
         )

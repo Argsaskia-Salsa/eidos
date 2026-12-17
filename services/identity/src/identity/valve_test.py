@@ -9,11 +9,11 @@ Core Principle:
 - Odd total balancing links = Balancing mechanism = VALID SNAIL (relative justification)
 """
 
-from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any
-from enum import Enum
-import re
 import logging
+import re
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
 
 from identity.mental_model_audit import CockroachType
 
@@ -34,7 +34,7 @@ class ValveTestResultDetail:
     coupling_id: str
     mechanism_links: int
     test_parity: int  # 0 = even (reinforcing), 1 = odd (balancing)
-    cockroach_type: Optional[CockroachType] = None
+    cockroach_type: CockroachType | None = None
     confidence: float = 0.0
     reasoning: str = ""
     mechanism_text: str = ""
@@ -51,7 +51,7 @@ class ValveTestEngine:
     3. Check parity: Even = Reinforcing (Cockroach), Odd = Balancing (Valid)
     4. Special case: Tautology detection
     """
-    
+
     # Patterns that indicate explicit mechanism links
     MECHANISM_PATTERNS = [
         r"потому что\s+.+?(?:поэтому|следовательно|тогда|получается)",
@@ -63,7 +63,7 @@ class ValveTestEngine:
         r"медиу[мм]\s+.+?(?:позволяет|обеспечивает)",
         r"благодаря\s+.+?(?:этому|этому факту)",
     ]
-    
+
     # Tautology patterns (circular reasoning)
     TAUTOLOGY_PATTERNS = [
         r"потому что\s+.+?(?:работают|функционируют|действуют)\s+(?:хорошо|правильно|эффективно)\s+(?:только\s+)?когда\s+(?:за\s+ними\s+)?(?:наблюдают|контролируют|следят)",
@@ -71,24 +71,24 @@ class ValveTestEngine:
         r"потому что\s+(?:это\s+)?(?:важно|нужно|необходимо)\s+(?:только\s+)?(?:потому что\s+)?(?:это\s+)?(?:важно|нужно|необходимо)",
         r"потому что\s+(?:так\s+)?(?:получается|оказывается|выходит)\s+(?:потому что\s+)?(?:так\s+)?",
     ]
-    
+
     # Indicator-as-mechanism patterns
     INDICATOR_PATTERNS = [
         r"навигатор\s+(?:показывает|показал)\s+(?:красное|зелёное|красный|зеленый)",
         r"(?:метрика|показатель|индикатор|KPI)\s+(?:показывает|показал|указывает)",
         r"(?:дашборд|панель|график)\s+(?:показывает|отображает)",
     ]
-    
+
     def __init__(self):
         self._compile_patterns()
-        self.test_history: List[ValveTestResultDetail] = []
-    
+        self.test_history: list[ValveTestResultDetail] = []
+
     def _compile_patterns(self):
         """Pre-compile regex patterns for performance."""
         self._mechanism_regex = [re.compile(p, re.IGNORECASE) for p in self.MECHANISM_PATTERNS]
         self._tautology_regex = [re.compile(p, re.IGNORECASE) for p in self.TAUTOLOGY_PATTERNS]
         self._indicator_regex = [re.compile(p, re.IGNORECASE) for p in self.INDICATOR_PATTERNS]
-    
+
     def count_mechanism_links(self, justification: str) -> int:
         """
         Count explicit mechanism links in justification text.
@@ -96,14 +96,14 @@ class ValveTestEngine:
         """
         if not justification:
             return 0
-        
+
         count = 0
         text = justification.lower()
-        
+
         for pattern in self._mechanism_regex:
             matches = pattern.findall(text)
             count += len(matches)
-        
+
         # Also count explicit causal connectives as mechanism indicators
         causal_connectives = [
             "потому что", "поскольку", "так как", "поэтому", "следовательно",
@@ -111,22 +111,22 @@ class ValveTestEngine:
         ]
         for conn in causal_connectives:
             count += text.count(conn)
-        
+
         # Cap at reasonable maximum (prevents overcounting)
         return min(count, 10)
-    
+
     def detect_tautology(self, justification: str, effect: str = "") -> bool:
         """Detect tautological justifications (circular reasoning)."""
         if not justification:
             return False
-        
+
         text = justification.lower()
         effect_lower = effect.lower()
-        
+
         for pattern in self._tautology_regex:
             if pattern.search(text):
                 return True
-        
+
         # Check if justification contains synonyms of the effect
         # Disabled: too aggressive for legitimate mechanism descriptions
         # if effect and len(effect.split()) >= 2:
@@ -135,7 +135,7 @@ class ValveTestEngine:
         #     overlap = len(effect_words & justification_words) / max(len(effect_words), 1)
         #     if overlap > 0.5:
         #         return True
-        
+
         # Check for circular patterns: "A because A works when A is done"
         circular_patterns = [
             r"работает\s+(?:хорошо|правильно|эффективно)?\s*(?:только\s+)?когда\s+(?:за\s+(?:ними|а|этим|тем)\s+)?(?:наблюдают|контролируют|следят|наблюдает)",
@@ -146,53 +146,53 @@ class ValveTestEngine:
         for pattern in circular_patterns:
             if re.search(pattern, text, re.IGNORECASE):
                 return True
-        
+
         return False
-    
+
     def detect_indicator_as_mechanism(self, justification: str) -> bool:
         """Detect when indicator/proxy is presented as causal mechanism."""
         if not justification:
             return False
-        
+
         text = justification.lower()
-        
+
         for pattern in self._indicator_regex:
             if pattern.search(text):
                 return True
-        
+
         return False
-    
-    def classify_cockroach_type(self, justification: str, effect: str = "") -> Optional[CockroachType]:
+
+    def classify_cockroach_type(self, justification: str, effect: str = "") -> CockroachType | None:
         """Classify the type of cockroach if test fails."""
         if not justification:
             return None
-        
+
         text = justification.lower()
         effect_lower = effect.lower()
-        
+
         # Check for motive substitution
         motive_keywords = ["важно", "хочу", "желаю", "мотив", "цель", "намерен", "планирую", "саморазвит"]
         if any(kw in text for kw in motive_keywords) and "потому что" in text:
             return CockroachType.MOTIVE_SUBSTITUTION
-        
+
         # Check for tautology
         if self.detect_tautology(justification, effect):
             return CockroachType.TAUTOLOGY
-        
+
         # Check for indicator as mechanism
         if self.detect_indicator_as_mechanism(justification):
             return CockroachType.INDICATOR_AS_MECHANISM
-        
+
         # Check for contraposition error
         if any(kw in text for kw in ["если есть причина", "то есть следствие", "достаточно для", "необходимо для", "контрапозиц"]):
             return CockroachType.CONTRAPOSITION_ERROR
-        
+
         # Check for no alternatives
         if "альтернатив" not in text and any(kw in text for kw in ["единственный путь", "единственный способ", "единственный метод", "только так", "иной путь нет", "другого способа нет"]):
             return CockroachType.NO_ALTERNATIVES
-        
+
         return None
-    
+
     def run_valve_test(
         self,
         coupling_id: str,
@@ -213,16 +213,16 @@ class ValveTestEngine:
         """
         # 1. Count mechanism links
         mechanism_links = self.count_mechanism_links(justification)
-        
+
         # 2. Classify cockroach type FIRST (overrides parity)
         cockroach_type = self.classify_cockroach_type(justification, effect)
-        
+
         # 3. Check for tautology (with effect)
         is_tautology = self.detect_tautology(justification, effect)
-        
+
         # 4. Check for indicator-as-mechanism
         is_indicator = self.detect_indicator_as_mechanism(justification)
-        
+
         # 5. Determine result - COCKROACH TYPE TAKES PRIORITY
         if cockroach_type is not None:
             result = ValveTestResult.COCKROACH
@@ -246,14 +246,14 @@ class ValveTestEngine:
                 cockroach_type = None
                 confidence = 0.8
                 reasoning = f"Odd parity ({mechanism_links}+1={mechanism_links+1}): Balancing mechanism - Valid Snail"
-        
+
         # Override for indicator-as-mechanism
         if is_indicator and result == ValveTestResult.VALID_SNAIL:
             result = ValveTestResult.COCKROACH
             cockroach_type = CockroachType.INDICATOR_AS_MECHANISM
             confidence = 0.9
             reasoning = "Indicator-as-mechanism detected: proxy presented as cause"
-        
+
         detail = ValveTestResultDetail(
             result=result,
             coupling_id=coupling_id,
@@ -265,10 +265,10 @@ class ValveTestEngine:
             mechanism_text=justification[:500],
             counterfactual_result="Consequence persists" if result != ValveTestResult.VALID_SNAIL else "Consequence blocked"
         )
-        
+
         self.test_history.append(detail)
         return detail
-    
+
     def _cockroach_reasoning(self, cockroach_type: CockroachType) -> str:
         """Generate reasoning text for cockroach type."""
         reasons = {
@@ -280,10 +280,10 @@ class ValveTestEngine:
             CockroachType.LINGUISTIC_SMUGGLING: "Linguistic smuggling: hidden assumptions in grammar",
         }
         return reasons.get(cockroach_type, "Cockroach detected")
-    
+
     def test_coupling(
         self,
-        coupling: Dict[str, Any],
+        coupling: dict[str, Any],
         coupling_id: str = ""
     ) -> ValveTestResultDetail:
         """Test a full coupling dict with precondition, justification, effect."""
@@ -291,25 +291,25 @@ class ValveTestEngine:
         justification = coupling.get("justification", coupling.get("mechanism", ""))
         effect = coupling.get("effect", coupling.get("consequence", ""))
         precondition = coupling.get("precondition", coupling.get("condition", ""))
-        
+
         return self.run_valve_test(coupling_id, justification, coupling.get("effect", ""), precondition)
-    
-    def get_statistics(self) -> Dict[str, Any]:
+
+    def get_statistics(self) -> dict[str, Any]:
         """Get statistics from test history."""
         if not self.test_history:
             return {"total": 0}
-        
+
         total = len(self.test_history)
         valid = sum(1 for r in self.test_history if r.result == ValveTestResult.VALID_SNAIL)
         cockroaches = sum(1 for r in self.test_history if r.result == ValveTestResult.COCKROACH)
         tautologies = sum(1 for r in self.test_history if r.result == ValveTestResult.TAUTOLOGY)
-        
-        cockroach_types: Dict[str, int] = {}
+
+        cockroach_types: dict[str, int] = {}
         for r in self.test_history:
             if r.cockroach_type:
                 t = r.cockroach_type.value
                 cockroach_types[t] = cockroach_types.get(t, 0) + 1
-        
+
         return {
             "total_tests": total,
             "valid_snails": valid,
@@ -319,7 +319,7 @@ class ValveTestEngine:
             "cockroach_types": cockroach_types,
             "avg_confidence": sum(r.confidence for r in self.test_history) / total
         }
-    
+
     def clear_history(self):
         """Clear test history."""
         self.test_history.clear()
@@ -336,7 +336,7 @@ def quick_valve_test(justification: str, effect: str = "") -> ValveTestResult:
 if __name__ == "__main__":
     # Quick demo
     engine = ValveTestEngine()
-    
+
     # Test 1: Valid snail (mechanism)
     test1 = engine.run_valve_test(
         "test_1",
@@ -344,7 +344,7 @@ if __name__ == "__main__":
         "появится время"
     )
     print(f"Test 1 (Valid): {test1.result.value} - {test1.reasoning}")
-    
+
     # Test 2: Cockroach - motive substitution
     test2 = engine.run_valve_test(
         "test_2",
@@ -352,7 +352,7 @@ if __name__ == "__main__":
         "появится время"
     )
     print(f"Test 2 (Motive substitution): {test2.result.value} - {test2.cockroach_type}")
-    
+
     # Test 3: Tautology
     test3 = engine.run_valve_test(
         "test_3",
@@ -360,7 +360,7 @@ if __name__ == "__main__":
         "качество"
     )
     print(f"Test 3 (Tautology): {test3.result.value}")
-    
+
     # Test 4: Indicator as mechanism
     test4 = engine.run_valve_test(
         "test_4",
@@ -368,5 +368,5 @@ if __name__ == "__main__":
         "долго"
     )
     print(f"Test 4 (Indicator): {test4.result.value} - {test4.cockroach_type}")
-    
+
     print("\nStatistics:", engine.get_statistics())

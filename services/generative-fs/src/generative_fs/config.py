@@ -2,6 +2,7 @@
 Generative FS Service Configuration
 """
 from pathlib import Path
+
 from eidos_shared.config import BaseServiceSettings
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict

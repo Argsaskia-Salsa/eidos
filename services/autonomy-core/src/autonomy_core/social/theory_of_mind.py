@@ -5,13 +5,11 @@ Implements recursive reasoning: "I think that you think that I..."
 Supports false belief tasks (Sally-Anne) as validation benchmarks.
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
-
-from eidos_shared.types import CouplingType
 
 
 class BeliefType(Enum):

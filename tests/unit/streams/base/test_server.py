@@ -5,12 +5,11 @@ Unit tests for StreamServer base class (state machine, caching, WS frame loop).
 import asyncio
 import json
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
-
-from reflexd.streams.base.registry import StreamRegistry, SpecProtocol
-from reflexd.streams.base.server import StreamServer, ServerConfig
+from reflexd.streams.base.registry import StreamRegistry
+from reflexd.streams.base.server import ServerConfig, StreamServer
 
 
 class DummySpec:

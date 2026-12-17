@@ -20,7 +20,6 @@ import asyncio
 from dataclasses import dataclass
 
 import httpx
-
 from reflexd import call, on_cleanup, on_event
 
 # =============================================================================

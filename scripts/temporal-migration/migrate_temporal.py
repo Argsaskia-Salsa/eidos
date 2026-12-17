@@ -5,18 +5,16 @@ Migration script: Migrate temporal facts from old DB (~/.hermes/temporal.db) to 
 Usage: python3 migrate_temporal.py [--dry-run]
 """
 
-import sys
-import sqlite3
-import json
 import hashlib
-from datetime import datetime, UTC
+import json
+import sqlite3
+import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Add temporal-store to path
 sys.path.insert(0, '/home/erika/projects/eidos/services/temporal-store/src')
 
-from temporal_store.store import TemporalStore
-from temporal_store.config import TemporalStoreConfig
 
 
 OLD_DB = Path.home() / ".hermes" / "temporal.db"
@@ -51,9 +49,8 @@ def migrate(dry_run: bool = False):
     new_db = NEW_DB
     new_db.parent.mkdir(parents=True, exist_ok=True)
     from sqlalchemy import create_engine, select
-    from temporal_store.models import Base, TemporalFact
     from sqlalchemy.orm import Session
-    import hashlib
+    from temporal_store.models import Base, TemporalFact
     
     engine = create_engine(f"sqlite:///{NEW_DB}", echo=False)
     Base.metadata.create_all(engine)
@@ -184,7 +181,7 @@ def migrate(dry_run: bool = False):
     old_conn.close()
     
     # Verify
-    print(f"\n=== Migration Complete ===")
+    print("\n=== Migration Complete ===")
     print(f"Total read from old DB: {stats['total_read']}")
     print(f"Written to new DB: {stats['total_written']}")
     print(f"Skipped duplicates: {stats['skipped_duplicates']}")

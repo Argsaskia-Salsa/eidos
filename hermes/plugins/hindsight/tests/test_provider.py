@@ -4,8 +4,9 @@ sends to Hindsight (a recording fake client stands in for the real SDK)."""
 import json
 import os
 
-from .. import HindsightMemoryProvider, _check_api_supports_update_mode_append
 from conftest import FakeClient
+
+from .. import HindsightMemoryProvider, _check_api_supports_update_mode_append
 
 
 def _retain_item(fake: FakeClient, index: int = 0) -> dict:

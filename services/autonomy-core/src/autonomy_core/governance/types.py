@@ -8,13 +8,14 @@ Breaks circular imports between governance modules.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-import logging
 import yaml
 
 logger = logging.getLogger(__name__)
@@ -1611,7 +1612,7 @@ class VoiceContractRegistry:
         return [c.to_dsl() for c in self._constraints.values()]
 
     @classmethod
-    def from_dsl_list(cls, dsl_list: list[str]) -> "VoiceContractRegistry":
+    def from_dsl_list(cls, dsl_list: list[str]) -> VoiceContractRegistry:
         """Create registry from DSL strings."""
         registry = cls()
         # Clear defaults

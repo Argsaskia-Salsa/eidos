@@ -42,13 +42,11 @@ from autonomy_core.governance import (
     ContractViolationError,
     Effect,
     EffectType,
-    EthicsResult,
     FilterResult,
     FilterResultLegacy,
     FilterVerdict,
     GovernanceConfig,
     GovernanceEngine,
-    InvariantResult,
     InvariantStatus,
     MaatGovernance,
     ReversibilityLevel,
@@ -59,7 +57,6 @@ from autonomy_core.governance import (
     ThreeFilter,
     ThreeFilterLegacy,
     get_component_registry,
-    get_component_validator,
     get_contract_validator,
     get_invariant_enforcer,
     get_invariant_registry,
@@ -75,7 +72,7 @@ from autonomy_core.governance import (
     reset_voice_contract_registry,
     validate_all_components,
 )
-from autonomy_core.governance.types import ActionType, ComponentContractValidator
+from autonomy_core.governance.types import ComponentContractValidator
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]  # eidos/ (tests/integration -> tests -> autonomy-core -> services -> root)
 SERVICE_ROOT = _REPO_ROOT / "services" / "autonomy-core"

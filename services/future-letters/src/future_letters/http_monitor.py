@@ -7,21 +7,16 @@ import json
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any
 
 from aiohttp import web
-from aiohttp.web_response import StreamResponse
-
 from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+
 from future_letters.config import FutureLettersConfig
 from future_letters.notes import (
-    LetterState,
     compact_notes,
     get_letters_summary,
     parse_letters,
-    read_notes,
 )
-
 
 # History storage (in-memory, max 100 entries)
 DELIVERY_HISTORY: deque = deque(maxlen=100)
@@ -132,8 +127,9 @@ class FutureLettersMonitorServer:
 
     async def handle_scheduled(self, request: web.Request) -> web.Response:
         try:
-            from future_letters.scheduler import create_teleological_scheduler
             from datetime import UTC, datetime
+
+            from future_letters.scheduler import create_teleological_scheduler
 
             scheduler = create_teleological_scheduler(self.config)
             current_time = datetime.now(UTC)
@@ -208,7 +204,7 @@ class FutureLettersMonitorServer:
             history = []
 
             if metrics_path.exists():
-                with open(metrics_path, "r") as f:
+                with open(metrics_path) as f:
                     for line in f:
                         line = line.strip()
                         if line:
@@ -260,8 +256,9 @@ class FutureLettersMonitorServer:
     async def handle_processes(self, request: web.Request) -> web.Response:
         """Get system process metrics."""
         try:
-            import psutil
             import os
+
+            import psutil
 
             # Get process info
             process = psutil.Process(os.getpid())
@@ -269,9 +266,10 @@ class FutureLettersMonitorServer:
             cpu_percent = process.cpu_percent(interval=0.1)
 
             # Get letters summary for metrics
+            from datetime import UTC, datetime
+
             from future_letters.notes import get_letters_summary, parse_letters
             from future_letters.scheduler import create_teleological_scheduler
-            from datetime import UTC, datetime
 
             summary = get_letters_summary(config=self.config)
             letters = parse_letters(config=self.config)

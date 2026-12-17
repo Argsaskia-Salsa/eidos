@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
+from eidos_shared.llm_gateway_client import SharedLLMGateway
+
 from identity.config import IdentityConfig
 from identity.voices import (
     BaseVoice,
@@ -13,8 +15,6 @@ from identity.voices import (
     PixieVoice,
     TatsuyaVoice,
 )
-
-from eidos_shared.llm_gateway_client import SharedLLMGateway
 
 DIRECTION_TO_VOICES: dict[str, list[str]] = {
     "structure": ["tatsuya", "mikihiko"],

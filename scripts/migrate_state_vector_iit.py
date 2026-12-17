@@ -8,10 +8,9 @@ Run once during migration; idempotent.
 
 import json
 import sys
-import os
-from pathlib import Path
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from pathlib import Path
+from typing import Any
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -108,7 +107,7 @@ IIT_FIELDS = {
 # MIGRATION LOGIC
 # ============================================================
 
-def migrate_state_vector(state_dict: Dict[str, Any]) -> Dict[str, Any]:
+def migrate_state_vector(state_dict: dict[str, Any]) -> dict[str, Any]:
     """
     Migrate StateVector dict to include IIT fields.
     Idempotent — safe to run multiple times.
@@ -136,7 +135,7 @@ def migrate_state_vector(state_dict: Dict[str, Any]) -> Dict[str, Any]:
     return migrated
 
 
-def derive_voice_coupling_matrix(state_dict: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+def derive_voice_coupling_matrix(state_dict: dict[str, Any]) -> dict[str, dict[str, float]]:
     """
     Derive voice→voice coupling matrix from active_couplings.
     
@@ -176,7 +175,7 @@ def derive_voice_coupling_matrix(state_dict: Dict[str, Any]) -> Dict[str, Dict[s
 # BACKWARD COMPATIBILITY LOADING
 # ============================================================
 
-def load_state_vector_backward_compatible(data: Dict[str, Any]) -> Dict[str, Any]:
+def load_state_vector_backward_compatible(data: dict[str, Any]) -> dict[str, Any]:
     """
     Load StateVector dict with backward compatibility for IIT fields.
     Adds missing IIT fields with defaults.
@@ -191,10 +190,10 @@ def load_state_vector_backward_compatible(data: Dict[str, Any]) -> Dict[str, Any
 # ============================================================
 
 def migrate_file(
-    input_path: Union[str, Path],
-    output_path: Optional[Union[str, Path]] = None,
+    input_path: str | Path,
+    output_path: str | Path | None = None,
     backup: bool = True
-) -> Dict:
+) -> dict:
     """
     Migrate a StateVector JSON file to include IIT fields.
     
@@ -253,7 +252,7 @@ def migrate_file(
 # VALIDATION
 # ============================================================
 
-def validate_migration(migrated: Dict[str, Any]) -> Dict[str, Any]:
+def validate_migration(migrated: dict[str, Any]) -> dict[str, Any]:
     """Validate migrated StateVector has all required IIT fields."""
     errors = []
     warnings = []
@@ -312,6 +311,4 @@ def main():
 
 
 if __name__ == "__main__":
-    import uuid
-    from dataclasses import field
     main()

@@ -9,12 +9,11 @@ Implements:
 - Error correction and learning
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
-import math
 
 
 class ErrorType(Enum):
@@ -112,7 +111,7 @@ class ErrorMonitor:
         self.conflict_history: list[float] = []
 
         # Error tracking
-        self.error_counts: dict[ErrorType, int] = {e: 0 for e in ErrorType}
+        self.error_counts: dict[ErrorType, int] = dict.fromkeys(ErrorType, 0)
         self.recent_errors: list[ErrorEvent] = []
 
         # Learning
@@ -293,7 +292,7 @@ class ErrorMonitor:
         recent = self.error_events[-w:]
 
         if not recent:
-            return {e: 0.0 for e in ErrorType}
+            return dict.fromkeys(ErrorType, 0.0)
 
         total = len(recent)
         rates = {}
@@ -309,7 +308,7 @@ class ErrorMonitor:
         recent = self.error_events[-w:]
 
         if not recent:
-            return {s: 0.0 for s in ErrorSeverity}
+            return dict.fromkeys(ErrorSeverity, 0.0)
 
         total = len(recent)
         dist = {}

@@ -9,15 +9,12 @@ Tools:
 
 import logging
 import os
-import asyncio
 import time
-
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
-
-from fastmcp import FastMCP
 
 from aiohttp import web
 from aiohttp.web_ws import WebSocketResponse as WebSocket
+from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+from fastmcp import FastMCP
 
 from .acceptor import Acceptor
 from .config import PredictLearnConfig
@@ -320,7 +317,6 @@ async def events_stream(ws: WebSocket):
 
 def create_app() -> web.Application:
     """Create the HTTP app with custom routes."""
-    from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
 
     app = web.Application(
         middlewares=[create_metrics_middleware("predict-learn")]

@@ -15,9 +15,9 @@ deterministic and independent of drive heuristics; ``_write_desire_to_notes``
 is captured so no real letters are written.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Callable
 
 import pytest
 from eidos_shared.types import StressSource, SystemState

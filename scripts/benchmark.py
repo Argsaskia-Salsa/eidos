@@ -2,28 +2,27 @@
 """Run 100 ticks, measure performance."""
 import asyncio
 import statistics
-import time
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "services" / "autonomy-core" / "src"))
 
 from autonomy_core import AutonomousCore
-from autonomy_core.config import AutonomyConfig, load_config
-from autonomy_core.mcp_client import ApperceptionClient, PredictLearnClient, ReflexdClient
 from autonomy_core.agenda import AgendaEngine
+from autonomy_core.config import AutonomyConfig
 from autonomy_core.desire import IntrinsicDesireEngine
-from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.governance import GovernanceEngine
-from autonomy_core.stress import StressDetector
+from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.state import create_state_vector
+from autonomy_core.stress import StressDetector
 
 
 class MockApperceptionClient:
     """Mock client for benchmarking without network calls."""
 
     async def apperceive(self, mass):
-        from eidos_shared.types import ApperceptionResult, ApperceptionMode
+        from eidos_shared.types import ApperceptionMode, ApperceptionResult
         return ApperceptionResult(
             mode=ApperceptionMode.NORMAL,
             coherence=0.8,
@@ -131,7 +130,7 @@ async def benchmark():
         if i % 20 == 0:
             print(f"Tick {i}: {elapsed:.1f}ms (stress={result.stress_signal.level:.2f})")
 
-    print(f"\nResults (100 ticks):")
+    print("\nResults (100 ticks):")
     print(f"  p50: {statistics.median(latencies):.1f}ms")
     print(f"  p95: {statistics.quantiles(latencies, n=20)[18]:.1f}ms")
     print(f"  p99: {max(latencies):.1f}ms")

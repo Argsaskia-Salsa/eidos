@@ -9,9 +9,8 @@ from autonomy_core.governance.engine import (
     CarrollFilter,
     Sheckley1Filter,
     Sheckley2Filter,
-    ThreeFilterLegacy as ThreeFilter,
-    FilterResultLegacy,
 )
+from autonomy_core.governance.engine import ThreeFilterLegacy as ThreeFilter
 
 
 class TestCarrollFilter:

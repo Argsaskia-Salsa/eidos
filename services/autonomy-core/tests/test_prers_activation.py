@@ -33,7 +33,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from eidos_shared.types import PRERS_DIMENSIONS, SystemState
 
 from autonomy_core.config import AutonomyConfig
@@ -301,7 +300,7 @@ def _make_signature(sig_id: str = "strategic_A_W", level: float = 0.5) -> Coupli
         activation=0.8,
         valence=0.3,
         ethical_weight=0.2,
-        prers_profile={dim: level for dim in PRERS_DIMENSIONS},
+        prers_profile=dict.fromkeys(PRERS_DIMENSIONS, level),
         stress_triggers={},
         last_fired_hours_ago=1.0,
     )
@@ -316,7 +315,7 @@ class TestPrersProfileStructure:
 
     def test_compute_prers_profile_structure(self):
         hierarchy = MotiveHierarchy(soul_manager=None, coupling_monitor=None, auto_load=False)
-        evolution = {dim: 0.4 for dim in PRERS_DIMENSIONS}
+        evolution = dict.fromkeys(PRERS_DIMENSIONS, 0.4)
         profile = hierarchy._compute_prers_profile("strategic_A_W", evolution)
         assert set(profile) == set(PRERS_DIMENSIONS)
         assert all(isinstance(v, float) and 0.0 <= v <= 1.0 for v in profile.values())

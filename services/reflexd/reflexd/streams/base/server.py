@@ -319,7 +319,7 @@ class StreamServer(ABC):
 
         # Add metrics endpoint
         async def metrics(request):
-            from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+            from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
             return web.Response(
                 body=generate_latest(),
                 content_type=CONTENT_TYPE_LATEST.split(";")[0]

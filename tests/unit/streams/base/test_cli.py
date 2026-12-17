@@ -3,14 +3,12 @@ Unit tests for StreamCLI base class (auto-generates subcommands from registry).
 """
 
 import argparse
-import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-from reflexd.streams.base.registry import StreamRegistry, SpecProtocol
 from reflexd.streams.base.cli import StreamCLI, run_cli
 from reflexd.streams.base.client import StreamClient
+from reflexd.streams.base.registry import StreamRegistry
 
 
 class DummySpec:
@@ -211,7 +209,7 @@ async def test_cmd_element_set(cli):
         with redirect_stdout(f):
             await cli._cmd_element(argparse.Namespace(name="pattern_b", color=None))
         
-        mock_client.set_element.assert_called_once_with("pattern_b", **{})
+        mock_client.set_element.assert_called_once_with("pattern_b")
         output = f.getvalue()
         assert "Pattern set" in output
 

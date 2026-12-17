@@ -16,7 +16,6 @@ from identity.offline_crystallization import (
     OfflineCrystallizer,
 )
 from identity.soul import SoulManager
-from eidos_shared.llm_gateway_client import create_shared_llm_gateway
 
 
 async def create_mcp_server() -> FastMCP:
@@ -110,11 +109,11 @@ async def create_app():
     """Create the full HTTP app with MCP + custom health endpoint."""
     mcp = await create_mcp_server()
     app = mcp.http_app()
-    
+
     # Add custom health endpoint
     async def health_endpoint(request):
         return JSONResponse({"status": "healthy", "service": "identity", "port": 8785})
-    
+
     app.router.routes.append(Route("/health", health_endpoint, methods=["GET"]))
     return app
 

@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 import pytest
 from eidos_shared.types import GoalPriority, StressSource, SystemState
 
-from autonomy_core.agenda import AgendaAction, AgendaEngine, AgendaGoal, ActionType
+from autonomy_core.agenda import ActionType, AgendaAction, AgendaEngine, AgendaGoal
 from autonomy_core.goal import AutonomousGoalGenerator
 from autonomy_core.goal_monitor import system_state_to_coupling_state
 from autonomy_core.governance.three_filter import ThreeFilter

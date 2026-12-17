@@ -3,14 +3,15 @@ Tests for PRERS Service
 """
 
 import pytest
+
 from prers_service.prers import (
-    PRERSTestBattery,
-    PRERDimension,
-    PRERTestItem,
     IRTModel,
-    ReliabilityAnalyzer,
     NormativeDatabase,
+    PRERDimension,
     PRERSDashboard,
+    PRERSTestBattery,
+    PRERTestItem,
+    ReliabilityAnalyzer,
     TestItemType,
 )
 
@@ -37,7 +38,6 @@ class TestPRERSTestBattery:
     def test_invalid_dimension(self, battery):
         """Test invalid dimension returns empty list."""
         # Not possible with enum, but test the enum conversion
-        pass
 
 
 class TestIRTModel:
@@ -49,7 +49,7 @@ class TestIRTModel:
 
     @pytest.fixture
     def sample_responses(self):
-        from prers_service.prers import PRERTestItem, PRERDimension, TestItemType, PRERTestResponse
+        from prers_service.prers import PRERTestResponse
         return [
             PRERTestResponse(
                 item_id="item1",
@@ -212,7 +212,7 @@ class TestIRTModel:
 
     def test_estimate_ability_convergence(self, irt):
         """Test ability estimation converges."""
-        from prers_service.prers import PRERTestItem, PRERDimension, TestItemType, PRERTestResponse
+        from prers_service.prers import PRERDimension, PRERTestItem, PRERTestResponse
 
         items = [
             PRERTestItem(id="i1", dimension=PRERDimension.PRER_1_OBJECTNESS,

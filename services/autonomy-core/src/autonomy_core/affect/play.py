@@ -8,12 +8,11 @@ Implements:
 - Play as learning/practice mechanism
 """
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
-import uuid
-import random
 
 
 class PlayType(Enum):

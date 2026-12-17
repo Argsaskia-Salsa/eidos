@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Migrate old teleological_config.py + env vars to per-service YAML configs."""
 import sys
-import yaml
 from pathlib import Path
+
+import yaml
 
 try:
     sys.path.insert(0, str(Path(__file__).parent.parent.parent / "eidos_tmp" / "projects" / "coupling-architecture" / "src"))

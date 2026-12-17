@@ -76,6 +76,7 @@ from autonomy_core.governance.types import (
     SandboxMode,
     SandboxSpec,
 )
+from autonomy_core.idle_tracking import IdleHoursTracker
 from autonomy_core.meaning import (
     MeaningGenerationEngine,
     create_episode,
@@ -83,12 +84,6 @@ from autonomy_core.meaning import (
 )
 from autonomy_core.motive import Context, MotiveHierarchy
 from autonomy_core.prers_activation import PRERS11Tracker
-from autonomy_core.idle_tracking import IdleHoursTracker
-from autonomy_core.system_state_population import (
-    apply_idle_hours,
-    record_acceptor_actuals,
-    refresh_prer11_activation,
-)
 from autonomy_core.reality_test import RealityTest, ViabilityResult
 from autonomy_core.reality_testing import RealityTestingLayer
 from autonomy_core.rumination import RuminationDetector
@@ -96,6 +91,11 @@ from autonomy_core.self_efficacy import SelfEfficacyTracker
 from autonomy_core.social_model import SocialModel
 from autonomy_core.state import StateVector, StateVectorPersistence
 from autonomy_core.stress import CouplingStressDetector
+from autonomy_core.system_state_population import (
+    apply_idle_hours,
+    record_acceptor_actuals,
+    refresh_prer11_activation,
+)
 from autonomy_core.teleological_persistence import (
     TeleologicalPersistence,
     serialize_active_goals,

@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
-from typing import Any, ClassVar, Optional
+from typing import Any, ClassVar
 
 
 def _clip01(value: float) -> float:
@@ -308,7 +308,7 @@ class SystemState:
     # PRER-11 continual-learning baseline (coupling-arch target: 1.0)
     prer11_activation: float = 1.0
     # Teleological layer extensions (Phase 3)
-    meaning_stats: Optional[dict[str, Any]] = None  # For epistemic goal trigger
+    meaning_stats: dict[str, Any] | None = None  # For epistemic goal trigger
     # --- GAP1-P0-2 core fields (coupling-architecture alignment) ---
     strategic_A_W_idle_hours: float = 0.0  # Strategic idle tracking
     A_W_prediction_error: float = 0.0  # Per-source prediction errors
@@ -325,10 +325,10 @@ class SystemState:
     # prers_profile, dream_log (see class docstring)
     metadata: dict[str, Any] = field(default_factory=dict)
     # --- GAP1-P0-2 advanced fields (Optional; phased producers) ---
-    neuromodulator: Optional[NeuromodulatorState] = None  # 5-HT/DA/NE
-    self_efficacy: Optional[SelfEfficacyState] = None  # Bandura mastery axes
-    rhythmic_state: Optional[RhythmicState] = None  # Generative FS (lived time)
-    affordance_space_summary: Optional[dict[str, Any]] = None  # Generative FS (lived space)
+    neuromodulator: NeuromodulatorState | None = None  # 5-HT/DA/NE
+    self_efficacy: SelfEfficacyState | None = None  # Bandura mastery axes
+    rhythmic_state: RhythmicState | None = None  # Generative FS (lived time)
+    affordance_space_summary: dict[str, Any] | None = None  # Generative FS (lived space)
 
     def __post_init__(self):
         if self.meaning_stats is None:

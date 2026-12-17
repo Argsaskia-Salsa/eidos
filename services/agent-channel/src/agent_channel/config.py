@@ -1,5 +1,6 @@
+
 from pydantic_settings import BaseSettings
-from typing import Optional
+
 
 class AgentChannelConfig(BaseSettings):
     port: int = 8769

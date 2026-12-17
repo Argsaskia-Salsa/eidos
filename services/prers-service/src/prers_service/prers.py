@@ -27,14 +27,15 @@ Validation Components:
 7. CI Automation — nightly runs, merge blocking on regression
 """
 
+import math
+import statistics
+import uuid
+from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, Callable
-import uuid
-import math
-import statistics
-from collections import defaultdict
+from typing import Any
 
 
 class PRERDimension(Enum):
@@ -694,7 +695,7 @@ class PRERSDashboard:
 
         composite = sum(
             weights.get(dim, 0) * clamped_scores.get(dim, 0.0)
-            for dim in dimension_scores.keys()
+            for dim in dimension_scores
         )
 
         # Liveness index: composite adjusted by validity
