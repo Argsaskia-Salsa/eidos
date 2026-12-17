@@ -7,9 +7,9 @@ Wants=network.target
 [Service]
 Type=exec
 WorkingDirectory=%h/projects/eidos/services/prers-service
-ExecStart=%h/projects/eidos/.venv/bin/python -m prers_service.main
-WorkingDirectory=%h/projects/eidos/services/prers-service
+ExecStart=%h/projects/eidos/.venv/bin/python -m prers_service serve
 Environment=PYTHONPATH=%h/projects/eidos/services/prers-service/src
+Environment=PYTHONUNBUFFERED=1
 Restart=always
 RestartSec=5
 StandardOutput=journal

@@ -1,0 +1,13 @@
+[Unit]
+Description=Hourly PRERS Baseline Collection (5-minute randomization)
+Documentation=https://github.com/eidos/eidos
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1m
+; 5-minute randomization (300 s) to avoid thundering-herd collection
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

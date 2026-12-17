@@ -1,0 +1,39 @@
+[Unit]
+Description=PRERS Baseline Collection Service (hourly, autonomy-core collector)
+Documentation=https://github.com/eidos/eidos
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/eidos/services/autonomy-core
+ExecStart=%h/projects/eidos/.venv/bin/python -m autonomy_core.prers_baseline_collector --once
+Environment=PYTHONPATH=%h/projects/eidos/services/autonomy-core/src
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=prers-baseline
+
+# Resource limits
+MemoryMax=2G
+CPUQuota=200%
+
+# Security hardening (commented out for user service compatibility)
+# NoNewPrivileges=yes
+# PrivateTmp=yes
+# PrivateDevices=yes
+# ProtectSystem=strict
+# ProtectHome=read-only
+# ProtectKernelTunables=yes
+# ProtectKernelModules=yes
+# ProtectControlGroups=yes
+# RestrictRealtime=yes
+# RestrictSUIDSGID=yes
+# LockPersonality=yes
+# MemoryDenyWriteExecute=yes
+# SystemCallFilter=@system-service
+# SystemCallErrorNumber=EPERM
+# ProtectProc=invisible
+# ProcSubset=pid
+
+[Install]
+WantedBy=default.target
