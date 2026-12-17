@@ -206,7 +206,7 @@ class ThinkingReflex:
 
         # Return to neutral pose via Pose Stream Server
         try:
-            pose_client = await get_pose_stream_client(self.config)
+            pose_client = get_pose_stream_client(self.config)
             async with pose_client:
                 await pose_client.set_pose("off")  # neutral position
         except Exception:
@@ -238,7 +238,7 @@ class ThinkingReflex:
 
         # Neutral pose via Pose Stream Server
         try:
-            pose_client = await get_pose_stream_client(self.config)
+            pose_client = get_pose_stream_client(self.config)
             async with pose_client:
                 await pose_client.set_pose("off")
         except Exception:

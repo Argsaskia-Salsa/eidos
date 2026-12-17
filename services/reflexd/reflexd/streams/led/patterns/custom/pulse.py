@@ -3,7 +3,7 @@ Example custom pattern: Pulse
 All LEDs pulse together at a configurable frequency.
 """
 
-from reflexd.streams.led.registry import LEDPatternSpec
+from reflexd.streams.led.builtins import LEDPatternSpec
 
 
 def pulse(
