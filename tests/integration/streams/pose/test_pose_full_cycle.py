@@ -196,25 +196,27 @@ class TestPoseStreamIntegration:
     
     @pytest.mark.asyncio
     async def test_ws_frame_format(self):
-        """Test WebSocket frame format matches stackchan_follow_pose_stream expectations."""
+        """Test WebSocket frame format matches stackchan_follow_pose_stream expectations.
+
+        Current contract (b5f9aeb, verified against real servos): flat frame
+        {ts, yaw, pitch, roll} — the gateway reads yaw/pitch fields directly.
+        The old {kind: "continuous", angles: [[...]]} envelope is obsolete.
+        """
         server, task = await create_test_server()
         try:
             uri = f"ws://127.0.0.1:{server.config.WS_PORT}"
             async with websockets.connect(uri) as ws:
                 frame_json = await ws.recv()
                 frame = json.loads(frame_json)
-                
-                # Check required fields
+
+                # Check required fields (flat yaw/pitch/roll format)
                 assert "ts" in frame
-                assert frame["kind"] == "continuous"
-                assert "angles" in frame
-                assert isinstance(frame["angles"], list)
-                assert len(frame["angles"]) == 1  # Single frame per message
-                angles = frame["angles"][0]
-                assert isinstance(angles, list)
-                assert len(angles) == CONFIG.NUM_JOINTS  # yaw, pitch, roll
-                for angle in angles:
-                    assert isinstance(angle, float)
+                assert isinstance(frame["ts"], float)
+                assert "yaw" in frame
+                assert "pitch" in frame
+                assert "roll" in frame
+                for field in ("yaw", "pitch", "roll"):
+                    assert isinstance(frame[field], float)
         finally:
             await stop_test_server(server, task)
     

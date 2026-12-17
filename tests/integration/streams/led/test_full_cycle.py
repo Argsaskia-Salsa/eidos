@@ -235,8 +235,11 @@ class TestLEDStreamIntegration:
             custom_dir.mkdir(parents=True, exist_ok=True)
             
             # Write custom pattern
+            # NOTE: spec class lives in builtins (registry.py uses structural
+            # SpecProtocol; custom elements import the spec from builtins —
+            # same contract as pose/patterns/custom/shake.py)
             pattern_content = '''
-from reflexd.streams.led.registry import LEDPatternSpec
+from reflexd.streams.led.builtins import LEDPatternSpec
 
 def test_custom(num_leds=12, **kwargs):
     return [[[100, 100, 100] for _ in range(num_leds)]]
