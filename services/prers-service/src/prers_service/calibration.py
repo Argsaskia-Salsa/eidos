@@ -30,8 +30,10 @@ Model strings are ``"2PL"``/``"3PL"`` only (Decision 4 resolution 1);
 guessing parameter matters for reflective/categorical items.
 """
 
+import argparse
 import json
 import math
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -1041,3 +1043,71 @@ def calibrate_from_sessions(
         dimensions=dimensions,
         mask=mask,
     )
+
+
+# =============================================================================
+# 6.4.8 — CLI
+# =============================================================================
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Calibration CLI (6.4.8).
+
+    ``python -m prers_service.calibration --sessions <paths…> --output
+    <path> [--model 2PL|3PL] [--max-iter N] [--tolerance X]``
+
+    Session files are JSONL produced by
+    :func:`prers_service.test_battery.save_session` (version-gated).
+    Prints a JSON summary on success. Returns 0 on success, 1 on
+    data/file errors; argparse handles usage errors with exit code 2.
+    """
+    # Lazy: test_battery imports this module at load time.
+    from prers_service.test_battery import load_sessions  # noqa: PLC0415
+
+    parser = argparse.ArgumentParser(
+        prog="python -m prers_service.calibration",
+        description="MML-EM IRT calibration from PRERS session JSONL files.",
+    )
+    parser.add_argument(
+        "--sessions", nargs="+", required=True, help="session JSONL file paths"
+    )
+    parser.add_argument("--output", required=True, help="calibration.json output path")
+    parser.add_argument("--model", choices=("2PL", "3PL"), default="3PL")
+    parser.add_argument("--max-iter", type=int, default=DEFAULT_MAX_ITERATIONS)
+    parser.add_argument(
+        "--tolerance", type=float, default=DEFAULT_CONVERGENCE_THRESHOLD
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        sessions = [s for path in args.sessions for s in load_sessions(path)]
+        result = calibrate_from_sessions(
+            sessions,
+            model=args.model,
+            max_iterations=args.max_iter,
+            convergence_threshold=args.tolerance,
+        )
+        save_calibration(result, args.output)
+    except (ValueError, OSError) as exc:
+        print(f"calibration: {exc}", file=sys.stderr)  # noqa: T201 — CLI error channel
+        return 1
+
+    print(  # noqa: T201 — CLI stdout summary
+        json.dumps(
+            {
+                "output": str(args.output),
+                "model": result.model,
+                "n_sessions": result.n_sessions,
+                "n_items": len(result.item_parameters),
+                "iterations": result.iterations,
+                "converged": result.converged,
+                "log_likelihood": result.log_likelihood,
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

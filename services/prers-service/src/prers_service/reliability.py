@@ -16,8 +16,11 @@ Scope of this module revision (TDD slices):
 
 from __future__ import annotations
 
+import argparse
+import json
 import math
-from dataclasses import dataclass, field
+import sys
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -625,3 +628,81 @@ class ReliabilityAnalyzer:
                 continue
             out[iid] = float(np.corrcoef(item, rest)[0, 1])
         return out
+
+
+# =============================================================================
+# 6.5.9 — CLI
+# =============================================================================
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Reliability CLI (6.5.9).
+
+    ``python -m prers_service.reliability --sessions <paths…>
+    [--dimension PRER-n] [--bootstrap N] [--seed S] [--dif-group KEY]``
+
+    Session files are JSONL produced by
+    :func:`prers_service.test_battery.save_session` (version-gated).
+    ``--dif-group KEY`` derives the two DIF groups from each session's
+    ``metadata[KEY]`` label (sessions without the key are excluded from
+    DIF but kept in the overall statistics). Prints the full
+    :class:`ReliabilityResult` as JSON. Returns 0 on success, 1 on
+    data/file errors; argparse handles usage errors with exit code 2.
+    """
+    # Lazy: test_battery imports this module at load time.
+    from prers_service.test_battery import (  # noqa: PLC0415
+        compute_reliability_from_sessions,
+        load_sessions,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="python -m prers_service.reliability",
+        description="CTT/IRT reliability analysis from PRERS session JSONL files.",
+    )
+    parser.add_argument(
+        "--sessions", nargs="+", required=True, help="session JSONL file paths"
+    )
+    parser.add_argument(
+        "--dimension", default=None, help="canonical PRER-n id to narrow the analysis"
+    )
+    parser.add_argument(
+        "--bootstrap", type=int, default=1000, help="bootstrap resamples for the α CI (0 disables)"
+    )
+    parser.add_argument("--seed", type=int, default=None, help="bootstrap RNG seed")
+    parser.add_argument(
+        "--dif-group",
+        default=None,
+        help="session metadata key whose values define the two DIF groups",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        sessions = [s for path in args.sessions for s in load_sessions(path)]
+        groups: dict[str, str] | None = None
+        if args.dif_group is not None:
+            groups = {}
+            for s in sessions:
+                label = s.metadata.get(args.dif_group)
+                if label is not None:
+                    groups[s.agent_id] = str(label)
+            if not groups:
+                raise ValueError(  # noqa: TRY301 — CLI boundary conversion
+                    f"no session metadata carries key {args.dif_group!r}"
+                )
+        result = compute_reliability_from_sessions(
+            sessions,
+            dimension=args.dimension,
+            groups=groups,
+            bootstrap_samples=args.bootstrap,
+            seed=args.seed,
+        )
+    except (ValueError, OSError) as exc:
+        print(f"reliability: {exc}", file=sys.stderr)  # noqa: T201 — CLI error channel
+        return 1
+
+    print(json.dumps(asdict(result), indent=2))  # noqa: T201 — CLI stdout payload
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
