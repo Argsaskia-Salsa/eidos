@@ -12,6 +12,7 @@ from typing import Any
 from .embedded import _RETRIABLE_CONNECTION_MARKERS
 from .settings import (
     _DEFAULT_API_URL,
+    _DEFAULT_IDLE_TIMEOUT,
     _DEFAULT_LOCAL_URL,
     _DEFAULT_TIMEOUT,
     _daemon_llm_provider,
