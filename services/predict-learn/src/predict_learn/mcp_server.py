@@ -332,10 +332,11 @@ def create_app() -> web.Application:
     # Add WebSocket route
     app.router.add_websocket_route("/events/stream", events_stream)
 
-    # Serve debug UI
+    # Serve debug UI (aiohttp-native static route; starlette StaticFiles is
+    # not available in this aiohttp-based app — F821 fix)
     debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
     if os.path.exists(debug_path):
-        app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
+        app.router.add_static("/tests/debug", debug_path, name="debug")
 
     return app
 
