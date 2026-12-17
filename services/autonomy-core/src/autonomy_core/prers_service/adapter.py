@@ -24,6 +24,7 @@ the sub-batteries they are entitled to, scores come from the tick profile.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from eidos_shared.types import PRERS_DIMENSIONS
@@ -122,13 +123,13 @@ class PRERSAdapter:
     # -- 6.11.1 scores ----------------------------------------------------------
 
     def get_dimension_score(self, dimension: str) -> float:
-        """Raw 0–1 score for one canonical dimension (tick cache)."""
+        """Raw 0-1 score for one canonical dimension (tick cache)."""
         _validate_dimension(dimension)
         scores = self._profile()["dimension_scores"]
         return float(scores[dimension]["raw_score"])
 
     def get_composite_score(self) -> float:
-        """Session-derived composite score (0–1)."""
+        """Session-derived composite score (0-1)."""
         return float(self._profile()["composite_score"])
 
     def get_liveness_index(self) -> float:
@@ -196,3 +197,47 @@ class PRERSAdapter:
     def get_dream_cycle_prers_items(self) -> list[dict[str, Any]]:
         """PRER-7..11 bank items for the dream cycle (6.11.7)."""
         return self._items_for("dream_cycle")
+
+
+class PRERSMCPBridge:
+    """``assess_agent`` bridge over an MCP tool invoker (6.10.2).
+
+    ``invoker(tool_name, arguments) -> dict`` is a synchronous callable that
+    routes to the prers-service MCP — the Hermes Agent tool system in
+    production, or a FastMCP client (``call_tool`` wrapped with
+    ``asyncio.run``) in tests. :meth:`assess_agent` calls the
+    ``run_prers_assessment`` tool and tags the returned payload with
+    ``assessment_source="mcp"`` so consumers can tell the assessment
+    travelled the MCP path.
+    """
+
+    def __init__(
+        self, invoker: Callable[[str, dict], dict], *, agent_id: str = "autonomy_core"
+    ) -> None:
+        self._invoker = invoker
+        self.agent_id = agent_id
+
+    def assess_agent(
+        self,
+        agent_id: str,
+        system_state: dict[str, Any] | None = None,
+        coupling_state: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Assess through the ``run_prers_assessment`` MCP tool."""
+        payload = self._invoker(
+            "run_prers_assessment",
+            {
+                "agent_id": agent_id,
+                "system_state": system_state,
+                "coupling_state": coupling_state,
+            },
+        )
+        if not isinstance(payload, dict):
+            raise RuntimeError(
+                "run_prers_assessment returned a non-dict payload: "
+                f"{type(payload).__name__}"
+            )
+        if "error" in payload:
+            raise RuntimeError(f"run_prers_assessment failed: {payload['error']}")
+        payload["assessment_source"] = "mcp"
+        return payload

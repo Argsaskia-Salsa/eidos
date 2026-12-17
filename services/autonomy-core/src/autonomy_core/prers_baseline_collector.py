@@ -12,12 +12,15 @@ import sys
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+
+from eidos_shared.types import PRERS_DIMENSIONS
 
 from autonomy_core.prers_validation import PRERSSample, PRERSValidator
 
@@ -58,6 +61,12 @@ class PRERSBaselineConfig:
     alert_on_regression: bool = True
     regression_sigma_threshold: float = 2.0
     alert_webhook_url: str | None = None
+
+    # 6.10.4 dream-cycle feedback: SOULManager delta learning rate
+    dream_learning_rate: float = 0.1
+    # 6.10.2 assessment identity; 6.10.5 voice attribution for alerts
+    baseline_agent_id: str = "autonomy_core"
+    baseline_voice_id: str = "pixie"
 
     # Dream Cycle integration
     dream_cycle_collection_enabled: bool = True
@@ -118,10 +127,25 @@ class PRERSBaselineCollector:
     Collects, persists, and monitors PRERS samples from multiple sources.
     """
 
-    def __init__(self, config: PRERSBaselineConfig):
+    def __init__(
+        self,
+        config: PRERSBaselineConfig,
+        adapter: Any | None = None,
+        soul_manager: Any | None = None,
+        stress_detector: Any | None = None,
+        voice_monitor: Any | None = None,
+    ):
         self.config = config
         self.validator = PRERSValidator()
         self.state = PRERSBaselineState()
+        # 6.10 integrations — all optional, degrade gracefully when absent
+        self._adapter = adapter
+        self._soul_manager = soul_manager
+        self._stress_detector = stress_detector
+        self._voice_monitor = voice_monitor
+        self._legacy_mode = False
+        self.hindsight_outbox: list[dict] = []
+        self.baseline_alerts: list[dict] = []
         self._running = False
         self._save_task: asyncio.Task | None = None
         self._collection_task: asyncio.Task | None = None
@@ -316,18 +340,234 @@ class PRERSBaselineCollector:
             "pattern_A_W": 0.58,
         }
 
-    async def collect_cron_sample(self) -> None:
-        """Collect hourly cron sample."""
-        if not self.config.enable_cron_collection:
-            return
+    # ------------------------------------------------------------------
+    # 6.10 — real baseline collection (cron → assessment → Hindsight →
+    # dream cycle → stress/voice alerting)
+    # ------------------------------------------------------------------
 
-        prers_scores = self._get_current_prers()
-        session_id = f"cron_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}"
+    def _resolve_adapter(self) -> Any | None:
+        """Return the assessment adapter, lazily building the real default.
+
+        Without an injected adapter the collector builds one over
+        ``DashboardService`` + production ``PRERSConfig`` on first use. If
+        prers-service is not importable it degrades to the legacy
+        constant-vector mode (logged once) instead of failing the cron.
+        """
+        if self._adapter is not None:
+            return self._adapter
+        if self._legacy_mode:
+            return None
+        try:
+            from prers_service.config import PRERSConfig
+            from prers_service.dashboard import DashboardService
+
+            from autonomy_core.prers_service.adapter import PRERSAdapter
+
+            self._adapter = PRERSAdapter(
+                service=DashboardService(PRERSConfig()),
+                agent_id=self.config.baseline_agent_id,
+            )
+            return self._adapter
+        except ImportError:
+            self._legacy_mode = True
+            logger.warning(
+                "prers-service unavailable — baseline collector degraded to "
+                "legacy mode (no real assessment)"
+            )
+            return None
+
+    def _last_canonical_scores(self) -> dict[str, float] | None:
+        """Most recent sample carrying all canonical PRER dimensions."""
+        for sample in reversed(self.state.samples):
+            scores = sample.get("prers_scores", {})
+            if all(dim in scores for dim in PRERS_DIMENSIONS):
+                return {dim: float(scores[dim]) for dim in PRERS_DIMENSIONS}
+        return None
+
+    def collect_baseline(
+        self,
+        system_state: dict[str, Any] | None = None,
+        coupling_state: dict[str, Any] | None = None,
+        source: str = "cron_hourly",
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Run one real baseline collection and fan out the results.
+
+        6.10.1 real assessment via the adapter (never fabricated scores),
+        6.10.3 structured Hindsight record, 6.10.4 dream-cycle delta
+        feedback, 6.10.5 flagged-dimension alerting (stress A_A + voice
+        lucidity). Fail-soft on the integration sinks: a raising
+        detector/monitor never blocks baseline persistence.
+        """
+        adapter = self._resolve_adapter()
+        sid = session_id or f"cron_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}"
+        if adapter is not None:
+            profile = dict(adapter.tick(system_state, coupling_state))
+            vector: dict[str, float] = dict(adapter.get_prers_vector())
+            composite: float | None = adapter.get_composite_score()
+            liveness: float | None = adapter.get_liveness_index()
+            flagged: list[str] = list(adapter.get_flagged_dimensions())
+            mode = "irt"
+            assessment_source = str(profile.get("assessment_source", "in-process"))
+        else:
+            vector = dict(self._get_current_prers())
+            composite = None
+            liveness = None
+            flagged = []
+            mode = "legacy"
+            assessment_source = "legacy-constants"
+
+        previous = self._last_canonical_scores()
+        deltas: dict[str, float] = {}
+        if previous is not None:
+            deltas = {
+                dim: vector[dim] - previous[dim]
+                for dim in PRERS_DIMENSIONS
+                if dim in vector
+            }
+
         self.collect_sample(
-            prers_scores=self._get_current_prers(),
+            prers_scores=dict(vector),
+            source=source,
+            session_id=sid,
+            context={
+                "collection_type": "scheduled_hourly",
+                "assessment_mode": mode,
+                "assessment_source": assessment_source,
+                "deltas": dict(deltas),
+                "composite": composite,
+                "liveness_index": liveness,
+                "flagged": list(flagged),
+            },
+        )
+
+        record: dict[str, Any] = {
+            "kind": "prers_baseline",
+            "timestamp": datetime.now(UTC).isoformat(),
+            "agent_id": getattr(adapter, "agent_id", self.config.baseline_agent_id),
+            "source": source,
+            "session_id": sid,
+            "scores": dict(vector),
+            "composite": composite,
+            "liveness_index": liveness,
+            "deltas": dict(deltas),
+            "flagged": list(flagged),
+            "mode": mode,
+        }
+        self.hindsight_outbox.append(record)
+
+        # 6.10.4 — dream-cycle feedback: baseline deltas move the SOUL signature.
+        if self._soul_manager is not None and deltas:
+            self._soul_manager.apply_prers_deltas(
+                dict(deltas),
+                learning_rate=self.config.dream_learning_rate,
+                lucidity_markers={"source": "prers_baseline", "session_id": sid},
+            )
+
+        # 6.10.5 — hourly stress pulse with the PRERS baseline context.
+        stress_report: dict[str, Any] | None = None
+        if self._stress_detector is not None:
+            try:
+                stress_report = self._stress_detector.evaluate(
+                    voice_id=self.config.baseline_voice_id,
+                    context={
+                        "prers_flagged": list(flagged),
+                        "prers_session": sid,
+                        "prers_baseline": True,
+                    },
+                    persist=True,
+                )
+            except Exception:
+                logger.exception("Baseline stress evaluation failed (fail-soft)")
+
+        # 6.10.5 — flagged dimensions trip the voice-lucidity monitor.
+        voice_report = None
+        if flagged and self._voice_monitor is not None:
+            aa_event = next(
+                (
+                    event
+                    for event in (stress_report or {}).get("events", [])
+                    if event.get("channel") == "A_A"
+                ),
+                None,
+            )
+            stress_event = aa_event or {
+                "channel": "A_A",
+                "level": (stress_report or {}).get("levels", {}).get("A_A", 0.0),
+                "prers_flagged": list(flagged),
+                "source_module": "prers_baseline_collector",
+            }
+            markers = {
+                "lucidity_score": float(composite) if composite is not None else 0.0,
+                "prers_flagged": list(flagged),
+                "authorship_restored": not flagged,
+            }
+            try:
+                voice_report = self._voice_monitor.observe_lucidity(
+                    self.config.baseline_voice_id, markers, stress_event
+                )
+            except Exception:
+                logger.exception(
+                    "Baseline voice-lucidity observation failed (fail-soft)"
+                )
+
+        if flagged:
+            self.state.stats["alerts_triggered"] = (
+                self.state.stats.get("alerts_triggered", 0) + 1
+            )
+            self.baseline_alerts.append(
+                {
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "type": "prers_flagged",
+                    "session_id": sid,
+                    "dimensions": list(flagged),
+                    "mode": mode,
+                }
+            )
+            del self.baseline_alerts[:-50]
+            logger.warning(
+                "PRERS baseline flagged %d dimension(s): %s", len(flagged), flagged
+            )
+
+        return {
+            "session_id": sid,
+            "mode": mode,
+            "assessment_source": assessment_source,
+            "scores": dict(vector),
+            "composite": composite,
+            "liveness_index": liveness,
+            "deltas": deltas,
+            "flagged": flagged,
+            "hindsight_record": record,
+            "stress_report": stress_report,
+            "voice_report_level": (
+                str(voice_report.overall_level) if voice_report is not None else None
+            ),
+            "alerts": list(self.baseline_alerts[-5:]),
+        }
+
+    def drain_hindsight_outbox(self) -> list[dict[str, Any]]:
+        """Return and clear the structured Hindsight records (6.10.3).
+
+        Records are prepared for ``hindsight_retain`` — the actual retain
+        call happens on the Hermes Agent tool side (Phase 6 design note).
+        """
+        drained = list(self.hindsight_outbox)
+        self.hindsight_outbox.clear()
+        return drained
+
+    async def collect_cron_sample(
+        self,
+        system_state: dict[str, Any] | None = None,
+        coupling_state: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Collect an hourly cron baseline (6.10 real assessment path)."""
+        if not self.config.enable_cron_collection:
+            return None
+        return self.collect_baseline(
+            system_state=system_state,
+            coupling_state=coupling_state,
             source="cron_hourly",
-            session_id=f"cron_{datetime.now(UTC).strftime('%Y%m%d_%H%M')}",
-            context={"collection_type": "scheduled_hourly"}
         )
 
     async def collect_dream_cycle_sample(self, dream_cycle_count: int, context: dict = None) -> None:
