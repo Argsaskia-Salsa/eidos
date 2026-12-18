@@ -30,7 +30,7 @@ groups:
             the last 5 minutes (rate={{ $value | printf \"%.4f\" }}). Check
             journalctl --user -u autonomy-core and the fail-soft policies of
             the 11 tick steps.
-          runbook: docs/runbooks/autonomy-core.md
+          runbook: docs/runbooks/autonomy-core-runbook.md
 
       - alert: DreamCycleFailure
         expr: |
@@ -48,7 +48,7 @@ groups:
             (> 26h). The identity layer's consolidation cycle is stalled: check
             the dream-cycle cron/systemd timer, voice safety gate and SOUL patch
             rejections in journalctl.
-          runbook: docs/runbooks/dream-cycle.md
+          runbook: docs/runbooks/dream-cycle-runbook.md
 
       - alert: PRERSBaselineFailure
         expr: |
@@ -66,4 +66,4 @@ groups:
             {{ $value | printf \"%.0f\" }}s (> 2h). Baseline drift detection and
             voice profile calibration are stale: check prers-baseline.service
             (systemd --user) and its collector log.
-          runbook: docs/runbooks/prers-service.md
+          runbook: docs/runbooks/prers-service-runbook.md
