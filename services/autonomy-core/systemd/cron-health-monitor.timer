@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic Eidos cron health check
+Documentation=https://github.com/eidos/eidos
+
+[Timer]
+OnCalendar=*/15 * * * *
+AccuracySec=1m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

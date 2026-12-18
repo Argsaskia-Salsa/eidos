@@ -1,0 +1,19 @@
+[Unit]
+Description=Eidos Cron Health Monitor (cron_job_health exporter)
+Documentation=https://github.com/eidos/eidos
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/erika/projects/eidos/services/autonomy-core
+ExecStart=/home/erika/projects/eidos/.venv/bin/python /home/erika/projects/eidos/services/autonomy-core/scripts/cron_health_monitor.py --metrics-port 9092
+Environment=PYTHONPATH=/home/erika/projects/eidos
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cron-health-monitor
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
