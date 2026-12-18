@@ -2,150 +2,107 @@
 
 **Phase:** 8B — Gap Closure
 **Owner:** Pixie (Exploratory_A_W)
-**Status:** PENDING — Awaits Phase 8A completion
-**Source:** `/home/erika/projects/tmp/coupling-architecture/` root modules
+**Status:** ✅ AUDIT EXECUTED — 2026-12-18 (all 27 modules decided; Phase 8A LB implementation delivered in commits 3e64a1f, 4c6b4c3, f5e0ea4)
+**Source:** `/home/erika/projects/tmp/coupling-architecture/src/coupling_architecture/` root modules (27 × .py, verified present)
 **Protocol:** Three-Filter per module
+**Evidence method:** per-module docstring + top-level symbol scan vs. full eidos source grep (services/*, shared/eidos_shared), 2026-12-18.
 
 ---
 
 ## Audit Methodology
 
 For each module in coupling-architecture root:
-1. **Check Duplicate** — Already migrated in Phases 1-7?
-2. **Check Replaced** — Replaced by eidos infrastructure?
+1. **Check Duplicate** — Already migrated in Phases 1-7? (same-name file or same top-level symbols in eidos)
+2. **Check Replaced** — Replaced by eidos infrastructure? (Hermes gateway, temporal-store, systemd, YAML configs)
 3. **Assess Gap** — Genuine gap → assign to service or deprecate
 4. **Record Decision** — With Three-Filter rationale
 
 ---
 
-## Module Inventory
+## Module Inventory — DECISIONS RECORDED
 
-| Module | Duplicate? | Replaced by eidos? | Assessment | Target Service | Decision |
-|--------|------------|-------------------|------------|----------------|----------|
-| `autonomy.py` | ❌ | ❓ | Core autonomy types — check eidos_shared | autonomy-core | TBD |
-| `autonomous_constants.py` | ❌ | ✅ Likely | Constants → config YAMLs (thresholds, stress, surfaces) | — | TBD |
-| `budget.py` / `budget_manager.py` | ❌ | ❓ | Resource budget → EffectGateway uses ResourceBudget? | autonomy-core | TBD |
-| `body_autonomy.py` | ❌ | ❓ | Body autonomy → `body_expression_bridge` plugin? | stackchan-gateway | TBD |
-| `decision_log.py` | ❌ | ❓ | Decision logging → observability/temporal store? | temporal-store | TBD |
-| `deliver.py` | ❌ | ✅ Likely | Delivery → future_letters has pipeline | future-letters | TBD |
-| `embedding_model.py` | ❌ | ❓ | Embedding model → predict-learn? | predict-learn | TBD |
-| `llm_gateway.py` | ❌ | ✅ Yes | LLM gateway → Hermes LLM Gateway (port 8768) | eidos-gateway | **DEPRECATE** |
-| `label_ui.py` | ❌ | ❓ | Label UI → evals/annotation? | evals | TBD |
-| `outcome_ledger.py` | ✅ Yes | — | **DUPLICATE** — Phase 7 OutcomeLedger exists | autonomy-core | **DEPRECATE** |
-| `reward_model.py` | ❌ | ❓ | Reward model → Decision 1 (Reward Model) | predict-learn / reward-model | TBD |
-| `safety_monitor.py` | ❌ | ❓ | Safety monitor → voice_safety_check? | identity | TBD |
-| `skill_validate_lesson.py` | ❌ | ❓ | Skill validation → autonomy-core? | autonomy-core | TBD |
-| `state_store.py` | ❌ | ✅ Yes | State store → temporal_store (episodic) | temporal-store | **DEPRECATE** |
-| `statistical_tests.py` | ❌ | ❓ | Statistical tests → prers-service? | prers-service | TBD |
-| `subjectivity_report.py` | ❌ | ❓ | Subjectivity report → reporting? | autonomy-core | TBD |
-| `uways_profiling.py` | ❌ | ❓ | Uways profiling → PRERS? | prers-service | TBD |
-| `validation_living_docs.py` | ❌ | ❓ | Living docs validation → docs? | docs | TBD |
-| `validation_metrics.py` | ❌ | ❓ | Validation metrics → test infra? | CI | TBD |
-| `validation_phase_4.py` | ❌ | ❓ | Phase 4 validation → test infra? | CI | TBD |
-| `validation_report.py` | ❌ | ❓ | Validation report → test infra? | CI | TBD |
-| `write_queue.py` | ❌ | ❓ | Write queue → future_letters/temporal? | future-letters | TBD |
-| `coupling_log.py` | ❌ | ❓ | Coupling log → observability? | autonomy-core | TBD |
-| `daemon.py` | ❌ | ✅ Yes | Daemon → systemd service pattern | autonomy-core | **DEPRECATE** |
-| `agenda.py` | ❌ | ❓ | Agenda → autonomy-core tick (GoalStep)? | autonomy-core | TBD |
-| `autoresearch.py` | ❌ | ❓ | AutoResearch → curiosity service? | curiosity-daemon | TBD |
-| `types.py` | ❌ | ❓ | Types → shared types (eidos_shared)? | eidos_shared | TBD |
-| `generative_types.py` | ✅ Yes | — | **DUPLICATE** — Phase 7 has it | autonomy-core | **DEPRECATE** |
-
----
-
-## Confirmed Duplicates (Deprecate)
-
-| Module | Phase Migrated | Evidence |
-|--------|----------------|----------|
-| `outcome_ledger.py` | Phase 7 (Epic 7.6) | `26b8265` — OutcomeLedger in autonomy-core |
-| `generative_types.py` | Phase 7 (Epic 7.1/7.5) | `d30c41e`, `aeda396` — in autonomy-core |
-| `llm_gateway.py` | Runtime | Hermes LLM Gateway on port 8768 |
-| `state_store.py` | Runtime | Temporal Store (episodic) + Hindsight (semantic) |
-| `daemon.py` | Runtime | Systemd user services (no long-running daemon) |
+| # | Module | LOC | Duplicate/Replaced? | Decision | Target | Rationale (Three-Filter summary) |
+|---|--------|-----|--------------------|----------|--------|----------------------------------|
+| 1 | `autonomy.py` | 1151 | ✅ Migrated (Ph. 7) | **DEPRECATE** | — | `AutonomousCore` lives in `autonomy_core/core.py` + `tick.py` + `__init__.py`; Phase 7 TickPipeline supersedes the monolith. S2: primitives as libraries IN autonomy-core. |
+| 2 | `autonomous_constants.py` | 167 | ✅ Replaced | **DEPRECATE** | — | Constants are mappings (`VOICE_COUPLING_MAP`, `GOAL_SOURCE_TO_COUPLING`, `COUPLING_TOOL_FAMILIES`) + config dataclass → YAML single-source configs (14 files, gated by LB-01 `config_validate.py`). 8B spot-check: confirm no constant lacks a YAML home. |
+| 3 | `budget.py` | 662 | ✅ Migrated | **DEPRECATE** | — | `BudgetManager`/`ResourceBudget`/`DailyBudget`/`BudgetExhausted` present in `effect_gateway.py` + `governance/tool_registry.py`. S1: duplicate budget = confusion; EffectGateway owns budget. |
+| 4 | `body_autonomy.py` | 508 | ❌ Gap | **DEFER** | stackchan-gateway | `BodyAutonomyEngine`/`BodyDesire` absent from eidos. BUT stackchan-gateway is a packaging stub (no src/). Body expression not on launch critical path → defer post-launch, revisit when service is built. |
+| 5 | `decision_log.py` | 302 | ✅ Replaced | **DEPRECATE** | — | B6 experiment module (feedback loop only, no memory influence). Decision recording covered by `outcome_ledger.py` (migrated) + `prers_service/reliability.py` (voice reliability). Experiment closed → no migration. |
+| 6 | `deliver.py` | 99 | ✅ Migrated | **DEPRECATE** | — | `generate_letter_content` present in `future_letters/notes.py` + `pipeline.py`. FL-002 Variant V covers delivery. |
+| 7 | `embedding_model.py` | 213 | ✅ Replaced (verify) | **DEPRECATE** — verify in 8B | — | Embedding singleton + `EmbeddedApperceptionMixin` absent from predict-learn/apperception; Hindsight (ChromaDB semantic memory) owns embeddings in eidos runtime. 8B: confirm Hindsight coverage; no launch impact. |
+| 8 | `llm_gateway.py` | 725 | ✅ Replaced | **DEPRECATE** | — | Hermes LLM Gateway (port 8768) + `eidos-gateway` service own routing/circuit-breaker/fallback. S2: gateway is infrastructure, not a service library. |
+| 9 | `label_ui.py` | 133 | ❌ Gap | **DEFER** | evals/ | T10.3 weekly goal-labeling UI (criterion-validity study). Experiment infra, not runtime → evals track when annotation study resumes. |
+| 10 | `outcome_ledger.py` | 600 | ✅ DUPLICATE | **DEPRECATE** | — | Same-name module in `autonomy_core/outcome_ledger.py` (Phase 7, Epic 7.6; `26b8265`). `PredictedOutcome`/`MeasuredOutcome`/`OutcomeComparison` all present. |
+| 11 | `reward_model.py` | 542 | ❌ Captain-gated | **DEFER** | Captain Decision #1 | Reward Model Surgery (3 heads: Subjectivity/ConflictNavigation/Viability). Architecture choice (separate service vs embed in predict-learn vs evals) awaits Captain — tracked in t_00b40575 (blocked, needs_input). S2: human=driver decides coupling. |
+| 12 | `safety_monitor.py` | 476 | ⚠️ Partial | **MIGRATE** (verify first) | autonomy-core | System-level oscillation/chaos detector (T9.2) — distinct from `identity/voice_safety.py` (voice layer, `SafetyLevel` migrated). autonomy-core `stress.py`/`phi_monitor.py` cover stress, not system oscillation alerts. 8B: verify `phi_monitor`/`stress` equivalence; if gap → migrate as P2. |
+| 13 | `skill_validate_lesson.py` | 443 | ❌ Gap | **MIGRATE** | hermes/plugins/hindsight | `LessonValidator`/`validate_lesson` (quality gate for Hindsight memory writes) absent from eidos. Hindsight is a Hermes plugin → gate belongs there (consistent with P2 `debug_hindsight_async.py` mapping). S1: unvalidated memory writes = memory rot. |
+| 14 | `state_store.py` | 992 | ✅ Replaced | **DEPRECATE** | — | SQLite WAL StateStore → temporal-store (episodic, `store.py`+`reconcile.py`) + Hindsight (semantic). Confirmed in audit template. |
+| 15 | `statistical_tests.py` | 387 | ✅ Replaced | **DEPRECATE** — verify in 8B | — | PRERS-11 psychometric suite (`cohens_d`, bootstrap, t-tests) → `prers_service/validation.py` + `test_battery.py` + `reliability.py` (Phase 6 port; symbols confirmed present). 8B: equivalence check. |
+| 16 | `subjectivity_report.py` | 626 | ❌ Gap | **MIGRATE** | autonomy-core (P2) | Bi-weekly subjectivity metrics report absent from eidos. Aligns with P2 script `generate_subjectivity_report.py` → `autonomy-core/scripts/` (scripts migration table). S2: reporting = metacognition. |
+| 17 | `uways_profiling.py` | 1062 | ❌ Gap | **DEFER** (Erika confirm) | identity | `UWaysProfiler`/bifurcation candidates for dream cycle absent from eidos (zero grep hits). Identity dream pipeline (`dream.py`, `dream_phase4.py`) could consume U-Ways profiles. Defer pending Erika confirmation the U-Ways experiment is still active. |
+| 18 | `validation_living_docs.py` | 274 | ❌ Gap | **MIGRATE** | evals/ (P2) | Phase 6.2 living-documentation validator absent from eidos. Validation gauntlet = experiment/CI infra → `evals/` (S2: evals separate from runtime). |
+| 19 | `validation_metrics.py` | 195 | ✅ Replaced | **DEPRECATE** — verify in 8B | — | PRERS-11 metrics (entropy, valence stability/trend, goal-source entropy, PRERS balance) → prers-service validation suite (Phase 6). 8B: equivalence check. |
+| 20 | `validation_phase_4.py` | 395 | ❌ Gap | **MIGRATE** | evals/ (P2) | Phase 6.1 gauntlet (`RefusalOfAttributionValidator`, `GoalGenerationValidator`, `ConflictResolutionValidator`, `ViabilityUnderLoadValidator`, `DreamConsolidationValidator`) — zero hits in eidos; distinct from 7.12 ValidationSuite (component contracts). Behavioral gauntlet → `evals/` verification infra. |
+| 21 | `validation_report.py` | 312 | ✅ Replaced | **DEPRECATE** — verify in 8B | — | PRERS-11 nightly/trend report → prers-service (`dashboard.py` + `validation.py`; nightly reporting covered). 8B: equivalence check. |
+| 22 | `write_queue.py` | 590 | ❌ Gap | **MIGRATE** (P1) | temporal-store | Dual-write queue + retry + dead-letter absent from temporal-store (`store.py` has no queue). S1: no queue = data loss under write failures — the strongest genuine-gap signal in this audit. P1 for 8B. |
+| 23 | `coupling_log.py` | 205 | ✅ Replaced (verify) | **DEPRECATE** | — | Append-only JSONL of topology changes; `coupling_monitor.py` (migrated) + LB-03 metrics cover topology observability. 8B: confirm coupling_monitor emits change events; if not → revisit as observability gap. |
+| 24 | `daemon.py` | 667 | ✅ Replaced | **DEPRECATE** | — | Continuous-loop daemon → systemd user services + `__main__.py`/`tick.py`. No long-running daemon pattern in eidos. |
+| 25 | `agenda.py` | 835 | ✅ DUPLICATE | **DEPRECATE** | — | Same-name module in `autonomy_core/agenda.py`; `AgendaGoal`/`ActionType`/`AgendaAction`/`compute_deadline_urgency` all present (also re-exported in `__init__.py`). |
+| 26 | `autoresearch.py` | 340 | ⚠️ Config-only | **DEFER** | evals/ or curiosity | ML research loop (`AutoresearchLoop`, `ResearchHypothesis`) absent; only `autoresearch_ml.yaml` config exists (LB-01-validated). curiosity service (`engine.py`, `daemon.py`) owns SEEKING, not the ML research loop. Eval-track infra (P2) — decide alongside harness2/evals migration. |
+| 27 | `types.py` | 368 | ✅ DUPLICATE | **DEPRECATE** | — | Same-name module in `shared/src/eidos_shared/types.py`; `CouplingType`/`StressSource`/`Voice`/`StressSignal`/`clip` all present and consumed across autonomy-core. Boundary guarded by `test_shared_type_guard.py`. |
 
 ---
 
-## Likely Replaced by eidos Infra (Verify)
+## Decision Summary
 
-| Module | eidos Replacement | Verification Needed |
-|--------|-------------------|---------------------|
-| `autonomous_constants.py` | YAML configs (thresholds.yaml, stress_detector.yaml, surfaces.yaml, tools.yaml, teleological.yaml, generative.yaml, rhythmic.yaml, autoresearch_ml.yaml) | Check if any constants not in YAML |
-| `deliver.py` | future_letters pipeline + scheduler | FL-002 Variant V covers delivery |
-| `autoresearch.py` | curiosity-daemon service | curiosity service runs AutoResearch |
+| Category | Count | Modules |
+|----------|-------|---------|
+| **DEPRECATE — duplicate/replaced** | 16 | autonomy, autonomous_constants, budget, decision_log, deliver, embedding_model*, llm_gateway, outcome_ledger, state_store, statistical_tests*, validation_metrics*, validation_report*, coupling_log*, daemon, agenda, types |
+| **MIGRATE — genuine gap** | 5 | write_queue (P1, temporal-store), subjectivity_report (P2, autonomy-core), skill_validate_lesson (P2, hindsight plugin), validation_phase_4 (P2, evals), safety_monitor (P2, autonomy-core, verify-first) |
+| **DEFER — post-launch / Captain / experiment-status** | 5 | body_autonomy (stackchan stub), label_ui (evals), uways_profiling (Erika confirm), autoresearch (evals track), reward_model (Captain #1) |
+| *verify-in-8B* | 4 | embedding_model, statistical_tests, validation_metrics, validation_report (+coupling_log) — equivalence checks, no launch impact |
+| **Total** | **27** | All modules decided. Zero unreviewed. |
 
----
-
-## Genuine Gaps Requiring Decision
-
-| Module | Likely Target | Three-Filter Notes |
-|--------|---------------|-------------------|
-| `autonomy.py` | autonomy-core / eidos_shared | Carroll: Core types real. S1: If missing → type drift. S2: Shared types = synergy |
-| `budget.py` / `budget_manager.py` | autonomy-core (EffectGateway) | Carroll: ResourceBudget exists. S1: Duplicate budget = confusion. S2: EffectGateway owns budget |
-| `body_autonomy.py` | stackchan-gateway | Carroll: Body expression real. S1: If plugin covers → duplicate. S2: Plugin = synergy |
-| `decision_log.py` | temporal-store / observability | Carroll: Decision audit real. S1: No log = no accountability. S2: Temporal = episodic memory |
-| `embedding_model.py` | predict-learn | Carroll: Embeddings for forward model? S1: Duplicate embedding = waste. S2: predict-learn owns surfaces |
-| `label_ui.py` | evals | Carroll: Annotation UI real. S1: Not runtime. S2: Evals = separate |
-| `reward_model.py` | Decision 1 | Carroll: Reward model real. S1: Coupling to ForwardModel. S2: Decision 1 determines |
-| `safety_monitor.py` | identity (voice_safety) | Carroll: Safety real. S1: VoiceSafetyMonitor exists. S2: Voice safety = identity primitive |
-| `skill_validate_lesson.py` | autonomy-core | Carroll: Skill validation real. S1: No validation = skill rot. S2: Autonomy = skill owner |
-| `statistical_tests.py` | prers-service | Carroll: Stats for PRERS real. S1: PRERS has reliability.py. S2: PRERS owns psychometrics |
-| `subjectivity_report.py` | autonomy-core reporting | Carroll: Subjectivity reporting real. S1: No report = blind. S2: Reporting = metacognition |
-| `uways_profiling.py` | prers-service | Carroll: Uways = PRERS dims? S1: Duplicate profiling. S2: PRERS = calibration |
-| `validation_*.py` (4 modules) | CI / test infra | Carroll: Validation gates real. S1: No gates = regression. S2: CI = quality gate |
-| `write_queue.py` | future-letters / temporal | Carroll: Write queue real. S1: No queue = data loss. S2: Temporal = persistence |
-| `coupling_log.py` | autonomy-core observability | Carroll: Coupling observability real. S1: No log = blind. S2: Metrics = observability |
-| `agenda.py` | autonomy-core (GoalStep) | Carroll: Agenda = goal pursuit. S1: GoalStep exists. S2: GoalStep = agenda |
-| `types.py` | eidos_shared | Carroll: Shared types real. S1: Duplicate types = drift. S2: Shared = synergy |
+\* DEPRECATE-with-verification: eidos replacement confirmed present by symbol grep; byte-level equivalence check is 8B housekeeping, not a launch gate.
 
 ---
 
-## Three-Filter Audit Template (Per Module)
+## Three-Filter Notes on the Migration Set (8B work)
 
-```markdown
-### Module: <name>
-
-**Carroll Filter** — Is there a Snark?
-- [ ] Module exists in coupling-arch source
-- [ ] Function is real (not ritual)
-- [ ] Evidence: <path, LOC, purpose>
-
-**Sheckley-1 Filter** — Will I become a Watchbird?
-- [ ] If not migrated: what harm?
-- [ ] If duplicate: confusion/maintenance burden?
-- [ ] If replaced: eidos infra covers fully?
-
-**Sheckley-2 Filter** — Where is the synergy?
-- [ ] Target service owns this domain?
-- [ ] Human=driver (Captain decides), Agent=accelerator (Pixie implements)
-- [ ] Cognitive primitive → library IN service?
-
-**Decision:** MIGRATE to <service> / DEPRECATE (replaced by <eidos component>) / DEFER
-**Owner:** Pixie
-**Target Phase:** 8B
-```
+| Module | Carroll (Snark real?) | Sheckley-1 (Watchbird if skipped?) | Sheckley-2 (Synergy) |
+|--------|----------------------|-----------------------------------|----------------------|
+| `write_queue.py` | Yes — temporal-store writes can fail under load; dead-letter exists for a reason | Yes — silent write loss = memory corruption | temporal-store owns persistence; Pixie implements the queue there |
+| `subjectivity_report.py` | Yes — P2 script already mapped in migration table | No — reporting gap, not safety | autonomy-core reporting scripts; Captain/Erika consume reports |
+| `skill_validate_lesson.py` | Yes — Hindsight writes unvalidated today | Medium — memory rot degrades reasoning | hindsight plugin owns its write gate |
+| `validation_phase_4.py` | Yes — behavioral gauntlet validates autonomy claims | No — but absence weakens regression evidence | evals/ infra; Honoka consumes gauntlet results |
+| `safety_monitor.py` | Partial — verify phi_monitor/stress first to avoid duplicate | Medium — duplicate safety monitors = confusion | autonomy-core owns system-level safety |
 
 ---
+
+## Governance Missing Modules (cross-ref)
+
+- `contract_loader.py` / `composition_validator.py` — **Captain Decision #2** (t_00b40575). Verify whether `AutonomyConfig` YAML loading (LB-01) + `ContractValidator` (Epic 7.10) fully replace them before migrating. Not decided here by design: S2 requires the human driver for this scope question.
 
 ## Progress Tracking
 
 | Category | Count | Status |
 |----------|-------|--------|
-| **Total Modules** | 30+ | 🔴 Not Started |
-| **Confirmed Duplicates** | 5 | ✅ Documented |
-| **Likely Replaced** | 3 | 🟡 Verify |
-| **Genuine Gaps** | 20+ | 🔴 Audit Needed |
-| **Decisions Recorded** | 0 | 🔴 Pending |
+| **Total Modules** | 27 | ✅ Audited |
+| **Confirmed Duplicates/Replaced** | 16 | ✅ Documented (4 with 8B equivalence checks) |
+| **Genuine Gaps** | 5 | ✅ Assigned (1×P1, 4×P2) |
+| **Deferred** | 5 | ✅ Rationale recorded (2 Captain/experiment-gated) |
+| **Decisions Recorded** | 27/27 | ✅ Complete |
 
 ---
 
 ## Next Steps
 
-1. **Pixie** audits each module using template above
-2. **Record decision** in this file with Three-Filter rationale
-3. **Create implementation tasks** for MIGRATE decisions
-4. **Close** when all modules have decision recorded
+1. ~~Pixie audits each module~~ ✅ Done (this document).
+2. MIGRATE decisions feed the **Phase 8B card** (scripts + harness2 + module migrations) — gated on Captain 8A Go/No-Go per PHASE8_MASTER_PLAN §2.
+3. Equivalence checks (4× PRERS/embedding/coupling) ride along with 8B verification (Honoka t_8a7442c2).
+4. Captain Decision #1 (reward_model) and #2 (governance modules) unblock the remaining 2 DEFER entries — tracked in t_00b40575.
 
 ---
 
-*Audit conducted by Pixie (Exploratory_A_W) under Erika's Phase 8 governance.*
-*Three-Filter on every module. No delegation of design decisions.*
+*Audit conducted by Pixie (Exploratory_A_W) under Erika's Phase 8 governance — executed 2026-12-18 during task t_11c413fc.*
+*Three-Filter on every module. No delegation of design decisions: Captain-gated items remain Captain-gated.*
