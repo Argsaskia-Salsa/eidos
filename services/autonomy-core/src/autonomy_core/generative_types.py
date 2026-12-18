@@ -12,15 +12,22 @@ With:     FS-generated rhythm, affordance space, three memories (operons/funcors
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Literal, Optional
+from typing import Any, ClassVar, Literal
 
-import numpy as np
+from eidos_shared.types import (
+    NeuromodulatorState,
+    SelfEfficacyState,
+)
+from eidos_shared.types import (
+    RhythmicState as SharedRhythmicState,
+)
 
-from eidos_shared.types import RhythmicState as SharedRhythmicState
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -30,38 +37,32 @@ from eidos_shared.types import RhythmicState as SharedRhythmicState
 # eidos_shared.types and re-exported here for downstream imports.
 
 __all__ = [
-    # Shared types (re-exported)
-    "NeuromodulatorState",
-    "SelfEfficacyState",
-    "RhythmicState",
-    # Net-new types (defined in this module)
-    "MemoryLayer",
-    "FSState",
-    "AffordanceVector",
     "AffordanceSpace",
+    "AffordanceVector",
     "CognitomeMap",
-    "OutcomeRecord",
+    "FSState",
     "GenerativeFS",
-    # Factories
-    "create_inner_circle_fs",
+    "MemoryLayer",
+    "NeuromodulatorState",
+    "OutcomeRecord",
+    "RhythmicState",
+    "SelfEfficacyState",
     "create_combat_fs",
+    "create_inner_circle_fs",
     "create_learning_fs",
 ]
 
 
-# Re-export shared types
-from eidos_shared.types import NeuromodulatorState, SelfEfficacyState
-
-# RhythmicState: we use the shared one but add pure-function phase() method
-# The shared RhythmicState is at eidos_shared.types.RhythmicState
+# RhythmicState: we extend the shared one (eidos_shared.types.RhythmicState)
+# with a pure-function phase(now) method — see class definition below.
 
 
 class MemoryLayer(StrEnum):
     """Three memories mapped to hypernet layers (podcast 2026 terminology)."""
 
-    OPERON = "operon"  # α-layer: procedural, distributed FS — branching operator
-    FUNCOR = "funcor"  # β-layer: semantic, local cell groups — overlaying operator
-    HOLON = "holon"  # γ-layer: episodic/autobiographical — phase sync operator
+    OPERON = "operon"  # alpha-layer: procedural, distributed FS — branching operator
+    FUNCOR = "funcor"  # beta-layer: semantic, local cell groups — overlaying operator
+    HOLON = "holon"  # gamma-layer: episodic/autobiographical — phase sync operator
 
 
 class FSState(StrEnum):
@@ -166,7 +167,16 @@ class RhythmicState(SharedRhythmicState):
 
         This is consumed by PredictStep as its FS-horizon.
         """
-        phase_val = self.phase()
+        return self.effective_horizon_at()
+
+    def effective_horizon_at(self, now: float | None = None) -> float:
+        """Pure variant of :attr:`effective_horizon_hours`.
+
+        Computes the horizon at an injected timestamp ``now`` instead of the
+        wall clock, so horizon modulation is deterministic under a fixed
+        clock — same purity contract as :meth:`phase`. Defaults to wall clock.
+        """
+        phase_val = self.phase(now)
         phase_mod = 1.0 + 0.5 * (0.3 - phase_val)  # 1.15 at phase=0, 0.85 at phase=0.6
         coherence_mod = 0.5 + 0.5 * self.coherence  # 0.5 to 1.0
         return self.base_horizon_hours * phase_mod * coherence_mod
@@ -192,8 +202,6 @@ class RhythmicState(SharedRhythmicState):
         Deprecated: phase is now computed from wall clock.
         Use reset_for_fs or update anchor_ts directly.
         """
-        import time
-
         delta_time = delta_phase * self.inter_beat_interval
         self.anchor_ts += delta_time
 
@@ -222,7 +230,7 @@ class RhythmicState(SharedRhythmicState):
             "last_beat_ts": self.last_beat_ts,
             "inter_beat_interval": self.inter_beat_interval,
             "base_horizon_hours": self.base_horizon_hours,
-            "effective_horizon_hours": self.effective_horizon_hours,
+            "effective_horizon_hours": self.effective_horizon_at(now),
             "is_beat": phase_val <= 0.01 or phase_val >= 0.99,
             "is_planning_phase": phase_val < 0.3,
             "is_execution_phase": phase_val > 0.7,
@@ -372,9 +380,25 @@ class CognitomeMap:
     Integrates three memories into single affordance field.
     This IS the 'space' of the agent — not coordinates, but possibilities.
 
-    Operons (α) → Branching → Action variants
-    Funcors (β) → Overlaying → Context integration
-    Holons (γ) → Phase Sync → Temporal binding
+    Operons (alpha) -> Branching -> Action variants
+    Funcors (beta) -> Overlaying -> Context integration
+    Holons (gamma) -> Phase Sync -> Temporal binding
+
+    Memory -> Hindsight trace mapping (design note, Honoka, Epic 7.5):
+        OPERON (alpha) — procedural, distributed FS -> skill/pattern traces
+            ("how we did it")
+        FUNCOR (beta) — semantic, local cell groups -> factual/associative
+            traces ("what we know")
+        HOLON (gamma) — episodic/autobiographical -> episode traces
+            ("what happened when")
+
+    The recall/retain callables are INJECTED adapters — this module stays
+    adapter-agnostic. Per Honoka's note, the wiring layer (GenerativeCore,
+    Epic 7.6.x) should provide ONE shared Hindsight adapter also used by
+    OutcomeLedger (7.6.5) and PredictStep: one config path, one
+    graceful-degradation policy. Degradation is enforced HERE at the call
+    sites: a failing recall degrades to an empty result (integrate falls back
+    to seeded affordances); a failing retain is logged and skipped.
     """
 
     # Three memory stores (references to Hindsight)
@@ -395,22 +419,22 @@ class CognitomeMap:
         self.current_fs_id = fs_id
         self.affordance_space = AffordanceSpace(dominant_fs_id=fs_id)
 
-        # 1. OPERONS (α) — Branching operator → action variants
+        # 1. OPERONS (alpha) — Branching operator → action variants
         # Procedural memory: known action patterns, kata forms
         operon_query = f"procedural pattern {fs_id} action variant coupling"
-        operon_result = hindsight_recall_fn(operon_query)
+        operon_result = self._safe_recall(hindsight_recall_fn, operon_query)
         self._integrate_operons(fs_id, operon_result)
 
-        # 2. FUNCORS (β) — Overlaying operator → context integration
+        # 2. FUNCORS (beta) — Overlaying operator → context integration
         # Semantic memory: concepts, relationships, valence gradients
         funcor_query = f"semantic concept {fs_id} valence coupling context"
-        funcor_result = hindsight_recall_fn(funcor_query)
+        funcor_result = self._safe_recall(hindsight_recall_fn, funcor_query)
         self._integrate_funcors(fs_id, funcor_result)
 
-        # 3. HOLONS (γ) — Phase sync operator → temporal binding
+        # 3. HOLONS (gamma) — Phase sync operator → temporal binding
         # Episodic memory: autobiographical traces, 'when this worked before'
         holon_query = f"episodic trace {fs_id} success failure rhythm timing"
-        holon_result = hindsight_recall_fn(holon_query)
+        holon_result = self._safe_recall(hindsight_recall_fn, holon_query)
         self._integrate_holons(fs_id, holon_result)
 
         # Fallback: seed initial affordances for known FSs if memories are empty
@@ -467,6 +491,35 @@ class CognitomeMap:
                     p["memory_layer"] = layer
                     patterns.append(p)
         return patterns
+
+    def _safe_recall(self, recall_fn: Any, query: str) -> Any:
+        """Invoke the Hindsight recall adapter with graceful degradation.
+
+        Epic 7.5: a failing recall must not crash the FS cycle — it degrades
+        to an empty result so ``integrate_memories`` falls back to seeded
+        affordances.
+        """
+        try:
+            return recall_fn(query)
+        except Exception:
+            logger.warning("Hindsight recall failed (%r) — degrading to empty result", query)
+            return {}
+
+    def _safe_retain(self, retain_fn: Any, **kwargs: Any) -> bool:
+        """Invoke the Hindsight retain adapter with graceful degradation.
+
+        A failing retain is logged and skipped; consolidation continues with
+        the remaining memories. Returns True when the write succeeded.
+        """
+        try:
+            retain_fn(**kwargs)
+            return True
+        except Exception:
+            logger.warning(
+                "Hindsight retain failed (context=%s) — memory not stored",
+                kwargs.get("context"),
+            )
+            return False
 
     def _seed_initial_affordances(self, fs_id: str) -> None:
         """Seed initial affordances for known FSs when memories are empty."""
@@ -568,32 +621,51 @@ class CognitomeMap:
         """
         Consolidate completed FS cycle into three memories.
         Called at CONSOLIDATING phase.
+
+        Writes up to three Hindsight memories (one per layer):
+        - operon (procedural) — ONLY when the episode carries an
+          ``action_taken``; no action means no procedural pattern to store.
+        - funcor (semantic) — always.
+        - holon (episodic) — always.
+        Failing retains degrade gracefully (logged, skipped) so one dead
+        memory write never blocks the others.
         """
         # Operon: procedural pattern (what action worked)
         if episode.get("action_taken"):
-            hindsight_retain_fn(
-                content=f"Procedural: {episode['action_taken']} → valence={episode.get('outcome_valence', 0):.2f}",
+            valence = episode.get("outcome_valence", 0)
+            self._safe_retain(
+                hindsight_retain_fn,
+                content=f"Procedural: {episode['action_taken']} → valence={valence:.2f}",
                 context="operon_procedural",
                 tags=["operon", fs_id, "procedural", episode.get("action_type", "unknown")],
                 timestamp=datetime.now(UTC),
             )
 
         # Funcor: semantic concept (what it means)
-        hindsight_retain_fn(
-            content=f"Semantic: {fs_id} affordance {episode.get('dominant_action', 'unknown')} "
-            f"valence={episode.get('outcome_valence', 0):.2f} clarity={episode.get('outcome_clarity', 0):.2f}",
+        self._safe_retain(
+            hindsight_retain_fn,
+            content=(
+                f"Semantic: {fs_id} affordance {episode.get('dominant_action', 'unknown')} "
+                f"valence={episode.get('outcome_valence', 0):.2f} "
+                f"clarity={episode.get('outcome_clarity', 0):.2f}"
+            ),
             context="funcor_semantic",
             tags=["funcor", fs_id, "semantic", "valence_gradient"],
             timestamp=datetime.now(UTC),
         )
 
         # Holon: episodic trace (when, rhythm, context)
-        hindsight_retain_fn(
-            content=f"Episodic: FS {fs_id} completed at phase={episode.get('final_phase', 0):.2f} "
-            f"rhythm={episode.get('rhythm_type', 'unknown')} "
-            f"coherence={episode.get('final_coherence', 0):.2f}",
+        rhythm = episode.get("rhythm_type", "unknown")
+        self._safe_retain(
+            hindsight_retain_fn,
+            content=(
+                f"Episodic: FS {fs_id} completed at "
+                f"phase={episode.get('final_phase', 0):.2f} "
+                f"rhythm={rhythm} "
+                f"coherence={episode.get('final_coherence', 0):.2f}"
+            ),
             context="holon_episodic",
-            tags=["holon", fs_id, "episodic", "rhythm", episode.get("rhythm_type", "unknown")],
+            tags=["holon", fs_id, "episodic", "rhythm", rhythm],
             timestamp=datetime.now(UTC),
         )
 
@@ -687,6 +759,13 @@ class GenerativeFS:
     acceptor_arousal: float = 0.4
     acceptor_clarity: float = 0.8
 
+    # Consolidation trigger threshold (Epic 7.5 design decision — see
+    # consolidation_trigger). OutcomeRecord.total_error is the mean
+    # |predicted - measured| across the valence/arousal/clarity channels
+    # (each in [0, 2]); 0.5 means the average channel missed by half the
+    # scale — a clearly diverged prediction (Anokhin acceptor mismatch).
+    CONSOLIDATION_ERROR_THRESHOLD: ClassVar[float] = 0.5
+
     # Configuration (set on rhythmic_state in __post_init__)
     base_horizon_hours: float = 6.0
     inter_beat_interval: float = 10.0
@@ -696,15 +775,25 @@ class GenerativeFS:
         self.rhythmic_state.inter_beat_interval = self.inter_beat_interval
 
     def begin_cycle(self) -> None:
-        """Transition FORMING → ACTIVE."""
+        """Transition FORMING → ACTIVE.
+
+        Passes the FS's own horizon/interval to reset_for_fs so factory
+        configuration (e.g. inner-circle 12h/30s) survives cycle start —
+        the upstream source clobbered them with reset_for_fs defaults.
+        """
         self.state = FSState.ACTIVE
         self.started_at = datetime.now(UTC)
-        self.rhythmic_state.reset_for_fs(self.fs_id)
+        self.rhythmic_state.reset_for_fs(
+            self.fs_id,
+            base_horizon=self.base_horizon_hours,
+            interval=self.inter_beat_interval,
+        )
 
     def complete_cycle(self, outcome: OutcomeRecord) -> None:
         """Transition ACTIVE → CONSOLIDATING.
 
-        T7.1: outcome is an OutcomeRecord with measured values from external/user_label/probe source.
+        T7.1: outcome is an OutcomeRecord with measured values from an
+        external / user_label / probe source.
         """
         self.state = FSState.CONSOLIDATING
         self.completed_at = datetime.now(UTC)
@@ -730,6 +819,46 @@ class GenerativeFS:
     def dissolve(self) -> None:
         """Transition CONSOLIDATING → DISSOLVING."""
         self.state = FSState.DISSOLVING
+
+    @property
+    def latest_acceptor_error(self) -> float:
+        """Total error of the most recent OutcomeRecord (0.0 if none yet)."""
+        if not self.outcome_records:
+            return 0.0
+        return self.outcome_records[-1].total_error
+
+    def consolidation_trigger(self) -> str | None:
+        """Anokhin acceptor check: should this FS enter CONSOLIDATING?
+
+        Returns a machine-readable reason, or None to stay ACTIVE.
+        GenerativeCore polls this while an FS is ACTIVE and calls
+        :meth:`complete_cycle` when a trigger fires.
+
+        Design decision (Epic 7.5, resolving Honoka's design note
+        2026-12-18 — one explicit trigger, documented):
+        - (a) DEFAULT — kata complete: ``rhythmic_state.kata_progress >= 1.0``.
+          The 'lived present' is done; consolidate into the three memories.
+          Note: rhythmic ``phase`` wraps every BEAT (~inter_beat_interval,
+          Yamatsunami ~10s), while one kata spans the FS horizon (hours) —
+          ``is_beat`` is a rhythm landmark, NOT a consolidation trigger.
+          Kata completion is tracked by the semantic ``kata_progress`` field.
+        - (c) EARLY SIGNAL — acceptor error: the latest OutcomeRecord has
+          ``total_error > CONSOLIDATION_ERROR_THRESHOLD``. The measured
+          outcome diverged from prediction (Anokhin's acceptor of results);
+          consolidate early instead of burning cycles on a failing FS.
+        - (b) affordance dominance collapse is intentionally NOT a trigger —
+          it is a GENERATE-phase concern (no viable affordances → regenerate
+          the affordance space), not a lifecycle transition.
+
+        Only an ACTIVE FS can consolidate; other states return None.
+        """
+        if self.state is not FSState.ACTIVE:
+            return None
+        if self.rhythmic_state.kata_progress >= 1.0:
+            return "kata_complete"
+        if self.latest_acceptor_error > self.CONSOLIDATION_ERROR_THRESHOLD:
+            return "acceptor_error"
+        return None
 
     @property
     def is_bankrupt(self) -> bool:
@@ -764,7 +893,9 @@ class GenerativeFS:
 
 
 def create_inner_circle_fs() -> GenerativeFS:
-    """PoC: Single FS for 'maintain connection with inner circle (Leo, Tatsuya, Miyuki, Mikihiko, Mizuki)'."""
+    """PoC: Single FS for 'maintain connection with inner circle
+    (Leo, Tatsuya, Miyuki, Mikihiko, Mizuki)'.
+    """
     fs = GenerativeFS(
         fs_id="fs_inner_circle_connection",
         goal="maintain_connection_with_inner_circle",
