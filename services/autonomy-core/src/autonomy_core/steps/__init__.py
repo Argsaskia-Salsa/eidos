@@ -5,12 +5,15 @@ ported from ``coupling_architecture.autonomous_v2.steps`` and adapted to
 eidos service boundaries (dependency injection, fail-soft periphery,
 governed execution paths).
 
-Step classes (execution order per the Epic 7.3 TickPipeline):
+Step classes (execution order per the Epic 7.3 TickPipeline — data
+dependencies are authoritative; MOTIVE precedes PERCEIVE/PREDICT because
+the apperception context carries the leading motive and PredictStep takes
+``leading_motive`` as a hard input, matching the source pipeline):
 
     ScanStep        — coupling stress detection (StressSignal)
+    MotiveStep      — leading motive selection (MotiveResult)
     PerceiveStep    — apperception synthesis (thought vector)
     PredictStep     — forward model / predictive phase (PredictiveContext)
-    MotiveStep      — leading motive selection (LeadingMotiveResult)
     GoalStep        — goal generation + monitoring (bankruptcy-gated)
     PrioritizeStep  — coupling priority resolution
     RealityTestStep — 7-factor viability gate (ViabilityResult)
