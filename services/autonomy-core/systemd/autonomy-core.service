@@ -7,6 +7,10 @@ Wants=apperception.service predict-learn.service reflexd.service temporal-store.
 [Service]
 Type=simple
 WorkingDirectory=%h/projects/eidos/services/autonomy-core
+# LB-01 config validation gate: blocks startup on invalid YAML (exit 1).
+# --gate mode keeps warnings advisory (exit 0) so a valid-but-warned config
+# still starts; --strict is the CI production gate, not the boot gate.
+ExecStartPre=%h/projects/eidos/.venv/bin/python %h/projects/eidos/services/autonomy-core/scripts/config_validate.py --config-dir %h/projects/eidos/services/autonomy-core/config --gate
 ExecStart=%h/projects/eidos/.venv/bin/python -m autonomy_core
 Restart=always
 RestartSec=5
