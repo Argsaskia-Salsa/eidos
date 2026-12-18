@@ -404,7 +404,7 @@ class ActivateStep:
                     result = await execute(action_plan)
                 except Exception as exc:
                     logger.warning("EffectGateway execution raised: %s", exc)
-                    return {"success": False, "error": str(exc)}
+                    return {"success": False, "execution": {"error": str(exc)}}
                 executed = bool(getattr(result, "executed", False))
                 payload = (
                     result.to_dict()
@@ -413,7 +413,10 @@ class ActivateStep:
                 )
                 return {"success": executed, "execution": payload}
             logger.warning("effect_gateway has no callable execute() — fail-closed")
-            return {"success": False, "error": "effect_gateway_unusable"}
+            return {
+                "success": False,
+                "execution": {"error": "effect_gateway_unusable"},
+            }
 
         # 2. activate_fn seam (factory-style activation)
         if self.activate_fn is not None:
@@ -426,7 +429,7 @@ class ActivateStep:
                 return {"success": bool(result)}
             except Exception as exc:
                 logger.warning("activate_fn failed: %s", exc)
-                return {"success": False, "error": str(exc)}
+                return {"success": False, "execution": {"error": str(exc)}}
 
         # 3. Source-pattern coupling_factory.activate (when wired)
         factory_activate = getattr(self.coupling_factory, "activate", None)
@@ -439,14 +442,17 @@ class ActivateStep:
                     return {"success": bool(result.get("success", False)), "execution": result}
             except Exception as exc:
                 logger.warning("coupling_factory.activate failed: %s", exc)
-                return {"success": False, "error": str(exc)}
+                return {"success": False, "execution": {"error": str(exc)}}
 
         # Fail-closed: no execution path wired (mirrors phase4_tick)
         logger.warning(
             "ACTIVATE: no execution seam wired (effect_gateway/activate_fn/"
             "coupling_factory) — fail-closed, no effect executed"
         )
-        return {"success": False, "error": "effect_gateway_unavailable"}
+        return {
+            "success": False,
+            "execution": {"error": "effect_gateway_unavailable"},
+        }
 
     @staticmethod
     def _build_action_plan(coupling_type: str, candidate: dict | None) -> Any:
