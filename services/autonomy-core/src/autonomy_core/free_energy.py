@@ -51,6 +51,16 @@ Consumers:
   :class:`~autonomy_core.expected_free_energy.ExpectedFreeEnergy`; this
   metric scores coupling-level model fit).
 
+Affordance-outcome evaluation (Phase 7.7 — Epic 7.7.2):
+:meth:`evaluate_channel_outcome` scores an executed affordance/coupling by
+comparing predicted vs measured valence/arousal/clarity (Anokhin's
+acceptor-of-results feedback): per-channel deviations are pooled as one
+RMS prediction error and grounded through :meth:`compute` with the
+coupling's precision/entropy baselines. Role separation (Sheckley-2):
+action-level policy selection stays with
+``ExpectedFreeEnergy.select_coupling`` (pre-execution G-minimization);
+this metric scores model fit after execution.
+
 No cross-service imports (ADR 003): the module is self-contained and the
 config object is duck-typed.
 """
@@ -101,6 +111,12 @@ DEFAULT_COUPLING_ENTROPY: dict[str, float] = {
     "continual_A_W": 0.8,
     "reflexive_A_W": 0.5,
 }
+
+# Outcome channels for affordance-outcome evaluation (Phase 7.7), aligned
+# with ``expected_free_energy.CHANNELS``. Kept local: this module stays
+# self-contained (no import edge → no cycle risk). A drift test guards
+# the alignment.
+OUTCOME_CHANNELS: tuple[str, ...] = ("valence", "arousal", "clarity")
 
 
 @dataclass(frozen=True)
@@ -407,6 +423,53 @@ class FreeEnergyMetric:
             n_couplings=len(values),
         )
 
+    def evaluate_channel_outcome(
+        self,
+        predicted_outcome: Mapping[str, float],
+        measured_outcome: Mapping[str, float],
+        coupling: str | None = None,
+    ) -> FreeEnergyResult:
+        """Variational free energy of an executed affordance's outcome.
+
+        Phase 7.7 (Epic 7.7.2) — affordance-evaluation integration: pools
+        the per-channel deviations between a predicted outcome and the
+        measured outcome (Anokhin's acceptor-of-results feedback; e.g. an
+        ``OutcomeRecord`` field mapping or an ActivateStep post-action
+        measurement) into one RMS prediction error, then scores it through
+        :meth:`compute` with the coupling's precision/entropy baselines::
+
+            error = sqrt(mean(deviation**2))   over shared outcome channels
+            F     = error_weight * error**2 * precision - entropy
+                  = error_weight * mean(deviation**2) * precision - entropy
+
+        Args:
+            predicted_outcome: predicted per-channel values (mapping with
+                :data:`OUTCOME_CHANNELS` keys; extra keys ignored).
+            measured_outcome: measured per-channel values (mapping).
+            coupling: coupling name grounding the precision/entropy lookup
+                (None → fallback baselines, as in :meth:`compute`).
+
+        Returns:
+            :class:`FreeEnergyResult` (``error`` is the pooled RMS error).
+
+        Raises:
+            ValueError: on non-mapping inputs, non-string keys,
+                non-numeric values, or when no outcome channel is shared
+                between the two mappings (explicit failure — an empty
+                evaluation would masquerade as a perfect fit).
+        """
+        predicted = self._validated_channel_map("predicted_outcome", predicted_outcome)
+        measured = self._validated_channel_map("measured_outcome", measured_outcome)
+        shared = [ch for ch in OUTCOME_CHANNELS if ch in predicted and ch in measured]
+        if not shared:
+            raise ValueError(
+                "predicted_outcome and measured_outcome share no outcome "
+                f"channels ({', '.join(OUTCOME_CHANNELS)})"
+            )
+        deviations = [predicted[ch] - measured[ch] for ch in shared]
+        rms_error = (sum(d * d for d in deviations) / len(deviations)) ** 0.5
+        return self.compute(error=rms_error, coupling=coupling)
+
     # ------------------------------------------------------------------
     # Config integration (Phase 4.1 — thresholds.yaml hook, fail-soft)
     # ------------------------------------------------------------------
@@ -510,6 +573,22 @@ class FreeEnergyMetric:
         if number < 0.0:
             raise ValueError(f"{name} must be >= 0, got {value!r}")
         return number
+
+    @staticmethod
+    def _validated_channel_map(name: str, outcome: Any) -> dict[str, float]:
+        """Validate a channel-outcome mapping (Phase 7.7 affordance eval)."""
+        if not isinstance(outcome, Mapping):
+            raise ValueError(
+                f"{name} must be a mapping, got {type(outcome).__name__}"
+            )
+        converted: dict[str, float] = {}
+        for key, value in outcome.items():
+            if not isinstance(key, str):
+                raise ValueError(f"{name} keys must be strings, got {key!r}")
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise ValueError(f"{name}[{key!r}] must be numeric, got {value!r}")
+            converted[key] = float(value)
+        return converted
 
     @classmethod
     def _validated_coupling_map(

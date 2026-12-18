@@ -48,11 +48,25 @@ Config hook (Phase 4.1 — thresholds.yaml, fail-soft): ``risk_weights``
 the ambiguity mixture; values override constructor defaults when present
 and valid (repo pattern — 4.5/4.12/4.13), missing/invalid fall back per-key
 with a warning in :attr:`config_warnings`.
+
+Affordance-candidate coupling selection (Phase 7.7 — ActivateStep):
+:meth:`ExpectedFreeEnergy.select_coupling` minimizes G over an affordance
+space (``generative_types.AffordanceSpace`` or any duck-typed equivalent)
+and returns a blend vector over coupling targets — the coupling-selection
+interface ``ActivateStep`` (7.2.8) consumes. The affordance space is
+duck-typed (no runtime import — ADR 003, no import cycle with steps/).
+Optional ``neuromodulator`` input modulates channel/ambiguity/risk weights
+state-dependently (NE narrows the band toward protection/clarity, 5-HT
+widens exploration/novelty, DA sharpens risk commitment); without it the
+method uses the static configured weights and existing behavior is
+unchanged (diff-based AC: new methods only).
 """
 
 from __future__ import annotations
 
+import copy
 import logging
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -94,6 +108,24 @@ DEFAULT_DESIRED_STATE: dict[str, float] = {
     "arousal": 0.3,
     "clarity": 0.7,
 }
+
+# Phase 7.7 — neuromodulator weight modulation (select_coupling only).
+# Levels are clipped to [0, 1]; the 0.5 baseline yields modulation factor 1.0.
+NEUROMODULATOR_BASELINE: float = 0.5
+NEUROMODULATOR_CHANNELS: tuple[str, ...] = (
+    "serotonin",
+    "dopamine",
+    "norepinephrine",
+)
+# NE (arousal) above baseline: protective narrowing — clarity channel weight
+# up, novelty ambiguity weight down (the affordance band narrows toward
+# protection).
+NE_CLARITY_GAIN: float = 1.0
+NE_NOVELTY_SQUEEZE: float = 1.0
+# 5-HT (flexibility) above baseline: exploration widening — novelty up.
+HT_NOVELTY_GAIN: float = 1.0
+# DA (motivation) above baseline: risk-weight commitment to outcomes.
+DA_RISK_GAIN: float = 1.0
 
 # Per-channel precision keys inside apperception metadata
 # ("precision.valence" / "precision_arousal" / ...).
@@ -161,6 +193,48 @@ class HorizonFreeEnergy:
             "mean_G": self.mean_G,
             "horizon": self.horizon,
             "discount": self.discount,
+        }
+
+
+@dataclass(frozen=True)
+class CouplingSelection:
+    """Result of affordance-candidate G-minimization (Phase 7.7).
+
+    Attributes:
+        chosen_coupling: ``coupling_target`` of the lowest-G affordance
+            (None when the space yielded no viable candidates).
+        chosen_affordance: the affordance-like object itself (None when
+            empty).
+        blend_vector: coupling target → softmax weight over the candidates
+            sharing that target (weights sum to ~1.0; several affordances
+            on one coupling aggregate their weights — ready for activation
+            mixing in ActivateStep).
+        breakdown: :class:`FreeEnergyBreakdown` of the chosen candidate
+            (None for an empty selection).
+        ranked: per-candidate dicts (ascending G, stable ties), each with
+            ``affordance``, ``coupling``, ``G``, ``risk``, ``ambiguity``,
+            ``weight``, ``predicted_outcome``.
+        n_candidates: number of candidates evaluated (after viability
+            filtering).
+    """
+
+    chosen_coupling: str | None
+    chosen_affordance: Any | None
+    blend_vector: dict[str, float]
+    breakdown: FreeEnergyBreakdown | None
+    ranked: list[dict[str, Any]]
+    n_candidates: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "chosen_coupling": self.chosen_coupling,
+            "blend_vector": dict(self.blend_vector),
+            "breakdown": self.breakdown.to_dict() if self.breakdown else None,
+            "ranked": [
+                {k: v for k, v in entry.items() if k not in ("affordance", "breakdown")}
+                for entry in self.ranked
+            ],
+            "n_candidates": self.n_candidates,
         }
 
 
@@ -691,6 +765,352 @@ class ExpectedFreeEnergy:
         ranked = self.rank_candidates(candidates)
         ranked.sort(key=lambda c: -c["free_energy"].epistemic_value)
         return ranked
+
+    # ------------------------------------------------------------------
+    # Affordance-candidate coupling selection (Phase 7.7 — ActivateStep)
+    # ------------------------------------------------------------------
+
+    def select_coupling(
+        self,
+        affordance_space: Any,
+        fs_id: str | None = None,
+        desired_state: Mapping[str, float] | None = None,
+        neuromodulator: Any | None = None,
+        prediction_confidence: float = 0.7,
+        formation_rate: float = 1.0,
+        novelty: float = 0.0,
+        temperature: float = 1.0,
+        viable_only: bool = True,
+    ) -> CouplingSelection:
+        """G-minimization over affordance candidates → blend vector.
+
+        Phase 7.7 extension for ``ActivateStep`` (7.2.8). Each affordance
+        candidate (``generative_types.AffordanceVector`` or any duck-typed
+        equivalent exposing ``coupling_target`` / ``valence_potential`` /
+        ``clarity_cost`` / ``effort_estimate``) is mapped to a predicted
+        outcome channel vector::
+
+            valence = clip01((valence_potential + 1) / 2)  # [-1, 1] → [0, 1]
+            arousal = clip01(effort_estimate)              # effort = engagement
+            clarity = clip01(1 - clarity_cost)             # cost erodes clarity
+
+        and scored with the existing :meth:`compute_G` contract (risk vs
+        desired/acceptor state + ambiguity from confidence/formation/
+        novelty). The lowest-G candidate is chosen; blend weights are a
+        softmax over ``-(G - G_min) / temperature`` aggregated per coupling
+        target, so the blend vector is ready for activation mixing.
+
+        Affordance spaces are duck-typed (ADR 003 — no runtime import of
+        ``generative_types``, no import cycle with ``steps/``). Accepted
+        shapes: a mapping ``fs_id -> [affordance, ...]`` (``fs_id``
+        required); an object exposing ``get_affordances(fs_id)`` (``fs_id``
+        explicit or resolved from a non-empty ``dominant_fs_id``
+        attribute); or a plain sequence of affordance-like objects.
+
+        Neuromodulator modulation (optional, state-driven weights): when
+        ``neuromodulator`` is a mapping or object with ``serotonin`` /
+        ``dopamine`` / ``norepinephrine`` levels in [0, 1], weights are
+        modulated around :data:`NEUROMODULATOR_BASELINE` — NE narrows the
+        band toward protection (clarity weight up, novelty squeeze), 5-HT
+        widens exploration (novelty gain), DA sharpens risk commitment.
+        Modulation runs on a transient :func:`copy.copy` of this instance:
+        instance state is never mutated, and without a neuromodulator the
+        static configured weights apply unchanged.
+
+        Args:
+            affordance_space: duck-typed affordance space (see above).
+            fs_id: functional-system key; None → ``dominant_fs_id`` when
+                available, required otherwise.
+            desired_state: desired (acceptor) channel values; None →
+                :data:`DEFAULT_DESIRED_STATE`.
+            neuromodulator: optional ``NeuromodulatorState``-like levels
+                (mapping or attributes), duck-typed.
+            prediction_confidence: forward-model confidence (default 0.7,
+                the ActivateStep reference value); per-candidate override
+                via ``metadata["prediction_confidence"]`` when numeric.
+            formation_rate: coupling formation rate (default 1.0).
+            novelty: outcome novelty (default 0.0).
+            temperature: softmax temperature > 0 (lower → sharper
+                selection; default 1.0).
+            viable_only: filter candidates via ``is_viable()`` when the
+                affordance exposes it (default True).
+
+        Returns:
+            :class:`CouplingSelection`. An empty candidate set yields
+            ``chosen_coupling=None`` and empty ``blend_vector`` /
+            ``ranked`` (fail-soft; no exception).
+
+        Raises:
+            ValueError: on unusable affordance spaces, missing/invalid
+                candidate fields, non-numeric scalar arguments, or a
+                temperature <= 0.
+        """
+        confidence = self._validated_number("prediction_confidence", prediction_confidence)
+        formation = self._validated_number("formation_rate", formation_rate)
+        novelty_value = self._validated_number("novelty", novelty)
+        if not self._is_number(temperature) or float(temperature) <= 0.0:
+            raise ValueError(f"temperature must be a number > 0, got {temperature!r}")
+        temperature_value = float(temperature)
+
+        desired = (
+            DEFAULT_DESIRED_STATE
+            if desired_state is None
+            else self._validated_outcome("desired_state", desired_state)
+        )
+
+        candidates = self._collect_affordance_candidates(
+            affordance_space, self._normalize_fs_id(fs_id), viable_only=bool(viable_only)
+        )
+        if not candidates:
+            return CouplingSelection(
+                chosen_coupling=None,
+                chosen_affordance=None,
+                blend_vector={},
+                breakdown=None,
+                ranked=[],
+                n_candidates=0,
+            )
+
+        channel_weights, ambiguity_weights, risk_weight = self._neuromodulator_params(
+            neuromodulator
+        )
+        params = (channel_weights, ambiguity_weights, risk_weight)
+
+        ranked: list[dict[str, Any]] = []
+        for affordance in candidates:
+            coupling, predicted, metadata = self._affordance_fields(affordance)
+            candidate_confidence = confidence
+            override = metadata.get("prediction_confidence")
+            if self._is_number(override):
+                candidate_confidence = self._validated_number(
+                    "metadata.prediction_confidence", override
+                )
+            breakdown = self._evaluate_candidate_G(
+                params,
+                predicted_outcome=predicted,
+                desired_state=desired,
+                prediction_confidence=candidate_confidence,
+                formation_rate=formation,
+                novelty=novelty_value,
+            )
+            ranked.append(
+                {
+                    "affordance": affordance,
+                    "coupling": coupling,
+                    "G": breakdown.G,
+                    "risk": breakdown.risk,
+                    "ambiguity": breakdown.ambiguity,
+                    "weight": 0.0,
+                    "breakdown": breakdown,
+                    "predicted_outcome": predicted,
+                }
+            )
+
+        ranked.sort(key=lambda entry: entry["G"])  # stable; ties keep input order
+        weights = self._softmax_weights([entry["G"] for entry in ranked], temperature_value)
+        for entry, weight in zip(ranked, weights):
+            entry["weight"] = weight
+
+        blend_vector: dict[str, float] = {}
+        for entry in ranked:
+            blend_vector[entry["coupling"]] = (
+                blend_vector.get(entry["coupling"], 0.0) + entry["weight"]
+            )
+
+        return CouplingSelection(
+            chosen_coupling=ranked[0]["coupling"],
+            chosen_affordance=ranked[0]["affordance"],
+            blend_vector=blend_vector,
+            breakdown=ranked[0]["breakdown"],
+            ranked=ranked,
+            n_candidates=len(ranked),
+        )
+
+    @staticmethod
+    def _normalize_fs_id(fs_id: Any) -> str | None:
+        """Coerce an fs_id to a usable key (empty/whitespace → None)."""
+        if isinstance(fs_id, str) and not fs_id.strip():
+            return None
+        return fs_id
+
+    def _collect_affordance_candidates(
+        self, affordance_space: Any, fs_id: str | None, viable_only: bool
+    ) -> list[Any]:
+        """Resolve and collect affordance candidates from a duck-typed space."""
+        if isinstance(affordance_space, Mapping):
+            if fs_id is None:
+                raise ValueError(
+                    "fs_id is required when affordance_space is a mapping "
+                    "(fs_id -> affordances)"
+                )
+            raw = affordance_space.get(fs_id)
+            if raw is None:
+                raise ValueError(f"affordance_space has no entry for fs_id {fs_id!r}")
+            try:
+                items = list(raw)
+            except TypeError as exc:
+                raise ValueError(
+                    f"affordance_space[{fs_id!r}] must be iterable, got {raw!r}"
+                ) from exc
+        else:
+            getter = getattr(affordance_space, "get_affordances", None)
+            if callable(getter):
+                resolved = fs_id
+                if resolved is None:
+                    dominant = getattr(affordance_space, "dominant_fs_id", None)
+                    if isinstance(dominant, str) and dominant:
+                        resolved = dominant
+                if resolved is None:
+                    raise ValueError(
+                        "fs_id is required (affordance_space exposes no "
+                        "non-empty dominant_fs_id)"
+                    )
+                try:
+                    items = list(getter(resolved))
+                except TypeError as exc:
+                    raise ValueError(
+                        f"get_affordances({resolved!r}) must return an iterable"
+                    ) from exc
+            else:
+                try:
+                    items = list(affordance_space)
+                except TypeError as exc:
+                    raise ValueError(
+                        "affordance_space must be a mapping, an object with "
+                        "get_affordances(fs_id), or a sequence, got "
+                        f"{type(affordance_space).__name__}"
+                    ) from exc
+
+        if viable_only:
+            items = [
+                item
+                for item in items
+                if not callable(getattr(item, "is_viable", None))
+                or bool(item.is_viable())
+            ]
+        return items
+
+    @staticmethod
+    def _affordance_fields(
+        affordance: Any,
+    ) -> tuple[str, dict[str, float], Mapping[str, Any]]:
+        """Validate one affordance-like candidate → (coupling, outcome, metadata)."""
+        coupling = getattr(affordance, "coupling_target", None)
+        if not isinstance(coupling, str) or not coupling:
+            raise ValueError(
+                "affordance candidates must expose a non-empty string "
+                f"coupling_target, got {coupling!r}"
+            )
+        values: dict[str, float] = {}
+        for field_name in ("valence_potential", "clarity_cost", "effort_estimate"):
+            value = getattr(affordance, field_name, None)
+            if not ExpectedFreeEnergy._is_number(value):
+                raise ValueError(
+                    f"affordance.{field_name} must be numeric, got {value!r} "
+                    f"(coupling {coupling!r})"
+                )
+            values[field_name] = ExpectedFreeEnergy._validated_number(
+                f"affordance.{field_name}", value
+            )
+        metadata = getattr(affordance, "metadata", None)
+        if not isinstance(metadata, Mapping):
+            metadata = {}
+        predicted = {
+            "valence": max(0.0, min(1.0, (values["valence_potential"] + 1.0) / 2.0)),
+            "arousal": max(0.0, min(1.0, values["effort_estimate"])),
+            "clarity": max(0.0, min(1.0, 1.0 - values["clarity_cost"])),
+        }
+        return coupling, predicted, metadata
+
+    def _neuromodulator_params(
+        self, neuromodulator: Any | None
+    ) -> tuple[dict[str, float], dict[str, float], float]:
+        """Resolve (channel_weights, ambiguity_weights, risk_weight).
+
+        ``None`` → the static configured values (copied). Otherwise
+        neuromodulator levels (duck-typed mapping or attributes; missing
+        keys fall back to :data:`NEUROMODULATOR_BASELINE`, present values
+        clipped to [0, 1]) modulate weights around the baseline:
+
+        * NE up → clarity channel weight up (protective precision),
+          novelty ambiguity weight down (band narrowing);
+        * 5-HT up → novelty ambiguity weight up (exploration widening);
+        * DA up → risk_weight up (outcome commitment).
+
+        Modulated weights are not renormalized — the gains are deliberate
+        rescalings, not redistributions.
+        """
+        channel_weights = dict(self.channel_weights)
+        ambiguity_weights = dict(self.ambiguity_weights)
+        risk_weight = self.risk_weight
+        if neuromodulator is None:
+            return channel_weights, ambiguity_weights, risk_weight
+
+        levels: dict[str, float] = {}
+        for key in NEUROMODULATOR_CHANNELS:
+            if isinstance(neuromodulator, Mapping):
+                present = key in neuromodulator
+                raw = neuromodulator.get(key) if present else None
+            else:
+                present = hasattr(neuromodulator, key)
+                raw = getattr(neuromodulator, key, None) if present else None
+            if present:
+                value = self._validated_number(f"neuromodulator.{key}", raw)
+                levels[key] = max(0.0, min(1.0, value))
+
+        deviations = {
+            key: levels.get(key, NEUROMODULATOR_BASELINE) - NEUROMODULATOR_BASELINE
+            for key in NEUROMODULATOR_CHANNELS
+        }
+        ne = deviations["norepinephrine"]
+        serotonin = deviations["serotonin"]
+        dopamine = deviations["dopamine"]
+
+        channel_weights["clarity"] = self.channel_weights["clarity"] * max(
+            0.0, 1.0 + NE_CLARITY_GAIN * ne
+        )
+        ambiguity_weights["novelty"] = (
+            self.ambiguity_weights["novelty"]
+            * max(0.0, 1.0 - NE_NOVELTY_SQUEEZE * ne)
+            * max(0.0, 1.0 + HT_NOVELTY_GAIN * serotonin)
+        )
+        risk_weight = self.risk_weight * max(0.0, 1.0 + DA_RISK_GAIN * dopamine)
+        return channel_weights, ambiguity_weights, risk_weight
+
+    def _evaluate_candidate_G(
+        self,
+        params: tuple[dict[str, float], dict[str, float], float],
+        predicted_outcome: Mapping[str, float],
+        desired_state: Mapping[str, float],
+        prediction_confidence: float,
+        formation_rate: float,
+        novelty: float,
+    ) -> FreeEnergyBreakdown:
+        """``compute_G`` under (possibly modulated) weights — instance untouched."""
+        channel_weights, ambiguity_weights, risk_weight = params
+        evaluator = copy.copy(self)
+        evaluator.channel_weights = channel_weights
+        evaluator.ambiguity_weights = ambiguity_weights
+        evaluator.risk_weight = risk_weight
+        return evaluator.compute_G(
+            predicted_outcome=predicted_outcome,
+            desired_state=desired_state,
+            prediction_confidence=prediction_confidence,
+            formation_rate=formation_rate,
+            novelty=novelty,
+        )
+
+    @staticmethod
+    def _softmax_weights(values: Sequence[float], temperature: float) -> list[float]:
+        """Softmax over ``-(G - min(G)) / temperature`` (numerically stable)."""
+        if not values:
+            return []
+        if len(values) == 1:
+            return [1.0]
+        floor = min(values)
+        exponentials = [math.exp(-(value - floor) / temperature) for value in values]
+        total = sum(exponentials)
+        return [value / total for value in exponentials]
 
     # ------------------------------------------------------------------
     # Config integration (Phase 4.1 — thresholds.yaml hook, fail-soft)
