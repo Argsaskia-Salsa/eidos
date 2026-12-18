@@ -63,6 +63,7 @@ from autonomy_core.rumination import RuminationDetector
 from autonomy_core.self_efficacy import SelfEfficacyTracker
 from autonomy_core.social_model import SocialModel
 from autonomy_core.state import StateVector, StateVectorPersistence
+from autonomy_core.core import TickResult
 from autonomy_core.stress import CouplingStressDetector
 from autonomy_core.teleological_persistence import create_teleological_persistence
 
@@ -950,7 +951,15 @@ class TestProductionWiring:
         assert loop.social_model is not None
 
         result = await run_tick(core)
-        assert isinstance(result, Phase4TickResult)
-        assert [s.step for s in result.steps] == list(PHASE4_STEP_ORDER)
+        # Phase 7.11: TickPipeline is the canonical tick entrypoint, returns TickResult
+        assert isinstance(result, TickResult)
+        assert result.tick_count == 1
+        assert result.stress_signal is not None
+        assert result.pipeline_outcome is not None
+        # GenerativeCore metrics should be present
+        assert result.generative_metrics is not None
+        # OutcomeLedger processing
+        assert result.outcome_ledger_processed >= 0
+        # State should be persisted
         assert result.state_persisted is True
         assert result.error is None

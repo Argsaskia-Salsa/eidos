@@ -33,6 +33,7 @@ class TestIntegration:
         predict_learn = AsyncMock(spec=PredictLearnClient)
         predict_learn.predict.return_value = {"plans": []}
         predict_learn.learn.return_value = {}
+        predict_learn.update = lambda *args, **kwargs: 0.0  # For pipeline's forward_model.update() - sync call
         predict_learn.close = AsyncMock()
         predict_learn.health_check = AsyncMock(return_value=True)
 

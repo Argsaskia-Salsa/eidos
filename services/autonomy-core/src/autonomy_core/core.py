@@ -85,6 +85,9 @@ from autonomy_core.teleological_persistence import (
     create_teleological_persistence,
     serialize_active_goals,
 )
+from autonomy_core.tick_pipeline import TickPipeline, TickOutcome, build_default_registry
+from autonomy_core.generative_core import GenerativeCore, attach_generative_core
+from autonomy_core.outcome_ledger import OutcomeLedger, get_outcome_ledger
 
 
 @dataclass
@@ -119,6 +122,10 @@ class TickResult:
     autonomous_goals_generated: int = 0  # goals from AutonomousGoalGenerator (DESIRE SYNC)
     goals_evaluated: int = 0             # goals evaluated by GoalPursuitMonitor (MONITOR step)
     teleological_snapshot_saved: bool = False
+    # Phase 7.11: pipeline/outcome ledger/generative metrics
+    pipeline_outcome: TickOutcome | None = None
+    generative_metrics: dict | None = None
+    outcome_ledger_processed: int = 0
 
 
 class AutonomousCore:
@@ -242,9 +249,96 @@ class AutonomousCore:
         self._curiosity_tick_counter = 0
         self._cultural_evolution_counter = 0
 
+        # Phase 7.11: TickPipeline + GenerativeCore + OutcomeLedger integration
+        self.tick_pipeline: TickPipeline | None = None
+        self.generative_core: GenerativeCore | None = None
+        self.outcome_ledger: OutcomeLedger | None = None
+        self._use_tick_pipeline = True  # Feature flag for migration
+
+    def setup_pipeline_integration(
+        self,
+        coupling_monitor,
+        reality_test,
+        effect_gateway,
+        forward_model,
+        soul_manager=None,
+        contract_validator=None,
+        hindsight_recall_fn=None,
+        hindsight_retain_fn=None,
+    ) -> None:
+        """Set up TickPipeline, GenerativeCore, and OutcomeLedger for Epic 7.11.
+
+        This constructs the TickPipeline via the canonical build_default_registry,
+        attaches GenerativeCore in sequential mode, and initializes OutcomeLedger.
+        """
+        if self.tick_pipeline is not None:
+            return  # Already set up
+
+        # Store coupling_monitor on self for attach_generative_core
+        self.coupling_monitor = coupling_monitor
+
+        # Build the component registry with all dependencies
+        registry = build_default_registry(
+            stress_detector=self.stress_detector,
+            coupling_monitor=coupling_monitor,
+            apperception=self.apperception_client,
+            forward_model=forward_model,
+            motive_hierarchy=self.motive_hierarchy,
+            goal_generator=self.goal_generator,
+            goal_monitor=self.goal_monitor,
+            reality_test=reality_test,
+            effect_gateway=effect_gateway,
+            efe=None,  # Will use default ExpectedFreeEnergy
+            coupling_factory=None,
+            dream_handler=None,
+            voice_spawn_fn=None,
+            contract_validator=contract_validator,
+            maybe_spawn_voices_fn=None,
+            mayumi_meta_review_fn=None,
+            enable_action=False,
+            config=self.config,
+            outcome_ledger=None,  # Will create below
+            mastery_detector=None,
+            soul_manager=soul_manager,
+        )
+
+        # Create OutcomeLedger (singleton pattern via get_outcome_ledger)
+        self.outcome_ledger = get_outcome_ledger()
+        registry.register_instance("outcome_ledger", self.outcome_ledger)
+
+        # Create TickPipeline with the registry
+        bankruptcy_gate = registry.get("bankruptcy_gate")
+        self.tick_pipeline = TickPipeline(
+            registry=registry,
+            bankruptcy_gate=bankruptcy_gate,
+        )
+
+        # Attach GenerativeCore in sequential mode (parallel = follow-up phase)
+        self.generative_core = attach_generative_core(
+            self,
+            hindsight_recall_fn=hindsight_recall_fn,
+            hindsight_retain_fn=hindsight_retain_fn,
+            outcome_ledger=self.outcome_ledger,
+        )
+
+        logger.info("TickPipeline, GenerativeCore, and OutcomeLedger initialized")
+
     async def autonomous_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
-        """Execute one autonomous tick cycle."""
-        print(f"[DEBUG] autonomous_tick started, tick_count={self._tick_count + 1}")
+        """Execute one autonomous tick cycle.
+
+        Phase 7.11: delegates to TickPipeline when available, with
+        GenerativeCore and OutcomeLedger integration. Falls back to
+        legacy monolithic implementation for backward compatibility.
+        """
+        # Use TickPipeline if available (Epic 7.11)
+        if self._use_tick_pipeline and self.tick_pipeline is not None:
+            return await self._run_pipeline_tick(external_input)
+
+        # Legacy monolithic implementation (for backward compatibility with tests)
+        return await self._legacy_autonomous_tick(external_input)
+
+    async def _run_pipeline_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
+        """Execute tick via TickPipeline with GenerativeCore and OutcomeLedger."""
         self._tick_count += 1
         start_time = datetime.now(UTC)
 
@@ -260,7 +354,218 @@ class AutonomousCore:
         )
 
         try:
-            print("[DEBUG] Building system state")
+            # Build system state for teleological sync (shared with pipeline)
+            system_state = self._build_system_state()
+
+            # Teleological sync (Phase 3.8): expose live agenda goals and meaning
+            # stats on the system state so AutonomousGoalGenerator can dedupe
+            # against active goals and epistemic triggers can read stats.
+            system_state.active_goals = [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+            system_state.meaning_stats = self.meaning_engine.get_meaning_stats()
+
+            # GAP1-P0-2: PRER-11 continual-learning refresh (fail-soft — keeps
+            # the 1.0 baseline when no PRER-11 signal exists) + persist mirror.
+            prer11 = refresh_prer11_activation(system_state)
+            if prer11 is not None:
+                self.state.prer11_activation = prer11
+
+            # INVARIANTS: Take before snapshot for invariant checking
+            from autonomy_core.governance import get_invariant_registry
+            invariant_registry = get_invariant_registry()
+            before_snapshot = SystemSnapshot.from_state(system_state)
+
+            # Execute the TickPipeline (runs SCAN → MOTIVE → PERCEIVE → PREDICT
+            # → GOAL → PRIORITIZE → REALITY_TEST → ACTIVATE → LEARN → DREAM → VOICE)
+            stress_signal = await self.tick_pipeline.execute_tick(context=system_state)
+            result.stress_signal = stress_signal
+
+            # Capture pipeline outcome for observability
+            result.pipeline_outcome = self.tick_pipeline.last_outcome
+
+            # Update system state from pipeline
+            system_state.stress_level = stress_signal.level
+            system_state.stress_source = stress_signal.source
+
+            # Capture coupling state snapshots for active intents (for meaning extraction)
+            self._capture_coupling_snapshots(system_state)
+
+            # Process OutcomeLedger due validations (M08/T7.5)
+            if self.outcome_ledger is not None:
+                self.outcome_ledger.process_due_validations()
+                result.outcome_ledger_processed = len(
+                    self.outcome_ledger.get_pending_predictions()
+                )
+
+            # Run GenerativeCore tick (sequential mode - after pipeline)
+            if self.generative_core is not None and self.generative_core.running:
+                self.generative_core.tick()
+                result.generative_metrics = self.generative_core.get_metrics()
+
+            # MOTIVE STEP: Select leading motive on every tick
+            # (Also done in pipeline, but we need the result for idle tracking)
+            from autonomy_core.motive import Context as MotiveContext
+            context = MotiveContext(
+                prediction_error_rate=system_state.prediction_error_rate,
+                coupling_formation_rate=system_state.coupling_formation_rate,
+                requires_immediate_action=stress_signal.level > 0.7,
+                requires_long_horizon=system_state.coupling_formation_rate < 0.5,
+            )
+            motive_result = self.motive_hierarchy.select_leading(context)
+            result.leading_motive = motive_result.leading.id
+
+            # GAP1-P0-2: idle-hours tracking (gap report §8) — the motive step
+            # firing resets that coupling's clock; otherwise it accumulates.
+            # Mirrored onto the persisted StateVector for the next tick.
+            idle_hours = self.idle_tracker.update(fired={motive_result.leading.id})
+            apply_idle_hours(system_state, idle_hours)
+            self.state.ethical_A_O_idle_hours = system_state.ethical_A_O_idle_hours
+            self.state.strategic_A_W_idle_hours = system_state.strategic_A_W_idle_hours
+            # GAP1-P0-2: persist the per-motive gradients the motive step just
+            # computed (parity with Phase4TickLoop._step_motive write-back).
+            self.state.valence_gradients = dict(system_state.valence_gradients)
+            result.motive_shift = motive_result.shift_event.reason if motive_result.shift_event else None
+            result.motive_rationale = motive_result.rationale
+            result.motive_scores = motive_result.all_scores
+
+            # Phase 2A: Process social cognition
+            social_result = await self._process_social_cognition(system_state, external_input)
+            result.social_cognition = social_result
+
+            # Phase 2B: Process metacognition
+            meta_result = await self._process_metacognition(system_state, external_input, result)
+            result.metacognition = meta_result
+
+            # Phase 2C: Process affective neuroscience
+            affect_result = await self._process_affect(system_state, external_input, result)
+            result.affect = affect_result
+
+            # Run desire cycle if due (DESIRE SYNC step, >6h interval)
+            (
+                desire_cycle_run,
+                goals_generated,
+                autonomous_goals_generated,
+            ) = await self._maybe_run_desire_cycle(system_state)
+            result.desire_cycle_run = desire_cycle_run
+            result.autonomous_goals_generated = autonomous_goals_generated
+
+            # Update goals_generated from pipeline outcome
+            if result.pipeline_outcome:
+                goal_result = result.pipeline_outcome.results.get("goal")
+                if goal_result is not None:
+                    result.goals_generated = len(getattr(goal_result, "new_goals", []))
+                    result.goals_evaluated = len(getattr(goal_result, "evaluations", []))
+                else:
+                    result.goals_evaluated = 0
+
+            # Phase 3.8.5: AgendaEngine.reprioritize() — recompute priorities
+            # for all active goals on every tick
+            self.agenda.reprioritize(system_state)
+
+            # Phase 3.8.2: MONITOR step — GoalPursuitMonitor.evaluate_all()
+            # on EVERY tick: progress evaluation for every active goal
+            coupling_state = system_state_to_coupling_state(system_state)
+            active_legacy_goals = [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+            evaluations = self.goal_monitor.evaluate_all(active_legacy_goals, coupling_state)
+            result.goals_evaluated = len(evaluations)
+
+            # Phase 3.8.5: AgendaEngine.evaluate_and_decide() — continue /
+            # modify / abandon decisions for the same goal set (delegates to
+            # the shared GoalPursuitMonitor; evaluation history is capped)
+            monitor_result = self.agenda.evaluate_and_decide(coupling_state)
+            # Handle abandoned goals
+            for item in monitor_result.get("abandon", []):
+                goal_id = item["goal_id"]
+                decision = item["decision"]
+                self.agenda.update_goal(goal_id, status="abandoned")
+                self.teleological_persistence.active_goals = [
+                    g for g in self.teleological_persistence.active_goals if g.id != goal_id
+                ]
+                logger.info(f"Goal abandoned: {goal_id} - {decision.reason}")
+            # Handle modified goals
+            for item in monitor_result.get("modify", []):
+                goal_id = item["goal_id"]
+                decision = item["decision"]
+                self.agenda.update_goal(goal_id, status="blocked")  # blocked pending clarification
+                logger.info(f"Goal modified: {goal_id} - {decision.reason}")
+
+            # Top action from pipeline
+            if result.pipeline_outcome:
+                activate_result = result.pipeline_outcome.results.get("activate")
+                if activate_result and getattr(activate_result, "success", False):
+                    result.top_action = getattr(activate_result, "primary_coupling", None)
+                    result.action_executed = True
+                    result.governance_passed = True
+                    result.governance_reason = "passed"
+                else:
+                    result.top_action = None
+                    result.action_executed = False
+                    result.governance_passed = False
+                    result.governance_reason = "governance blocked or no viable action"
+
+            await self._learn(system_state, [], None)
+            result.learn_signal = {"status": "completed"}
+
+            # Phase 3.8.6: mirror teleological state onto the persisted
+            # StateVector (active_goals + meaning_stats; valence_gradients
+            # are already carried by the motive step)
+            self.state.active_goals = serialize_active_goals(
+                [g.to_legacy_goal() for g in self.agenda.get_active_goals()]
+            )
+            self.state.meaning_stats = dict(self.meaning_engine.get_meaning_stats())
+
+            self.state_persistence.save(self.state)
+            result.state_persisted = True
+
+            # Phase 3.8.3: TeleologicalPersistence.save_snapshot() at tick end
+            self.teleological_persistence.active_goals = [
+                g.to_legacy_goal() for g in self.agenda.get_active_goals()
+            ]
+            # Snapshot the LIVE motive hierarchy (load_snapshot may have
+            # replaced persistence's reference with a deserialized copy)
+            self.teleological_persistence.motive_hierarchy = self.motive_hierarchy
+            self.teleological_persistence.save_snapshot()
+            result.teleological_snapshot_saved = True
+
+            # INVARIANTS: Check invariants after action execution
+            try:
+                after_snapshot = SystemSnapshot.from_state(system_state)
+                invariant_results = invariant_registry.check_all(before_snapshot, after_snapshot)
+                violations = [r for r in invariant_results if r.status == InvariantStatus.VIOLATED]
+                if violations:
+                    result.governance_reason = f"Invariant violations: {', '.join(v.invariant_name for v in violations)}"
+                    result.governance_passed = False
+                    logger.warning(f"INVARIANT VIOLATIONS in tick {self._tick_count}: {len(violations)}")
+                    for v in violations:
+                        logger.warning(f"  {v.invariant_name}: {v.message}")
+            except Exception as e:
+                logger.error(f"Invariant check failed: {e}")
+
+            dream_triggered = await self._maybe_trigger_dream_cycle()
+            result.dream_cycle_triggered = dream_triggered
+
+        except Exception as e:
+            result.error = str(e)
+            logger.exception(f"Tick {self._tick_count} failed: {e}")
+
+        return result
+
+    async def _legacy_autonomous_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
+        """Legacy monolithic tick implementation (preserved for backward compatibility)."""
+        self._tick_count += 1
+        start_time = datetime.now(UTC)
+
+        result = TickResult(
+            tick_count=self._tick_count,
+            timestamp=start_time,
+            stress_signal=StressSignal(
+                level=0.0,
+                source="A_W",
+                coupling_type=CouplingType.TACTICAL_A_W,
+                timestamp=start_time,
+            ),
+        )
+
+        try:
             system_state = self._build_system_state()
 
             # Teleological sync (Phase 3.8): expose live agenda goals and meaning
@@ -282,7 +587,6 @@ class AutonomousCore:
             invariant_registry = get_invariant_registry()
             before_snapshot = SystemSnapshot.from_state(system_state)
 
-            print("[DEBUG] Detecting stress")
             stress_signal = self.stress_detector.detect(system_state)
             result.stress_signal = stress_signal
             system_state.stress_level = stress_signal.level
@@ -291,9 +595,7 @@ class AutonomousCore:
             # Capture coupling state snapshots for active intents (for meaning extraction)
             self._capture_coupling_snapshots(system_state)
 
-            print("[DEBUG] Calling _perceive")
             apperception_result = await self._perceive(system_state, stress_signal, external_input)
-            print(f"[DEBUG] _perceive returned: coherence={apperception_result.coherence}")
             result.apperception_mode = apperception_result.mode.value
             result.coherence = apperception_result.coherence
             mass = apperception_result.synthesized_mass
@@ -437,6 +739,7 @@ class AutonomousCore:
 
         except Exception as e:
             result.error = str(e)
+            logger.exception(f"Tick {self._tick_count} failed: {e}")
 
         return result
 

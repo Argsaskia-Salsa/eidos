@@ -20,10 +20,29 @@ Port notes (eidos adaptation):
   ``get_evolution_modulation()`` is injected and the apperception object
   supports ``apply_evolution_modulation``, the modulation is applied
   before synthesis.
+
+Degradation policy (Epic 7.12.7, documented):
+- **Wiring error** (the injected object exposes neither ``synthesize`` nor
+  ``apperceive``) → ``TypeError`` fail-fast. This is a construction-time
+  mistake, never a runtime condition.
+- **Call failure** (RPC error, signature mismatch, transport down) or
+  **async client in sync context** (the eidos ``ApperceptionClient`` is
+  async; TickPipeline's only async boundary is ACTIVATE) → the step
+  returns a ``PerceiveResult(apperception_mode="degraded")`` with no
+  thought vector and logs a warning. The tick continues; PREDICT falls
+  back to its documented defaults (coherence 0.7).
+- The legacy ``apperceive`` fallback is signature-adaptive: objects with
+  an explicit ``apperceptive_mass`` parameter (source ApperceptionLayer)
+  or a bare ``**kwargs`` catch-all (mocks/adapters) get the legacy
+  keyword call; strict single-argument clients (eidos
+  ``ApperceptionClient.apperceive(mass)``) get the unified mass dict
+  with ``prompt_embedding``/``context`` nested, matching the apperception
+  MCP server's own convention.
 """
 
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -139,9 +158,7 @@ class PerceiveStep:
     def apperceive_fallback(self, mass: dict, prompt_text: str, context: dict) -> Any:
         """Legacy RPC path: ``apperceive(mass, prompt_embedding, context)``."""
         return self.apperception.apperceive(
-            apperceptive_mass=mass,
-            prompt_embedding=prompt_text or "stress analysis",
-            context=context,
+            mass=mass,
         )
 
     def _synthesize(self, mass: dict, context: dict, soul_modulation: dict) -> Any:

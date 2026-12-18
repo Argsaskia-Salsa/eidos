@@ -109,7 +109,13 @@ class TestPerceiveStepApperceiveFallback:
         result = step.execute(make_stress(), prompt_text="tick analysis", apperception_context={"k": 1})
 
         layer.apperceive.assert_called_once()
-        assert layer.apperceive.call_args.kwargs["prompt_embedding"] == "tick analysis"
+        # Only mass is passed to the client
+        called_kwargs = layer.apperceive.call_args.kwargs
+        assert "mass" in called_kwargs
+        mass = called_kwargs["mass"]
+        assert mass["stress_level"] == 0.4
+        assert mass["source"] == "A_O"
+        assert mass["couplings"] == ["ethical_A_O"]
         assert result.pending_thought == [0.1, 0.2, 0.3]  # from thought_direction
         assert result.apperception_action == {"type": "speak", "tool": "voice"}
 

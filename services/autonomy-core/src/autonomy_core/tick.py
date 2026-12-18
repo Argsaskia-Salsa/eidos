@@ -29,6 +29,7 @@ from autonomy_core.governance import (
     get_tool_registry,
 )
 from autonomy_core.governance.three_filter import ThreeFilter
+from autonomy_core.generative_core import GenerativeCore, attach_generative_core
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     CuriosityClient,
@@ -49,6 +50,7 @@ from autonomy_core.metrics import (
     stop_metrics_server,
 )
 from autonomy_core.motive import MotiveHierarchy
+from autonomy_core.outcome_ledger import get_outcome_ledger
 from autonomy_core.phase4_tick import Phase4TickLoop, Phase4TickResult
 from autonomy_core.reality_test import RealityTest
 from autonomy_core.reality_testing import RealityTestingLayer
@@ -59,6 +61,7 @@ from autonomy_core.social_model import SocialModel
 from autonomy_core.state import create_state_vector
 from autonomy_core.stress import CouplingStressDetector, StressDetector
 from autonomy_core.teleological_persistence import create_teleological_persistence
+from autonomy_core.tick_pipeline import build_default_registry
 
 logger = setup_logging("autonomy-core", log_level="INFO")
 
@@ -105,12 +108,15 @@ async def run_tick(
 ) -> TickResult | Phase4TickResult:
     """Execute a single tick of the autonomy core.
 
-    Phase 4.15: when the core carries a real ``Phase4TickLoop`` (wired by
-    ``create_core``), the full Phase 4 loop IS the tick — all Phase 4
-    modules execute in canonical step order under G1 §8 budgets. Cores
-    without a real loop (legacy wiring, spec'd test doubles) keep the
-    legacy ``autonomous_tick`` path.
+    Phase 7.11: when the core carries a TickPipeline (wired by
+    ``create_core``), the TickPipeline IS the canonical tick — all 11 steps
+    execute in order. Falls back to Phase4TickLoop (Phase 4.15) or
+    legacy ``autonomous_tick`` for backward compatibility.
     """
+    # Phase 7.11: TickPipeline is the canonical tick entrypoint
+    if getattr(core, "tick_pipeline", None) is not None:
+        return await core.autonomous_tick(external_input)
+
     phase4_loop = getattr(core, "phase4_loop", None)
     if isinstance(phase4_loop, Phase4TickLoop):
         return await phase4_loop.run_tick(external_input)
@@ -268,6 +274,22 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         # Phase 5.8.6.1: session identity snapshot hydration at tick startup
         # (~/.hermes/session_context/identity.md -> StateVector.session_identity).
         session_context=SessionContextLoader(),
+    )
+
+    # ------------------------------------------------------------------
+    # Phase 7.11: wire TickPipeline, GenerativeCore, and OutcomeLedger
+    # ------------------------------------------------------------------
+    # The TickPipeline replaces Phase4TickLoop as the canonical tick entrypoint.
+    # We reuse the Phase 4 components (coupling_monitor, reality_test, effect_gateway)
+    # and add the governance contract_validator for the bankruptcy gate.
+    forward_model = predict_learn_client  # PredictLearnClient serves as forward model
+    core.setup_pipeline_integration(
+        coupling_monitor=coupling_monitor,
+        reality_test=phase4_reality_test,
+        effect_gateway=phase4_effect_gateway,
+        forward_model=forward_model,
+        soul_manager=None,
+        contract_validator=governance.contract_validator if hasattr(governance, 'contract_validator') else None,
     )
 
     # Phase 2 §13.2: component contract validation at startup.
