@@ -2,6 +2,8 @@
 Prometheus metrics instrumentation for all services.
 """
 
+import time
+from pathlib import Path
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
@@ -348,6 +350,105 @@ DB_CONNECTIONS = Gauge(
 )
 
 # =============================================================================
+# LB-03: CORE OBSERVABILITY METRICS (Phase 8 launch blocker)
+# =============================================================================
+# These feed the 3 critical alert rules in platform/prometheus/alerts.yml:
+#   AutonomyCoreTickFailure  -> eidos_autonomy_tick_failure_total (rate)
+#   DreamCycleFailure        -> eidos_autonomy_dream_cycle_last_success_timestamp
+#   PRERSBaselineFailure     -> eidos_prers_baseline_last_update_timestamp
+
+TICK_FAILURE_COUNT = Counter(
+    'eidos_autonomy_tick_failure_total',
+    'Total number of failed tick cycles',
+    ['service'],
+    registry=REGISTRY
+)
+
+DREAM_CYCLE_LAST_SUCCESS_TIMESTAMP = Gauge(
+    'eidos_autonomy_dream_cycle_last_success_timestamp',
+    'Unix timestamp of the last successful dream cycle (0 = none in this process)',
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_LAST_UPDATE_TIMESTAMP = Gauge(
+    'eidos_prers_baseline_last_update_timestamp',
+    'Unix timestamp of the last successful PRERS baseline persistence '
+    '(0 = none in this process; exposed by the baseline collector on :9091)',
+    registry=REGISTRY
+)
+
+APPROVAL_PENDING = Gauge(
+    'eidos_autonomy_approval_pending',
+    'Pending human-approval requests in the EffectGateway approval queue',
+    registry=REGISTRY
+)
+
+EFFECT_GATEWAY_QUEUE_DEPTH = Gauge(
+    'eidos_autonomy_effect_gateway_queue_depth',
+    'EffectGateway internal backlog (pending approvals + pending Hindsight drains)',
+    registry=REGISTRY
+)
+
+VOICE_ATTRIBUTION = Gauge(
+    'eidos_autonomy_voice_attribution',
+    'Latest stress-attributed voice (1 for the most recent stress voice_id)',
+    ['voice_id'],
+    registry=REGISTRY
+)
+
+PROCESS_MEMORY_MB = Gauge(
+    'eidos_process_memory_mb',
+    'Resident memory of the exporting process in MB',
+    ['service'],
+    registry=REGISTRY
+)
+
+
+def mark_dream_cycle_success() -> None:
+    """Record a dream-cycle success heartbeat (alert: DreamCycleFailure)."""
+    DREAM_CYCLE_LAST_SUCCESS_TIMESTAMP.set(time.time())
+
+
+def mark_prers_baseline_update() -> None:
+    """Record a PRERS baseline persistence heartbeat (alert: PRERSBaselineFailure)."""
+    PRERS_BASELINE_LAST_UPDATE_TIMESTAMP.set(time.time())
+
+
+def refresh_process_memory(service: str = 'autonomy-core') -> float:
+    """Refresh PROCESS_MEMORY_MB from /proc (rusage fallback); returns MB."""
+    mb = 0.0
+    try:
+        for line in Path('/proc/self/status').read_text().splitlines():
+            if line.startswith('VmRSS:'):
+                mb = float(line.split()[1]) / 1024.0
+                break
+    except (OSError, ValueError, IndexError):
+        import resource
+
+        mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    PROCESS_MEMORY_MB.labels(service=service).set(mb)
+    return mb
+
+
+def combined_metrics_body() -> bytes:
+    """Scrape body merging the autonomy-core + shared registries.
+
+    ONE /metrics endpoint should give Prometheus the full picture: the
+    service-specific metrics (this REGISTRY) plus the shared request/active
+    metrics (``eidos_shared.mcp.METRICS_REGISTRY``). Both are text exposition
+    format 0.0.4, newline-delimited — concatenation is a valid merge. The
+    shared registry must never break the core scrape (fail-soft).
+    """
+    body = generate_latest(REGISTRY)
+    try:
+        from eidos_shared.mcp import METRICS_REGISTRY as SHARED_REGISTRY
+
+        body += b'\n' + generate_latest(SHARED_REGISTRY)
+    except Exception:
+        pass
+    return body
+
+# =============================================================================
 # Metrics Server Helper
 # =============================================================================
 
@@ -366,8 +467,8 @@ class MetricsServer:
         self.runner: web.AppRunner | None = None
 
     async def metrics_handler(self, request: web.Request) -> web.Response:
-        """Prometheus metrics endpoint."""
-        body = generate_latest(REGISTRY)
+        """Prometheus metrics endpoint (autonomy-core + shared registries)."""
+        body = combined_metrics_body()
         # CONTENT_TYPE_LATEST includes charset which aiohttp doesn't allow in content_type
         return web.Response(
             body=body,

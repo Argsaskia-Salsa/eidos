@@ -22,6 +22,12 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from eidos_shared.types import PRERS_DIMENSIONS
 
+from autonomy_core.metrics import (
+    PRERS_BASELINE_LAST_UPDATE_TIMESTAMP,
+    mark_prers_baseline_update,
+    start_metrics_server,
+    stop_metrics_server,
+)
 from autonomy_core.prers_validation import PRERSSample, PRERSValidator
 
 logger = logging.getLogger(__name__)
@@ -67,6 +73,11 @@ class PRERSBaselineConfig:
     # 6.10.2 assessment identity; 6.10.5 voice attribution for alerts
     baseline_agent_id: str = "autonomy_core"
     baseline_voice_id: str = "pixie"
+
+    # Observability (LB-03): dedicated /metrics port for the collector daemon.
+    # 9090 belongs to autonomy-core proper; the collector is a separate process
+    # (prers-baseline.service) and must not collide with it.
+    metrics_port: int = 9091
 
     # Dream Cycle integration
     dream_cycle_collection_enabled: bool = True
@@ -190,6 +201,8 @@ class PRERSBaselineCollector:
         tmp_file = self.config.state_file.with_suffix(".tmp")
         tmp_file.write_text(json.dumps(self.state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         tmp_file.replace(self.config.state_file)
+        # LB-03: heartbeat for the PRERSBaselineFailure alert (no update in 2h)
+        mark_prers_baseline_update()
         logger.debug(f"State saved: {len(self.state.samples)} samples")
 
     def _create_backup(self) -> None:
@@ -701,6 +714,30 @@ class PRERSBaselineCollector:
         self._running = True
         self._shutdown_event.clear()
 
+        # LB-03: initialize the baseline heartbeat gauge from persisted state
+        # (grace window: with no state, startup counts as the baseline so a
+        # fresh deploy does not fire PRERSBaselineFailure immediately).
+        try:
+            last_save = getattr(self.state, "last_save", None)
+            if last_save:
+                PRERS_BASELINE_LAST_UPDATE_TIMESTAMP.set(
+                    datetime.fromisoformat(str(last_save).replace("Z", "+00:00")).timestamp()
+                )
+            else:
+                mark_prers_baseline_update()
+        except (ValueError, TypeError) as e:
+            logger.warning(f"Cannot initialize PRERS heartbeat from state: {e}")
+            mark_prers_baseline_update()
+
+        # LB-03: Prometheus /metrics endpoint for this process (alert source
+        # for PRERSBaselineFailure). Fail-soft: a port collision must not
+        # take down baseline collection.
+        try:
+            await start_metrics_server(self.config.metrics_port)
+            logger.info(f"PRERS collector metrics server started on :{self.config.metrics_port}")
+        except OSError as e:
+            logger.warning(f"Metrics server failed to start on :{self.config.metrics_port}: {e}")
+
         # Start background tasks
         self._save_task = asyncio.create_task(self._persist_loop())
         self._collection_task = asyncio.create_task(self._collection_loop())
@@ -731,6 +768,12 @@ class PRERSBaselineCollector:
         # Final save
         self._save_state()
         self._create_backup()
+
+        # LB-03: stop the Prometheus endpoint
+        try:
+            await stop_metrics_server()
+        except Exception:
+            pass
 
         logger.info("PRERS Baseline Collector stopped")
 

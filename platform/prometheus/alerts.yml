@@ -1,0 +1,69 @@
+# Eidos — critical Prometheus alert rules (LB-03)
+#
+# Load into Prometheus via rule_files (or as a PrometheusRule CR on K8s).
+# Metric sources:
+#   - eidos_autonomy_tick_failure_total          autonomy-core /metrics (metrics_port 9090)
+#   - eidos_autonomy_dream_cycle_last_success_timestamp  autonomy-core /metrics
+#   - eidos_prers_baseline_last_update_timestamp PRERS baseline collector /metrics (port 9091)
+#
+# Threshold rationale (task LB-03):
+#   1. AutonomyCoreTickFailure — tick failure RATE > 1% over 5m
+#   2. DreamCycleFailure       — dream cycle cron failed: no success heartbeat in 26h
+#                               (cycle interval is 24h; 26h = one full cycle + slack)
+#   3. PRERSBaselineFailure    — baseline collection failed: no update in 2h
+#                               (collector runs hourly; 2h = one cycle + slack)
+
+groups:
+  - name: eidos-critical
+    interval: 30s
+    rules:
+      - alert: AutonomyCoreTickFailure
+        expr: rate(eidos_autonomy_tick_failure_total[5m]) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          service: autonomy-core
+        annotations:
+          summary: "Autonomy-core tick failure rate above 1%"
+          description: >-
+            The autonomy-core tick loop is failing more than 1% of ticks over
+            the last 5 minutes (rate={{ $value | printf \"%.4f\" }}). Check
+            journalctl --user -u autonomy-core and the fail-soft policies of
+            the 11 tick steps.
+          runbook: docs/runbooks/autonomy-core.md
+
+      - alert: DreamCycleFailure
+        expr: |
+          (time() - eidos_autonomy_dream_cycle_last_success_timestamp > 93600)
+          and
+          (eidos_autonomy_dream_cycle_last_success_timestamp > 0)
+        for: 10m
+        labels:
+          severity: critical
+          service: identity
+        annotations:
+          summary: "Dream cycle has not completed in over 26 hours"
+          description: >-
+            No successful dream cycle heartbeat for {{ $value | printf \"%.0f\" }}s
+            (> 26h). The identity layer's consolidation cycle is stalled: check
+            the dream-cycle cron/systemd timer, voice safety gate and SOUL patch
+            rejections in journalctl.
+          runbook: docs/runbooks/dream-cycle.md
+
+      - alert: PRERSBaselineFailure
+        expr: |
+          (time() - eidos_prers_baseline_last_update_timestamp > 7200)
+          and
+          (eidos_prers_baseline_last_update_timestamp > 0)
+        for: 10m
+        labels:
+          severity: critical
+          service: prers-service
+        annotations:
+          summary: "PRERS baseline collection has not updated in over 2 hours"
+          description: >-
+            The PRERS baseline collector has not persisted an update for
+            {{ $value | printf \"%.0f\" }}s (> 2h). Baseline drift detection and
+            voice profile calibration are stale: check prers-baseline.service
+            (systemd --user) and its collector log.
+          runbook: docs/runbooks/prers-service.md

@@ -40,12 +40,18 @@ from autonomy_core.mcp_client import (
 from autonomy_core.meaning import MeaningGenerationEngine
 from autonomy_core.metrics import (
     ACTIVE_GOALS,
+    APPROVAL_PENDING,
     DESIRE_CYCLE_COUNT,
     DREAM_CYCLE_COUNT,
+    EFFECT_GATEWAY_QUEUE_DEPTH,
     TICK_COHERENCE,
     TICK_COUNT,
     TICK_DURATION,
+    TICK_FAILURE_COUNT,
     TICK_STRESS,
+    VOICE_ATTRIBUTION,
+    mark_dream_cycle_success,
+    refresh_process_memory,
     start_metrics_server,
     stop_metrics_server,
 )
@@ -340,6 +346,19 @@ async def _tick_loop(core, config, stop_event):
     tick_interval = config.tick_interval
 
     while not stop_event.is_set():
+        # LB-02: reconcile approval resolutions (CLI/external processes) BEFORE
+        # the tick so human decisions take effect without a restart: approved
+        # actions get single-use gate-cache grants, denials/expiries feed the
+        # quarantine backoff. Fail-soft: a reconcile error never blocks a tick.
+        _gateway = getattr(core, "effect_gateway", None) or getattr(
+            getattr(core, "phase4_loop", None), "effect_gateway", None
+        )
+        if _gateway is not None:
+            try:
+                _gateway.process_pending_approvals()
+            except Exception as e:
+                logger.warning("approval_reconcile_error: %s", e)
+
         start = datetime.now(UTC)
         try:
             result = await run_tick(core)
@@ -361,6 +380,34 @@ async def _tick_loop(core, config, stop_event):
                 DREAM_CYCLE_COUNT.labels(service='autonomy-core', status='triggered').inc()
             elif hasattr(result, 'dream_cycle_completed') and result.dream_cycle_completed:
                 DREAM_CYCLE_COUNT.labels(service='autonomy-core', status='completed').inc()
+
+            # LB-03: dream-cycle heartbeat (alert: DreamCycleFailure)
+            if result.dream_cycle_triggered or (
+                hasattr(result, 'dream_cycle_completed') and result.dream_cycle_completed
+            ):
+                mark_dream_cycle_success()
+
+            # LB-03: EffectGateway approval gauges + voice attribution + memory
+            _lb03_gateway = getattr(core, "effect_gateway", None) or getattr(
+                getattr(core, "phase4_loop", None), "effect_gateway", None
+            )
+            if _lb03_gateway is not None:
+                try:
+                    _gw_metrics = _lb03_gateway.get_metrics()
+                    _pending = _gw_metrics.get("pending_approvals", 0)
+                    APPROVAL_PENDING.set(_pending)
+                    EFFECT_GATEWAY_QUEUE_DEPTH.set(
+                        _pending + _gw_metrics.get("hindsight_pending", 0)
+                    )
+                except Exception:
+                    pass  # observability must never break the tick
+            if result.stress_signal is not None and getattr(
+                result.stress_signal, "voice_id", None
+            ):
+                VOICE_ATTRIBUTION.labels(
+                    voice_id=result.stress_signal.voice_id
+                ).set(1)
+            refresh_process_memory('autonomy-core')
 
             # Broadcast tick completion event
             await _broadcast_event("tick_completed", {
@@ -384,6 +431,9 @@ async def _tick_loop(core, config, stop_event):
             )
 
         except Exception as e:
+            # LB-03: tick failure counter (alert: AutonomyCoreTickFailure —
+            # rate > 1% over 5m; a single fail-soft step error stays below).
+            TICK_FAILURE_COUNT.labels(service='autonomy-core').inc()
             logger.exception("tick_error")
             await _broadcast_event("error", {"error": str(e), "tick": core.tick_count})
 

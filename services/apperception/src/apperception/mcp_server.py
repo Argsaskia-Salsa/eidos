@@ -174,6 +174,15 @@ def create_app():
     """Create the HTTP app with custom routes."""
     app = mcp.http_app()
 
+    # LB-03: Prometheus /metrics + health endpoints (shared registry).
+    # add_metrics_routes auto-detects the Starlette app type.
+    try:
+        from eidos_shared.mcp import add_metrics_routes
+
+        add_metrics_routes(app, "apperception")
+    except Exception as _e:  # fail-soft: metrics must never break synthesis
+        logger.warning("Could not attach metrics routes: %s", _e)
+
     # Add WebSocket route
     app.router.add_websocket_route("/events/stream", events_stream)
 
