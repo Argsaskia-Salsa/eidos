@@ -330,8 +330,28 @@ class PredictStep:
             dtype=np.float32,
         )
 
-        # Single SGD step with previous features and current actual state
-        loss = float(self.forward_model.update(self._prev_features, target))
+        # Single SGD step with previous features and current actual state.
+        # Fail-soft (Epic 7.12.7 policy): the production seam
+        # (PredictLearnClient via the 7.11 wiring) may not expose a
+        # synchronous update(), and the RPC may be down — warn and skip
+        # this training step, never kill the tick.
+        update_fn = getattr(self.forward_model, "update", None)
+        if not callable(update_fn):
+            logger.warning(
+                "forward model lacks a callable update() — prediction "
+                "training skipped (fail-soft); tick continues"
+            )
+            return 0.0
+        try:
+            loss = float(update_fn(self._prev_features, target))
+        except Exception as exc:
+            logger.warning(
+                "forward model update failed (%s: %s) — prediction training "
+                "skipped (fail-soft); tick continues",
+                type(exc).__name__,
+                exc,
+            )
+            return 0.0
         self._forward_model_samples += 1
 
         # T7.3: store the binary transition in StateStore for replay
