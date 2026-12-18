@@ -36,9 +36,11 @@ or ``requires_approval`` flag is set in ``config/policies/tools.yaml``
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
+import urllib.request
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -52,13 +54,150 @@ from autonomy_core.governance.tool_registry import ToolRegistry, get_tool_regist
 from autonomy_core.governance.types import (
     ActionPlan,
     ActionType,
+    Effect,
+    EffectType,
     FilterVerdict,
     ResourceCost,
+    ReversibilityLevel,
+    ReversibilitySpec,
+    SandboxMode,
+    SandboxSpec,
     ThreeFilterResult,
 )
 from autonomy_core.hermes_tool_executor import HermesToolExecutor
 
 logger = logging.getLogger(__name__)
+
+
+# ============================================================================
+# LB-02: APPROVAL FINGERPRINT + FULL-FIDELITY PLAN SERIALIZATION
+# ============================================================================
+
+
+def _reversibility_value(level: Any) -> str:
+    return level.value if hasattr(level, "value") else str(level)
+
+
+def _approval_fingerprint(action_plan: ActionPlan) -> str:
+    """Stable fingerprint of the human-decision identity of an action.
+
+    Two action plans that a human would approve/deny *for the same reason*
+    (same tool, same params, same coupling, same reversibility class) share
+    a fingerprint. Grants and quarantine state key on this, so an approval
+    given for one instance carries to the re-run of the same action — while
+    a different command or tool never inherits it.
+    """
+    payload = json.dumps(
+        {
+            "tool": action_plan.tool_name,
+            "params": action_plan.params,
+            "coupling": action_plan.coupling_type,
+            "action_type": str(action_plan.action_type),
+            "reversibility": _reversibility_value(action_plan.reversibility.level),
+        },
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _plan_full_dict(plan: ActionPlan) -> dict:
+    """Lossless serializable form of an ActionPlan.
+
+    ``ActionPlan.to_dict()`` is intentionally lossy (audit summary only —
+    no tool_name/params). The approval queue must persist enough to
+    re-execute an approved action after a human resolves it, so the queue
+    stores THIS form (LB-02) instead.
+    """
+    return {
+        "action_id": plan.action_id,
+        "action_type": str(plan.action_type),
+        "coupling_type": plan.coupling_type,
+        "tool_name": plan.tool_name,
+        "params": dict(plan.params),
+        "effects": [
+            {
+                "type": _reversibility_value(e.type),
+                "coupling_type": e.coupling_type,
+                "magnitude": e.magnitude,
+                "target": e.target,
+                "reversible": e.reversible,
+                "rollback_action": e.rollback_action,
+                "rollback_params": dict(e.rollback_params or {}),
+            }
+            for e in plan.effects
+        ],
+        "reversibility_level": _reversibility_value(plan.reversibility.level),
+        "rollback_plan": plan.reversibility.rollback_plan,
+        "resource_cost": {
+            "cpu_seconds": plan.resource_cost.cpu_seconds,
+            "memory_mb": plan.resource_cost.memory_mb,
+            "network_bytes": plan.resource_cost.network_bytes,
+            "token_count": plan.resource_cost.token_count,
+            "api_calls": plan.resource_cost.api_calls,
+        },
+        "sandbox": {
+            "mode": _reversibility_value(plan.sandbox.mode),
+            "max_duration_seconds": plan.sandbox.max_duration_seconds,
+            "require_approval": plan.sandbox.require_approval,
+            "allowed_paths": list(plan.sandbox.allowed_paths),
+            "blocked_paths": list(plan.sandbox.blocked_paths),
+        },
+        "description": plan.description,
+        "created_by": plan.created_by,
+        "metadata": dict(plan.metadata),
+        "estimated_duration_seconds": plan.estimated_duration_seconds,
+        "priority": plan.priority,
+    }
+
+
+def action_plan_from_full_dict(data: dict) -> ActionPlan:
+    """Inverse of :func:`_plan_full_dict` (fail-fast on missing identity)."""
+    effects = [
+        Effect(
+            type=EffectType(e["type"]),
+            magnitude=e.get("magnitude", 1.0),
+            coupling_type=e.get("coupling_type"),
+            target=e.get("target"),
+            reversible=e.get("reversible", True),
+            rollback_action=e.get("rollback_action"),
+            rollback_params=dict(e.get("rollback_params") or {}),
+        )
+        for e in data.get("effects", [])
+    ]
+    rc = data.get("resource_cost") or {}
+    sb = data.get("sandbox") or {}
+    return ActionPlan(
+        action_id=data["action_id"],
+        action_type=data.get("action_type", ActionType.TOOL_CALL.value),
+        coupling_type=data.get("coupling_type", ""),
+        tool_name=data.get("tool_name", ""),
+        params=dict(data.get("params") or {}),
+        effects=effects,
+        reversibility=ReversibilitySpec(
+            level=ReversibilityLevel(data.get("reversibility_level", "compensable")),
+            rollback_plan=data.get("rollback_plan"),
+        ),
+        resource_cost=ResourceCost(
+            cpu_seconds=float(rc.get("cpu_seconds", 0.0)),
+            memory_mb=float(rc.get("memory_mb", 0.0)),
+            network_bytes=int(rc.get("network_bytes", 0)),
+            token_count=int(rc.get("token_count", 0)),
+            api_calls=int(rc.get("api_calls", 0)),
+        ),
+        sandbox=SandboxSpec(
+            mode=SandboxMode(sb.get("mode", SandboxMode.NONE.value)),
+            max_duration_seconds=float(sb.get("max_duration_seconds", 30.0)),
+            require_approval=bool(sb.get("require_approval", False)),
+            allowed_paths=list(sb.get("allowed_paths") or []),
+            blocked_paths=list(sb.get("blocked_paths") or []),
+        ),
+        description=data.get("description", ""),
+        created_by=data.get("created_by", "system"),
+        metadata=dict(data.get("metadata") or {}),
+        estimated_duration_seconds=float(data.get("estimated_duration_seconds", 0.0)),
+        priority=int(data.get("priority", 0)),
+    )
 
 
 # ============================================================================
@@ -176,6 +315,23 @@ class EffectGatewayConfig:
     #: after resolution. A tick is never blocked on a human (G1 §8).
     approval_blocking: bool = False
 
+    # LB-02: approval flow completion (notifications, gate cache, TTL)
+    #: Optional webhook for approval events (Telegram bridge, Captain push).
+    #: Empty = journal-only notifications.
+    approval_webhook_url: str = ""
+    #: Emit journal/webhook notifications for approval requests + resolutions.
+    approval_notify: bool = True
+    #: Pending requests older than this are expired fail-closed (TTL).
+    approval_request_ttl_seconds: float = 3600.0
+    #: Single-use human grants live this long (fingerprint-keyed gate cache).
+    approval_grant_ttl_seconds: float = 900.0
+    #: After this many failed (denied/expired) approvals for one fingerprint,
+    #: further requests are quarantined instead of re-queued.
+    approval_quarantine_threshold: int = 3
+    #: Exponential backoff base/cap for the quarantine (seconds).
+    approval_quarantine_base_backoff_seconds: float = 60.0
+    approval_quarantine_max_backoff_seconds: float = 3600.0
+
     # Persistence paths
     audit_log_path: Path = field(
         default_factory=lambda: Path("~/.config/eidos/effect_audit.jsonl").expanduser()
@@ -186,6 +342,208 @@ class EffectGatewayConfig:
 
     # Hindsight
     hindsight_context: str = "effect_gateway"
+
+
+# ============================================================================
+# LB-02: APPROVAL GATE CACHE + NOTIFIER
+# ============================================================================
+
+
+class ApprovalGateCache:
+    """Cache of human approval decisions + failure quarantine (LB-02).
+
+    Two responsibilities, keyed by action fingerprint
+    (:func:`_approval_fingerprint`):
+
+    * **Grants** — a human approval (in-process via ``resolve_approval`` or
+      cross-process via CLI + ``reconcile_resolutions``) is stored as a
+      SINGLE-USE grant with a TTL. When the same action re-runs (next tick /
+      re-submission after a PENDING_APPROVAL), the grant is consumed and the
+      effect proceeds without asking again — an approved effect "continues
+      execution without restart".
+    * **Quarantine** — repeated DENIED/EXPIRED approvals for one fingerprint
+      escalate: after ``quarantine_threshold`` failures, further requests are
+      denied WITHOUT re-queuing, with exponential backoff
+      (``base * 2**(n - threshold)``, capped at ``max_backoff_seconds``).
+      A success resets the failure counter.
+
+    In-memory by design: on restart the cache is empty and the gate fails
+    closed (asks again). The durable source of truth remains the approval
+    queue file + effect audit log.
+    """
+
+    def __init__(
+        self,
+        grant_ttl_seconds: float = 900.0,
+        quarantine_threshold: int = 3,
+        base_backoff_seconds: float = 60.0,
+        max_backoff_seconds: float = 3600.0,
+        clock: Callable[[], float] = time.time,
+    ):
+        self.grant_ttl_seconds = grant_ttl_seconds
+        self.quarantine_threshold = max(1, int(quarantine_threshold))
+        self.base_backoff_seconds = base_backoff_seconds
+        self.max_backoff_seconds = max_backoff_seconds
+        self.clock = clock
+        self._grants: dict[str, float] = {}  # fingerprint -> expiry epoch
+        self._failures: dict[str, tuple[int, float]] = {}  # fp -> (count, last epoch)
+
+    # ---- grants ------------------------------------------------------------
+
+    def grant(self, fingerprint: str) -> None:
+        """Record a human approval as a single-use grant (TTL-bounded)."""
+        self._grants[fingerprint] = self.clock() + self.grant_ttl_seconds
+
+    def consume_grant(self, fingerprint: str) -> bool:
+        """True once if a valid grant exists; consumes it (single use)."""
+        expires = self._grants.pop(fingerprint, None)
+        if expires is None:
+            return False
+        return self.clock() < expires
+
+    # ---- quarantine ----------------------------------------------------------
+
+    def record_failure(self, fingerprint: str) -> int:
+        """Count one failed (denied/expired) approval; returns the total."""
+        count, _ = self._failures.get(fingerprint, (0, 0.0))
+        count += 1
+        self._failures[fingerprint] = (count, self.clock())
+        if count >= self.quarantine_threshold:
+            logger.warning(
+                "Approval quarantine: fingerprint %s failed %s times (backoff %.0fs)",
+                fingerprint,
+                count,
+                self.backoff_seconds(count),
+            )
+        return count
+
+    def record_success(self, fingerprint: str) -> None:
+        """Reset the failure counter after a granted execution."""
+        self._failures.pop(fingerprint, None)
+
+    def failures(self, fingerprint: str) -> int:
+        return self._failures.get(fingerprint, (0, 0.0))[0]
+
+    def backoff_seconds(self, failure_count: int) -> float:
+        exponent = max(0, failure_count - self.quarantine_threshold)
+        return min(
+            self.base_backoff_seconds * (2**exponent), self.max_backoff_seconds
+        )
+
+    def quarantine_state(self, fingerprint: str) -> tuple[bool, float]:
+        """``(quarantined, retry_after_seconds)`` for a fingerprint."""
+        entry = self._failures.get(fingerprint)
+        if entry is None:
+            return (False, 0.0)
+        count, last = entry
+        if count < self.quarantine_threshold:
+            return (False, 0.0)
+        remaining = last + self.backoff_seconds(count) - self.clock()
+        if remaining > 0:
+            return (True, remaining)
+        return (False, 0.0)
+
+    # ---- maintenance ----------------------------------------------------------
+
+    def purge_expired(self) -> int:
+        now = self.clock()
+        expired = [fp for fp, exp in self._grants.items() if exp <= now]
+        for fp in expired:
+            del self._grants[fp]
+        return len(expired)
+
+    def stats(self) -> dict:
+        return {
+            "active_grants": len(self._grants),
+            "quarantined": sum(
+                1 for fp in self._failures if self.quarantine_state(fp)[0]
+            ),
+        }
+
+
+class ApprovalNotifier:
+    """Approval notifications: systemd journal + optional webhook (LB-02).
+
+    Journal side = structured logging (the systemd unit ships stdout to the
+    journal). Webhook side = a short-timeout JSON POST for Telegram bridges /
+    Captain push. Notification failures are logged and swallowed: alerts must
+    never break the governance flow (effects stay fail-closed regardless).
+    """
+
+    def __init__(
+        self,
+        webhook_url: str = "",
+        enabled: bool = True,
+        timeout_seconds: float = 5.0,
+    ):
+        self.webhook_url = webhook_url
+        self.enabled = enabled
+        self.timeout_seconds = timeout_seconds
+
+    def notify_request(
+        self, approval_id: str, action_plan: ActionPlan, reason: str
+    ) -> None:
+        if not self.enabled:
+            return
+        logger.info(
+            "approval_requested approval_id=%s action_id=%s tool=%s reason=%s",
+            approval_id,
+            action_plan.action_id,
+            action_plan.tool_name or "unknown",
+            reason,
+        )
+        self._post(
+            {
+                "event": "approval_requested",
+                "approval_id": approval_id,
+                "action_id": action_plan.action_id,
+                "tool_name": action_plan.tool_name,
+                "reason": reason,
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+        )
+
+    def notify_resolution(
+        self, approval_id: str, approved: bool, note: str, source: str
+    ) -> None:
+        if not self.enabled:
+            return
+        logger.info(
+            "approval_resolved approval_id=%s approved=%s source=%s note=%s",
+            approval_id,
+            approved,
+            source,
+            note,
+        )
+        self._post(
+            {
+                "event": "approval_resolved",
+                "approval_id": approval_id,
+                "approved": bool(approved),
+                "note": note,
+                "source": source,
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+        )
+
+    def _post(self, payload: dict) -> None:
+        if not self.webhook_url:
+            return
+        try:
+            request = urllib.request.Request(
+                self.webhook_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(
+                request, timeout=self.timeout_seconds
+            ) as response:
+                response.read()
+        except Exception as exc:
+            logger.warning(
+                "Approval webhook notification failed (%s): %s", self.webhook_url, exc
+            )
 
 
 # ============================================================================
@@ -250,6 +608,11 @@ class ApprovalQueue:
         self._pending[approval_id] = {
             "grant_id": grant.grant_id,
             "action_plan": grant.action_plan.to_dict(),
+            # LB-02: lossless plan + fingerprint — enough to re-execute the
+            # action after a human resolves it (to_dict() is audit-only).
+            "tool_name": grant.action_plan.tool_name,
+            "fingerprint": _approval_fingerprint(grant.action_plan),
+            "action_plan_full": _plan_full_dict(grant.action_plan),
             "reason": reason,
             "requested_at": datetime.now(UTC).isoformat(),
         }
@@ -302,22 +665,142 @@ class ApprovalQueue:
             for aid, entry in self._pending.items()
         ]
 
-    def cleanup_expired(self, max_age_seconds: float = 3600.0) -> int:
-        """Remove expired approval requests (fail-closed deny)."""
+    def get_entry(self, approval_id: str) -> dict | None:
+        """Raw persisted entry for an approval id (LB-02 inspection)."""
+        return self._pending.get(approval_id)
+
+    def has_live_future(self, approval_id: str) -> bool:
+        """True when this process still holds a waiter for the request."""
+        future = self._futures.get(approval_id)
+        return future is not None and not future.done()
+
+    def resolve(
+        self,
+        approval_id: str,
+        approved: bool,
+        note: str = "",
+        resolved_by: str = "cli",
+    ) -> bool:
+        """Record a human resolution ON DISK without popping the entry.
+
+        Cross-process path (LB-02): the CLI — a separate process — writes
+        ``resolution`` into the queue file; the daemon picks it up via
+        :meth:`reconcile_resolutions`. Live futures in THIS process are not
+        woken here; use :meth:`approve` (or ``EffectGateway.resolve_approval``)
+        for in-process resolution.
+        """
+        entry = self._pending.get(approval_id)
+        if entry is None:
+            return False
+        entry["resolution"] = {
+            "approved": bool(approved),
+            "note": note,
+            "resolved_at": datetime.now(UTC).isoformat(),
+            "resolved_by": resolved_by,
+        }
+        self._save()
+        logger.info(
+            "Approval %s resolution recorded on disk: %s (by %s)",
+            approval_id,
+            "approved" if approved else "denied",
+            resolved_by,
+        )
+        return True
+
+    def reconcile_resolutions(self) -> tuple[list[dict], list[str]]:
+        """Pick up disk resolutions written by other processes (LB-02).
+
+        The CLI (a separate process) writes ``resolution`` into the queue
+        FILE, so the latest disk state is reloaded first — best-effort: a
+        corrupt or missing file never wipes in-memory queue state. Futures
+        whose entries vanished from disk (consumed by another reconciler)
+        are resolved fail-closed so blocking waiters never hang.
+
+        Returns ``(resolved, denied_ids)`` where each element of ``resolved``
+        is ``{"approval_id", "approved", "note", "resolved_by", "entry"}``
+        (``entry`` = the full persisted record incl. ``action_plan_full``).
+        Live futures, if any, are woken; resolved entries are popped from the
+        queue. Idempotent: resolved entries never appear twice.
+        """
+        # Cross-process reload (see docstring).
+        if self.config.approval_queue_path.exists():
+            try:
+                with open(self.config.approval_queue_path) as f:
+                    disk = json.load(f)
+                if isinstance(disk, dict):
+                    self._pending = disk
+                    for entry in self._pending.values():
+                        entry.pop("future", None)  # legacy migration safety
+            except Exception as exc:
+                logger.warning(
+                    "Approval queue reload failed (continuing with memory): %s", exc
+                )
+
+        # Futures orphaned by an external consumer: resolve fail-closed.
+        for approval_id in list(self._futures):
+            future = self._futures[approval_id]
+            if approval_id not in self._pending and not future.done():
+                future.set_result(
+                    {"approved": False, "note": "resolved elsewhere", "timeout": False}
+                )
+            if approval_id not in self._pending:
+                self._futures.pop(approval_id, None)
+
+        resolved: list[dict] = []
+        denied_ids: list[str] = []
+        changed = False
+        for approval_id, entry in list(self._pending.items()):
+            resolution = entry.get("resolution")
+            if not isinstance(resolution, dict):
+                continue
+            self._pending.pop(approval_id)
+            future = self._futures.pop(approval_id, None)
+            approved = bool(resolution.get("approved", False))
+            note = str(resolution.get("note", ""))
+            if future is not None and not future.done():
+                future.set_result(
+                    {
+                        "approved": approved,
+                        "note": note,
+                        "resolved_at": resolution.get("resolved_at"),
+                    }
+                )
+            resolved.append(
+                {
+                    "approval_id": approval_id,
+                    "approved": approved,
+                    "note": note,
+                    "resolved_by": str(resolution.get("resolved_by", "cli")),
+                    "entry": entry,
+                }
+            )
+            if not approved:
+                denied_ids.append(approval_id)
+            changed = True
+        if changed:
+            self._save()
+        return resolved, denied_ids
+
+    def expire_stale(self, max_age_seconds: float) -> list[tuple[str, dict]]:
+        """Fail-closed TTL expiry (LB-02): pop + deny requests older than TTL.
+
+        Returns ``(approval_id, entry)`` pairs so the caller can record the
+        failure in the gate cache (quarantine accounting) and notify.
+        """
         now = datetime.now(UTC)
-        expired: list[str] = []
-        for aid, entry in self._pending.items():
+        expired: list[tuple[str, dict]] = []
+        for aid, entry in list(self._pending.items()):
             try:
                 requested = datetime.fromisoformat(entry["requested_at"].replace("Z", "+00:00"))
                 if requested.tzinfo is None:  # naive stamps are assumed UTC
                     requested = requested.replace(tzinfo=UTC)
             except (ValueError, KeyError, AttributeError, TypeError):
-                expired.append(aid)  # unparseable age = fail-closed
+                expired.append((aid, entry))  # unparseable age = fail-closed
                 continue
             if (now - requested).total_seconds() > max_age_seconds:
-                expired.append(aid)
+                expired.append((aid, entry))
 
-        for aid in expired:
+        for aid, entry in expired:
             self._pending.pop(aid, None)
             future = self._futures.pop(aid, None)
             if future is not None and not future.done():
@@ -325,7 +808,14 @@ class ApprovalQueue:
 
         if expired:
             self._save()
-        return len(expired)
+        return expired
+
+    def cleanup_expired(self, max_age_seconds: float = 3600.0) -> int:
+        """Remove expired approval requests (fail-closed deny).
+
+        Compat wrapper over :meth:`expire_stale` (returns the count).
+        """
+        return len(self.expire_stale(max_age_seconds))
 
 
 # ============================================================================
@@ -515,6 +1005,8 @@ class EffectGateway:
         three_filter: ThreeFilter | None = None,
         tool_executor: HermesToolExecutor | None = None,
         hindsight_retain: Callable[[dict], None] | None = None,
+        gate_cache: ApprovalGateCache | None = None,
+        notifier: ApprovalNotifier | None = None,
     ):
         self.config = config or EffectGatewayConfig()
         self.registry = registry if registry is not None else get_tool_registry()
@@ -527,6 +1019,29 @@ class EffectGateway:
             tool_executor if tool_executor is not None else HermesToolExecutor()
         )
         self.approval_queue = ApprovalQueue(self.config)
+        # LB-02: approval decision cache + quarantine (injectable for tests)
+        self.gate_cache = (
+            gate_cache
+            if gate_cache is not None
+            else ApprovalGateCache(
+                grant_ttl_seconds=self.config.approval_grant_ttl_seconds,
+                quarantine_threshold=self.config.approval_quarantine_threshold,
+                base_backoff_seconds=(
+                    self.config.approval_quarantine_base_backoff_seconds
+                ),
+                max_backoff_seconds=(
+                    self.config.approval_quarantine_max_backoff_seconds
+                ),
+            )
+        )
+        self.notifier = (
+            notifier
+            if notifier is not None
+            else ApprovalNotifier(
+                webhook_url=self.config.approval_webhook_url,
+                enabled=self.config.approval_notify,
+            )
+        )
 
         # tools.yaml policies.tick_resource_budget is the single source for the
         # weighted per-tick budget (G1 §8 / ToolPolicyRegistry decision).
@@ -700,6 +1215,9 @@ class EffectGateway:
             # -- 6. GRANTED: consume budget, finalize audit + Hindsight ------
             actual_cost = self._actual_cost(effective_cost, exec_out)
             self.resource_budget.consume(actual_cost)
+            # LB-02: a granted execution clears any quarantine counter for
+            # this action's fingerprint (the human-decision streak is over).
+            self.gate_cache.record_success(_approval_fingerprint(action_plan))
 
             duration = time.time() - start_time
             audit.update(
@@ -762,6 +1280,39 @@ class EffectGateway:
             action_plan=action_plan,
             state_version=int(audit.get("state_version", 0)),
         )
+
+        # -- LB-02: fingerprint-keyed gate cache --------------------------
+        # 1) Quarantine: repeated failed approvals for this exact action are
+        #    denied without re-queuing (exponential backoff, config-driven).
+        fingerprint = _approval_fingerprint(action_plan)
+        audit["approval_fingerprint"] = fingerprint
+        quarantined, retry_after = self.gate_cache.quarantine_state(fingerprint)
+        if quarantined:
+            return self._finish_denied(
+                audit,
+                action_plan,
+                correlation_id,
+                start_time,
+                reason="approval_quarantined",
+                error=(
+                    f"Action quarantined after "
+                    f"{self.gate_cache.failures(fingerprint)} failed approvals; "
+                    f"retry in {retry_after:.0f}s"
+                ),
+                three_filter=tf_result,
+            )
+        # 2) Cached human grant: this exact action was already approved
+        #    (in-process handler or CLI + reconcile). Consume the single-use
+        #    grant and proceed — the approved effect continues without
+        #    asking a second time.
+        if self.gate_cache.consume_grant(fingerprint):
+            audit["approval_grant"] = "cached"
+            logger.info(
+                "Approval grant consumed from cache for action %s",
+                action_plan.action_id,
+            )
+            return None
+
         try:
             approval_id, future = self.approval_queue.request_approval(grant, reason)
         except ApprovalQueueFull as e:
@@ -777,6 +1328,7 @@ class EffectGateway:
             )
 
         audit["approval_id"] = approval_id
+        self.notifier.notify_request(approval_id, action_plan, reason)
 
         if not self.config.approval_blocking:
             # Never block the tick: the request stays pending; a human grants
@@ -830,6 +1382,96 @@ class EffectGateway:
 
         audit["approval_result"] = "approved"
         return None  # approved — proceed to execution
+
+    # ------------------------------------------------- LB-02: resolution API
+
+    def resolve_approval(
+        self,
+        approval_id: str,
+        approved: bool,
+        note: str = "",
+        resolved_by: str = "hermes",
+    ) -> bool:
+        """In-process handler: resolve a pending approval WITHOUT restart.
+
+        Wakes a blocking-mode waiter when present; otherwise consumes the
+        queued request. Either way the decision lands in the gate cache —
+        a single-use grant (approved) or a quarantine failure (denied) — so
+        the next run of the same action proceeds or is quarantined
+        accordingly. This is the ``autonomy_core.effect_gateway`` side of the
+        Hermes bridge: the Hermes runtime calls it (directly or via the
+        module-level :func:`resolve_approval`) when a human answers through
+        an in-process channel.
+        """
+        entry = self.approval_queue.get_entry(approval_id)
+        if entry is None:
+            return False
+        ok = self.approval_queue.approve(approval_id, approved, note)
+        if not ok:
+            return False
+        fingerprint = entry.get("fingerprint", "")
+        if not fingerprint and entry.get("action_plan_full"):
+            fingerprint = _approval_fingerprint(
+                action_plan_from_full_dict(entry["action_plan_full"])
+            )
+        if approved:
+            if fingerprint:
+                self.gate_cache.grant(fingerprint)
+        elif fingerprint:
+            self.gate_cache.record_failure(fingerprint)
+        self.notifier.notify_resolution(approval_id, approved, note, resolved_by)
+        return True
+
+    def process_pending_approvals(self) -> list[ActionPlan]:
+        """Reconcile cross-process resolutions + TTL expiry (LB-02).
+
+        The runtime calls this at tick start (``tick.py`` ``_tick_loop``) so
+        human decisions made through the CLI — a separate process — take
+        effect without a restart:
+
+        * disk resolutions are picked up; approvals become single-use grants
+          and the rebuilt ActionPlans are RETURNED (the runtime may re-run
+          them through ``execute()`` — the grant carries them past the gate);
+        * denials and TTL expirations feed the quarantine backoff;
+        * every decision is notified (journal + webhook).
+        """
+        approved_plans: list[ActionPlan] = []
+        resolved, _denied_ids = self.approval_queue.reconcile_resolutions()
+        for item in resolved:
+            entry = item["entry"]
+            fingerprint = entry.get("fingerprint", "")
+            if item["approved"]:
+                if fingerprint:
+                    self.gate_cache.grant(fingerprint)
+                full = entry.get("action_plan_full")
+                if full:
+                    try:
+                        approved_plans.append(action_plan_from_full_dict(full))
+                    except Exception as exc:
+                        logger.warning(
+                            "Cannot rebuild approved plan %s: %s",
+                            item["approval_id"],
+                            exc,
+                        )
+            elif fingerprint:
+                self.gate_cache.record_failure(fingerprint)
+            self.notifier.notify_resolution(
+                item["approval_id"],
+                item["approved"],
+                item["note"],
+                item["resolved_by"],
+            )
+
+        for approval_id, entry in self.approval_queue.expire_stale(
+            self.config.approval_request_ttl_seconds
+        ):
+            fingerprint = entry.get("fingerprint", "")
+            if fingerprint:
+                self.gate_cache.record_failure(fingerprint)
+            self.notifier.notify_resolution(approval_id, False, "expired", "ttl")
+
+        self.gate_cache.purge_expired()
+        return approved_plans
 
     # ------------------------------------------------------------------ helpers
 
@@ -1022,6 +1664,7 @@ class EffectGateway:
             "pending_approvals": len(self.approval_queue.get_pending()),
             "audit_entries": len(self._audit_log),
             "hindsight_pending": len(self._hindsight_pending),
+            "approval_cache": self.gate_cache.stats(),
         }
 
 
@@ -1120,7 +1763,22 @@ def reset_effect_gateway() -> None:
     _gateway = None
 
 
+def resolve_approval(approval_id: str, approved: bool, note: str = "") -> bool:
+    """LB-02 in-process Hermes handler for the GLOBAL EffectGateway.
+
+    Hermes-side integrations (tool handlers, agent runtime, monitoring
+    hooks) call this to resolve a queued approval in-process: a blocking
+    waiter continues immediately; a non-blocking request becomes a
+    single-use grant (or a quarantine failure) that the next run consumes.
+    No restart required — this is the missing "Hermes bridge" piece of the
+    approval flow.
+    """
+    return get_effect_gateway().resolve_approval(approval_id, approved, note)
+
+
 __all__ = [
+    "ApprovalGateCache",
+    "ApprovalNotifier",
     "ApprovalQueue",
     "ApprovalQueueFull",
     "EffectGateway",
@@ -1130,6 +1788,8 @@ __all__ = [
     "ExecutionStatus",
     "GatewayToolExecutor",
     "ResourceBudget",
+    "action_plan_from_full_dict",
     "get_effect_gateway",
     "reset_effect_gateway",
+    "resolve_approval",
 ]
