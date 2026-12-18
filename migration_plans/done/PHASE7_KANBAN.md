@@ -326,3 +326,12 @@ services/autonomy-core/src/autonomy_core/
 
 *Final status recorded by Erika (Chiba Erika) — 2026-12-18*  
 *Based on: live Kanban completion, all 12 epic tasks done, G7 approval `t_70a3f9fc`, migration audit `t_b442f51f`*
+
+---
+
+## Decision Record (pinned by `test_shared_type_guard.py`)
+
+- **SystemState (7.1.1): DECIDED: Option B** — `AutonomySystemState` adapter lives in autonomy-core; no `eidos_shared` changes.
+- **Cross-service regression gate: No cross-service regression gate needed** — Option B keeps the shared-types boundary intact; the guard test `services/autonomy-core/tests/test_shared_type_guard.py` enforces it.
+
+*Decision record restored 2026-12-18 (Pixie, task t_11c413fc) — the marker strings pinned by `test_shared_type_guard.py` were lost when this doc was finalized in 8c8ea0f; restored additive-only.*
