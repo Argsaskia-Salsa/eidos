@@ -26,6 +26,10 @@ from autonomy_core.governance.invariants import (
     InvariantRegistry,
 )
 from autonomy_core.governance.three_filter import ThreeFilter
+from autonomy_core.governance.voice_contract import (
+    ensure_default_voice_contracts,
+    register_voice_invariant,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +42,7 @@ class GovernanceConfig:
     enable_contract_validation: bool = True
     enable_invariants: bool = True
     enable_component_contracts: bool = True
+    enable_voice_contracts: bool = True  # Epic 7.10 — Maat voice governance
     contracts_dir: str | None = None
 
 
@@ -63,6 +68,7 @@ class MaatGovernance:
         self._invariant_enforcer: InvariantEnforcer | None = None
         self._component_registry: ComponentContractRegistry | None = None
         self._component_validator: ComponentContractValidator | None = None
+        self._voice_contracts_enabled = False
 
     def initialize(self, tool_registry: Any | None = None) -> None:
         """Initialize all governance components."""
@@ -97,6 +103,14 @@ class MaatGovernance:
             )
             logger.info("ComponentContractRegistry and ComponentContractValidator initialized")
 
+        # 5. Voice contracts (Epic 7.10 — Maat voice governance)
+        if self.config.enable_voice_contracts:
+            ensure_default_voice_contracts()
+            if self._invariant_registry is not None:
+                register_voice_invariant(self._invariant_registry)
+            self._voice_contracts_enabled = True
+            logger.info("Voice contracts initialized (ethical floor + tactical bounds)")
+
         self._initialized = True
         logger.info("MAAT Governance stack initialized successfully")
 
@@ -130,6 +144,22 @@ class MaatGovernance:
             raise RuntimeError("ComponentContractValidator not initialized")
         return self._component_validator.validate_all()
 
+    def validate_voice_contracts(self, state: Any | None = None) -> Any:
+        """Voice-invariant validation (Epic 7.10.2) via ContractValidator.
+
+        MaatIntegration for ethical reasoning: fail-closed startup/per-tick
+        validation of the ethical floor and tactical bounds contracts.
+        """
+        if not self._contract_validator:
+            raise RuntimeError("ContractValidator not initialized")
+        return self._contract_validator.validate_voice_contracts(state)
+
+    def get_voice_contracts(self) -> Any:
+        """Get the global VoiceContractSet (Epic 7.10)."""
+        from autonomy_core.governance.voice_contract import get_voice_contract_set
+
+        return get_voice_contract_set()
+
     def get_three_filter(self) -> ThreeFilter:
         if not self._three_filter:
             raise RuntimeError("ThreeFilter not initialized")
@@ -160,6 +190,8 @@ class MaatGovernance:
         core.invariant_enforcer = self._invariant_enforcer
         core.component_registry = self._component_registry
         core.component_validator = self._component_validator
+        if self._voice_contracts_enabled:
+            core.voice_contract_set = self.get_voice_contracts()
 
         logger.info("MAAT Governance wired into autonomy-core")
 

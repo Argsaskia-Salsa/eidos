@@ -152,6 +152,13 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
     tool_registry = get_tool_registry(config.tool_policy_path)
 
     governance = GovernanceEngine(config, tool_registry=tool_registry)
+
+    # Epic 7.10.2: Maat governance startup validation — registers the default
+    # voice contracts (Miyuki ethical floor, Erika tactical bounds), wires the
+    # per-tick voice_ethical_floor invariant, and blocks service startup on
+    # invariant violation (fail-closed).
+    governance.validate_startup()
+
     stress_detector = StressDetector(config)
 
     apperception_client = ApperceptionClient(

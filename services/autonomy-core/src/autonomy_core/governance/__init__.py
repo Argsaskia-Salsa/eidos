@@ -57,6 +57,23 @@ from .types import (
     write_voice_contracts_to_file,
 )
 from .invariants import InvariantCheck, InvariantRegistry, InvariantEnforcer
+from .voice_contract import (
+    DEFAULT_PROTECTED_CONSTRAINTS,
+    ETHICAL_MIN_COUPLING_STRENGTH,
+    PROTECTED_COUPLINGS,
+    VOICE_INVARIANT_NAME,
+    EthicalFloorSpec,
+    FloorWeakeningError,
+    TacticalBoundsSpec,
+    VoiceContract,
+    VoiceContractSet,
+    check_tactical_bounds,
+    ensure_default_voice_contracts,
+    evaluate_ethical_floor,
+    get_voice_contract_set,
+    register_voice_invariant,
+    reset_voice_contract_set,
+)
 
 from .carroll_filter import CarrollFilter
 from .sheckley1_filter import Sheckley1Filter
@@ -161,6 +178,22 @@ __all__ = [
     "cleanup_dead_voice_constraints",
     "parse_voice_contracts_from_file",
     "write_voice_contracts_to_file",
+    # VoiceContract — contract-level governance (Epic 7.10)
+    "VoiceContract",
+    "VoiceContractSet",
+    "EthicalFloorSpec",
+    "TacticalBoundsSpec",
+    "FloorWeakeningError",
+    "ETHICAL_MIN_COUPLING_STRENGTH",
+    "DEFAULT_PROTECTED_CONSTRAINTS",
+    "PROTECTED_COUPLINGS",
+    "VOICE_INVARIANT_NAME",
+    "get_voice_contract_set",
+    "reset_voice_contract_set",
+    "ensure_default_voice_contracts",
+    "register_voice_invariant",
+    "evaluate_ethical_floor",
+    "check_tactical_bounds",
     # MAAT Integration
     "MaatGovernance",
     "GovernanceConfig",

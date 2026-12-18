@@ -226,6 +226,27 @@ class GovernanceEngine:
 
         return True
 
+    def validate_startup(self) -> ContractValidationResult:
+        """Startup validation (Epic 7.10.2) — Maat governance gate.
+
+        Registers the per-tick ``voice_ethical_floor`` invariant into the
+        global InvariantRegistry (the AutonomousCore tick loop re-checks it
+        via ``check_all()``), then delegates to
+        ``ContractValidator.validate_voice_contracts()``: verifies the
+        ethical floor contract is registered and structurally sound.
+        Fail-closed — raises ``ContractViolationError`` on invariant
+        violation, blocking service startup (called from ``tick.create_core``).
+        """
+        from autonomy_core.governance.invariants import get_invariant_registry
+        from autonomy_core.governance.voice_contract import (
+            get_voice_contract_set,
+            register_voice_invariant,
+        )
+
+        register_voice_invariant(get_invariant_registry())
+        get_voice_contract_set().ensure_defaults()
+        return self.contract_validator.validate_voice_contracts()
+
     def check_detailed(
         self, action: dict[str, Any], context: SystemState, goal_spec: GoalSpec | None = None
     ) -> tuple[ThreeFilterResult, ContractValidationResult | None, EthicsResult | None]:

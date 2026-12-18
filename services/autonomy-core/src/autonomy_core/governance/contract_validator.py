@@ -24,6 +24,10 @@ from autonomy_core.governance.types import (
     EffectType,
     ReversibilityLevel,
 )
+from autonomy_core.governance.voice_contract import (
+    VoiceContract,
+    evaluate_ethical_floor,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -370,6 +374,146 @@ class ContractValidator:
                 message=f"Contract validation failed for {action_plan.action_id}",
                 violation_type="contract_validation_failed",
             )
+        return result
+
+    # ========================================================================
+    # VOICE INVARIANT VALIDATION (Epic 7.10.2 — Maat governance)
+    # ========================================================================
+
+    def validate_voice_contracts(
+        self,
+        state: Any | None = None,
+        contract_set: Any | None = None,
+    ) -> ContractValidationResult:
+        """Validate voice contracts against the ethical floor and tactical bounds.
+
+        Startup validation (7.10.2): called by ``GovernanceEngine.validate_startup()``
+        at service startup (``tick.create_core``) and re-callable per tick with
+        live ``SystemState``. Fail-closed like ``validate()`` — any FAIL raises
+        ``ContractViolationError``, blocking startup on invariant violation.
+
+        Checks:
+        1. ``voice_floor_registered`` — at least one contract with an ethical
+           floor is registered (absence = invariant removed = FAIL).
+        2. ``contract_structure`` — every registered contract is structurally
+           valid (floor/bounds specs sane).
+        3. ``ethical_floor`` — floor holds: idle hours within threshold,
+           protected constraints registered + enabled; with ``state`` given,
+           live coupling strength is checked too.
+        4. ``tactical_bounds_specs`` — every tactical bounds spec is valid.
+
+        Args:
+            state: optional ``SystemState``-like object; ``None`` runs
+                structural checks only.
+            contract_set: optional explicit ``VoiceContractSet`` (default:
+                global set). This method does NOT auto-register defaults —
+                startup wiring (``create_core``) ensures them first so that
+                a missing floor is detectable as a violation.
+        """
+        from autonomy_core.governance.voice_contract import get_voice_contract_set
+
+        if contract_set is None:
+            contract_set = get_voice_contract_set()
+
+        checks: list[CheckResult] = []
+        contracts: list[VoiceContract] = list(contract_set.list_contracts())
+
+        # 1. Ethical floor must be registered
+        floor_contracts = [c for c in contracts if c.ethical_floor is not None]
+        if floor_contracts:
+            checks.append(
+                CheckResult(
+                    check_name="voice_floor_registered",
+                    status=CheckStatus.PASS,
+                    message=(
+                        f"Ethical floor contract registered ({floor_contracts[0].voice})"
+                    ),
+                    details={"voices": [c.voice for c in floor_contracts]},
+                )
+            )
+        else:
+            checks.append(
+                CheckResult(
+                    check_name="voice_floor_registered",
+                    status=CheckStatus.FAIL,
+                    message="No voice contract with an ethical floor is registered — "
+                    "ethical_A_O invariant removed",
+                )
+            )
+
+        # 2. Structural validity of every contract
+        struct_violations: list[str] = []
+        for contract in contracts:
+            for violation in contract.structural_violations():
+                struct_violations.append(f"{contract.voice}: {violation}")
+        checks.append(
+            CheckResult(
+                check_name="contract_structure",
+                status=CheckStatus.FAIL if struct_violations else CheckStatus.PASS,
+                message=(
+                    "; ".join(struct_violations)
+                    if struct_violations
+                    else f"All {len(contracts)} voice contracts structurally valid"
+                ),
+                details={"violations": struct_violations} if struct_violations else {},
+            )
+        )
+
+        # 3. Ethical floor evaluation (structural, + live state when given)
+        floor_failures: list[str] = []
+        for contract in floor_contracts:
+            holds, message, _details = evaluate_ethical_floor(contract, state)
+            if not holds:
+                floor_failures.append(f"{contract.voice}: {message}")
+        checks.append(
+            CheckResult(
+                check_name="ethical_floor",
+                status=CheckStatus.FAIL if floor_failures else CheckStatus.PASS,
+                message=(
+                    "; ".join(floor_failures)
+                    if floor_failures
+                    else "Ethical floor holds"
+                    + (" (live state checked)" if state is not None else " (structural)")
+                ),
+                details={"failures": floor_failures} if floor_failures else {},
+            )
+        )
+
+        # 4. Tactical bounds specs valid
+        bounds_failures: list[str] = []
+        for contract in contracts:
+            if contract.tactical_bounds is not None:
+                for violation in contract.tactical_bounds.is_valid():
+                    bounds_failures.append(f"{contract.voice}: {violation}")
+        checks.append(
+            CheckResult(
+                check_name="tactical_bounds_specs",
+                status=CheckStatus.FAIL if bounds_failures else CheckStatus.PASS,
+                message=(
+                    "; ".join(bounds_failures)
+                    if bounds_failures
+                    else "Tactical bounds specs valid"
+                ),
+                details={"failures": bounds_failures} if bounds_failures else {},
+            )
+        )
+
+        has_fail = any(c.status == CheckStatus.FAIL for c in checks)
+        result = ContractValidationResult(
+            action_id="voice_contracts",
+            overall_status=CheckStatus.FAIL if has_fail else CheckStatus.PASS,
+            checks=checks,
+        )
+
+        # Fail-closed: block startup on invariant violation
+        if not result.passed:
+            fail_checks = [c for c in checks if c.status == CheckStatus.FAIL]
+            raise ContractViolationError(
+                message="; ".join(c.message for c in fail_checks),
+                violation_type="voice_invariant_violation",
+                check_name=fail_checks[0].check_name if fail_checks else "unknown",
+            )
+
         return result
 
     def add_custom_check(self, check_fn) -> None:

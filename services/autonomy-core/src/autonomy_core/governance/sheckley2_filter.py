@@ -105,10 +105,24 @@ class Sheckley2Filter:
                 details=details,
             )
 
+        # 5. Voice contract invariants (Epic 7.10.3) — contract invariants as
+        # Sheckley-2 constraints: the ethical floor must be registered and not
+        # weakened; tactical couplings must stay within their bounds.
+        voice_check = self._check_voice_contract_invariants(action_plan)
+        details["voice_contract_invariants"] = voice_check["status"]
+
+        if voice_check["status"] == "violated":
+            return FilterResult(
+                filter_name="Sheckley-2",
+                verdict=FilterVerdict.FAIL,
+                reason=f"Voice contract invariant violated: {voice_check['reason']}",
+                details=details,
+            )
+
         return FilterResult(
             filter_name="Sheckley-2",
             verdict=FilterVerdict.PASS,
-            reason="Interrupt channel, progress tracking, human arbiter (if critical), roles clear",
+            reason="Interrupt channel, progress tracking, human arbiter (if critical), roles clear, voice contracts hold",
             details=details,
         )
 
@@ -180,6 +194,97 @@ class Sheckley2Filter:
             and action_plan.action_type
             and action_plan.coupling_type
         )
+
+    def _check_voice_contract_invariants(self, action_plan: ActionPlan) -> dict:
+        """Check voice contract invariants as Sheckley-2 constraints (7.10.3).
+
+        Contract invariants enforced here:
+        - A contract bound to the action's coupling type must exist and be
+          enabled. A disabled/removed contract means a governance invariant
+          was relaxed — ethical actions are then blocked (fail-closed).
+        - Ethical floor contracts: the action must not contradict the floor
+          (e.g. blocking the very coupling it claims).
+        - Tactical bounds contracts: duration and effect-magnitude bounds
+          from the voice contract (Erika / tactical_A_W bounded side).
+
+        Returns:
+            dict with ``status`` in {"not_applicable", "holds", "violated"},
+            plus ``reason`` and invariant-specific ``details``.
+        """
+        from autonomy_core.governance.voice_contract import (
+            PROTECTED_COUPLINGS,
+            check_tactical_bounds,
+            get_voice_contract_set,
+        )
+
+        contract_set = get_voice_contract_set()
+
+        coupling = action_plan.coupling_type
+        contract = contract_set.get_for_coupling(coupling)
+
+        if contract is None:
+            if coupling in PROTECTED_COUPLINGS:
+                # Fail-closed: a protected coupling may never run without its
+                # ethical-floor contract — absence means the invariant was
+                # removed (Sheckley-2 constraint relaxed).
+                return {
+                    "status": "violated",
+                    "reason": (
+                        f"no ethical-floor voice contract registered for protected "
+                        f"coupling {coupling} — invariant removed"
+                    ),
+                }
+            return {
+                "status": "not_applicable",
+                "reason": f"no voice contract for coupling {coupling}",
+            }
+
+        if not contract.enabled:
+            return {
+                "status": "violated",
+                "reason": (
+                    f"voice contract for coupling {coupling} is disabled — "
+                    "governance invariant relaxed/removed"
+                ),
+                "details": {"voice": contract.voice},
+            }
+
+        # Ethical floor: the action must not weaken the floor it runs under.
+        if contract.ethical_floor is not None:
+            if coupling in action_plan.sandbox.blocked_couplings:
+                return {
+                    "status": "violated",
+                    "reason": (
+                        f"action claims coupling {coupling} but sandbox blocks it — "
+                        "ethical floor weakened"
+                    ),
+                    "details": {"voice": contract.voice},
+                }
+            return {
+                "status": "holds",
+                "reason": f"ethical floor contract ({contract.voice}) registered and enabled",
+                "details": {"voice": contract.voice},
+            }
+
+        # Tactical bounds: bounded side of the tactical coupling.
+        if contract.tactical_bounds is not None:
+            holds, message, details = check_tactical_bounds(contract, action_plan)
+            if not holds:
+                return {
+                    "status": "violated",
+                    "reason": message,
+                    "details": details,
+                }
+            return {
+                "status": "holds",
+                "reason": f"tactical bounds respected ({contract.voice})",
+                "details": details,
+            }
+
+        return {
+            "status": "holds",
+            "reason": f"voice contract ({contract.voice}) has no active invariant",
+        }
 
     # ========================================================================
     # BACKWARD COMPATIBILITY — Legacy API for existing tests
