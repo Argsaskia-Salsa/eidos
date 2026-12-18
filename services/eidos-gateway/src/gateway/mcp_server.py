@@ -3,8 +3,9 @@
 import asyncio
 from typing import Any
 
+from eidos_shared.mcp import combined_service_body, set_build_info
 from fastmcp import FastMCP
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST
 from starlette.responses import JSONResponse, Response
 
 from gateway import GatewayConfig, LLMGateway
@@ -17,6 +18,8 @@ class GatewayMCPServer:
         self.config = config or GatewayConfig()
         self.llm_gateway = LLMGateway(self.config)
         self.mcp = FastMCP("eidos-llm-gateway")
+        # LB-03: service/version label on /metrics (fail-soft).
+        set_build_info("eidos-gateway")
 
     def register_tools(self) -> None:
         @self.mcp.tool()
@@ -146,10 +149,12 @@ class GatewayMCPServer:
 
         app.router.add_route("/health", health_check, methods=["GET"])
 
-        # Add metrics endpoint
+        # Add metrics endpoint (LB-03: default process collectors + shared
+        # eidos registry in ONE body — request/LLM metrics live in the shared
+        # registry, the bare default REGISTRY exposed none of them before).
         async def metrics(request):
             return Response(
-                content=generate_latest(),
+                content=combined_service_body(),
                 media_type=CONTENT_TYPE_LATEST
             )
 

@@ -283,6 +283,17 @@ def serve(
     cfg = config if config is not None else PRERSConfig()
     server = create_mcp_server(cfg)
     app = HealthASGIMiddleware(server.streamable_http_app())
+
+    # LB-03: /metrics from the shared registry (fail-soft composition — on any
+    # error the /health-only app is kept untouched).
+    try:
+        from eidos_shared.mcp import MetricsASGIMiddleware, set_build_info  # noqa: PLC0415 — fail-soft local import
+
+        app = MetricsASGIMiddleware(app)
+        set_build_info("prers-service")
+    except Exception:
+        pass
+
     uvicorn.run(
         app,
         host=host if host is not None else cfg.host,

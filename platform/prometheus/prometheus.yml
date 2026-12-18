@@ -1,0 +1,117 @@
+# Eidos — Prometheus scrape configuration (LB-03, task t_58c78e6b)
+#
+# Every job below targets a service exposing GET /metrics (text exposition
+# format 0.0.4). Ports are the services' own defaults from config.py /
+# systemd units; override when a deployment shifts a port.
+#
+# Metric contract: platform/prometheus/alerts.yml is the source of truth for
+# alert-critical metric names (eidos_* prefix). Every exporter also exposes
+# eidos_build_info{service,version} for label consistency; Prometheus adds
+# the `instance` (and `job`) labels automatically at scrape time.
+#
+# Documented deferrals (see platform/README.md):
+#   - stackchan-gateway: packaging stub running the third-party stackchan-mcp
+#     binary in its own venv — no eidos source to instrument.
+#   - hindsight: Hermes plugin embedded in the agent runtime — no standalone
+#     HTTP surface (health via HealthChecker pings the Hindsight API).
+#   - llm-gateway: not a separate deployment — lives inside eidos-gateway
+#     (gateway/llm_gateway.py); covered by the eidos-gateway job below.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # --- autonomy-core (tick loop, stress, effect gateway, approvals) --------
+  - job_name: autonomy-core
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          service: autonomy-core
+
+  # --- PRERS baseline collector (cron/daemon; feeds PRERSBaselineFailure) --
+  - job_name: prers-baseline
+    static_configs:
+      - targets: ["localhost:9091"]
+        labels:
+          service: prers-baseline-collector
+
+  # --- eidos-gateway (LLM routing, provider health, circuit breakers) ------
+  - job_name: eidos-gateway
+    static_configs:
+      - targets: ["localhost:8768"]
+        labels:
+          service: eidos-gateway
+
+  # --- apperception (synthesis, PRERS modulation) --------------------------
+  - job_name: apperception
+    static_configs:
+      - targets: ["localhost:8780"]
+        labels:
+          service: apperception
+
+  # --- reflexd (reflex execution, latency) ---------------------------------
+  - job_name: reflexd
+    static_configs:
+      - targets: ["localhost:8770"]
+        labels:
+          service: reflexd
+
+  # --- identity (dream cycle, voice safety, PRERS, SOUL) -------------------
+  - job_name: identity
+    static_configs:
+      - targets: ["localhost:8776"]
+        labels:
+          service: identity
+
+  # --- future-letters (pipeline, scheduler, delivery) ----------------------
+  - job_name: future-letters
+    static_configs:
+      - targets: ["localhost:8784", "localhost:8786"]
+        labels:
+          service: future-letters
+
+  # --- temporal-store (episodic memory, SQLite) ----------------------------
+  - job_name: temporal-store
+    static_configs:
+      - targets: ["localhost:8782"]
+        labels:
+          service: temporal-store
+
+  # --- predict-learn (forward model, continual learning) -------------------
+  - job_name: predict-learn
+    static_configs:
+      - targets: ["localhost:8781"]
+        labels:
+          service: predict-learn
+
+  # --- curiosity daemon (SEEKING drive, MCP HTTP) ---------------------------
+  - job_name: curiosity-daemon
+    static_configs:
+      - targets: ["localhost:8790"]
+        labels:
+          service: curiosity-daemon
+
+  # --- curiosity monitor (debug UI + REST) ----------------------------------
+  - job_name: curiosity-monitor
+    static_configs:
+      - targets: ["localhost:8791"]
+        labels:
+          service: curiosity-monitor
+
+  # --- prers-service (baseline collection, calibration) ---------------------
+  - job_name: prers-service
+    static_configs:
+      - targets: ["localhost:8795"]
+        labels:
+          service: prers-service
+
+  # --- agent-channel (body/session channel) ---------------------------------
+  - job_name: agent-channel
+    static_configs:
+      - targets: ["localhost:8769"]
+        labels:
+          service: agent-channel

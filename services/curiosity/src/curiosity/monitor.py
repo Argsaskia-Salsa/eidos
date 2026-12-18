@@ -45,6 +45,15 @@ class CuriosityMonitorServer:
         self.app.router.add_get("/api/drive", self.handle_drive)
         self.app.router.add_post("/api/mcp", self.handle_mcp_proxy)
 
+        # LB-03: Prometheus /metrics + health endpoints (shared registry),
+        # fail-soft: monitoring must never break the debug UI.
+        try:
+            from eidos_shared.mcp import add_metrics_routes
+
+            add_metrics_routes(self.app, "curiosity-monitor")
+        except Exception as _e:
+            logger.warning("Could not attach metrics routes: %s", _e)
+
         # Serve debug UI
         debug_path = Path(__file__).parent / "debug"
         if debug_path.exists():

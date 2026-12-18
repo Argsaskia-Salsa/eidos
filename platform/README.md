@@ -9,6 +9,7 @@ rule/dashboard contracts that lane and the service exporters agree on.
 | Path | Purpose |
 |------|---------|
 | `prometheus/alerts.yml` | The 3 critical alert rules (task LB-03) |
+| `prometheus/prometheus.yml` | Scrape config: all instrumented jobs + rule_files wiring (task t_58c78e6b) |
 | `grafana/eidos-overview.json` | Dashboard skeleton: tick latency, success/failure, stress, approval queue, memory, dream/PRERS age, LLM latency, health matrix |
 
 ## Metric sources (exporter contract)
@@ -24,21 +25,53 @@ rule/dashboard contracts that lane and the service exporters agree on.
 | `eidos_process_memory_mb` | gauge | every instrumented service |
 | `eidos_requests_total` / `eidos_request_latency_seconds` / `eidos_errors_total` | counter/histogram | shared `eidos_shared.mcp` registry (all instrumented services) |
 
-Scrape config sketch (Prometheus):
+Scrape config: `prometheus/prometheus.yml` (all jobs below, localhost defaults).
 
-```yaml
-scrape_configs:
-  - job_name: autonomy-core
-    static_configs:
-      - targets: ["localhost:9090"]   # metrics.py registry (tick + approvals + memory)
-  - job_name: eidos-services
-    static_configs:
-      - targets:                      # shared-registry endpoints (request metrics)
-          - "localhost:8781"          # example; per-service monitor_port + 1
-  - job_name: prers-baseline
-    static_configs:
-      - targets: ["localhost:9091"]
-```
+## Exporter coverage (LB-03 per-service slice, t_58c78e6b)
+
+| Service | /metrics endpoint | Port | Wiring |
+|---------|-------------------|------|--------|
+| autonomy-core | tick.py `/metrics` | 9090 | core + shared registries combined |
+| prers-baseline-collector | collector daemon | 9091 | core registry + baseline heartbeat |
+| identity | `identity.http_monitor` | 8776 | `add_metrics_routes` (shared) |
+| eidos-gateway (+ llm-gateway) | `gateway.mcp_server` | 8768 | combined body + live LLM request/health/latency/breaker recording |
+| future-letters | mcp_server + http_monitor | 8786 / 8784 | `add_metrics_routes` (shared) |
+| temporal-store | `temporal_store.mcp_server` | 8782 | combined body |
+| reflexd | `reflexd.server` | 8770 | `add_metrics_routes` (shared) |
+| apperception | `apperception.mcp_server` | 8780 | `add_metrics_routes` (shared) |
+| predict-learn | `predict_learn.mcp_server` | 8781 | `add_metrics_routes` (shared) |
+| prers-service | `prers_service serve` | 8795 | `MetricsASGIMiddleware` + `/health` middleware |
+| curiosity-daemon | `curiosity.daemon` (FastMCP HTTP) | 8790 | `MetricsASGIMiddleware` via run_http_async |
+| curiosity-monitor | `curiosity.monitor` | 8791 | `add_metrics_routes` (shared) |
+| agent-channel | `agent_channel.server` | 8769 | `add_metrics_routes` (shared) |
+
+### Label consistency
+
+- `service` — per-metric label where the metric is service-scoped, plus the
+  `eidos_build_info{service,version}` info metric (value always 1) every
+  exporter sets at startup — the canonical Prometheus info-metric pattern
+  for carrying version labels.
+- `version` — `eidos_build_info` label, resolved from the installed
+  distribution (`importlib.metadata`), fallback `0.0.0`.
+- `instance` — added automatically by Prometheus at scrape time (nothing to
+  instrument in code).
+
+### Deferrals (documented exceptions to "all 15 services")
+
+- **stackchan-gateway** — packaging stub (no `src/`); runs the third-party
+  `stackchan-mcp` binary in its own venv. Upstream owns the HTTP surface;
+  there is no eidos code to instrument (parent-task audit concurred).
+- **hindsight** — Hermes plugin embedded in the agent runtime, not a
+  standalone HTTP service; health is a `HealthChecker` ping of the Hindsight
+  API, and metrics belong to the host runtime / upstream service.
+- **llm-gateway** — not separate from eidos-gateway: `gateway/llm_gateway.py`
+  lives inside the eidos-gateway package; its metrics
+  (`eidos_llm_requests_total`, `eidos_llm_latency_seconds`,
+  `eidos_llm_provider_health`, `eidos_llm_circuit_breaker_state`) are exposed
+  on the eidos-gateway `/metrics` endpoint.
+
+Services outside the LB-03 scope (time-service, generative-fs) remain
+uninstrumented; agent-channel is instrumented despite also being out of scope.
 
 ## Alert semantics notes
 

@@ -8,6 +8,7 @@ dependencies = [
     "eidos-shared",
     "pyyaml",
     "aiohttp",
+    "prometheus-client>=0.26.0",
     "numpy",
     "scikit-learn",
     "portalocker",

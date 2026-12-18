@@ -998,8 +998,19 @@ Evaluate and return JSON."""
         """Start daemon with MCP server."""
         if self.mcp:
             logger.info("Starting Curiosity MCP server on port 8790")
+            # LB-03: /metrics via shared-registry ASGI middleware (fail-soft:
+            # a metrics error must never stop the SEEKING drive).
+            middleware = []
+            try:
+                from eidos_shared.mcp import MetricsASGIMiddleware, set_build_info
+                from starlette.middleware import Middleware
+
+                middleware = [Middleware(MetricsASGIMiddleware)]
+                set_build_info("curiosity-daemon")
+            except Exception as _e:
+                logger.warning("Could not attach metrics middleware: %s", _e)
             # FastMCP handles the server loop
-            await self.mcp.run_http_async(port=8790)
+            await self.mcp.run_http_async(port=8790, middleware=middleware)
         else:
             # Fallback: just run cycles
             logger.info("Running curiosity cycles (no MCP)")

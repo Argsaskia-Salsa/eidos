@@ -7,6 +7,12 @@ from typing import Any
 
 import aiohttp
 from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
+from eidos_shared.mcp import (
+    LLM_CIRCUIT_BREAKER,
+    LLM_LATENCY,
+    LLM_PROVIDER_HEALTH,
+    LLM_REQUESTS,
+)
 
 from .config import GatewayConfig
 
@@ -17,6 +23,11 @@ class CircuitState(Enum):
     CLOSED = "closed"
     OPEN = "open"
     HALF_OPEN = "half_open"
+
+
+# LB-03: circuit-breaker state -> eidos_llm_circuit_breaker_state gauge values
+# (0=closed, 1=open, 2=half-open — matches the gauge docstring contract).
+_BREAKER_GAUGE_STATE = {"closed": 0.0, "open": 1.0, "half_open": 2.0}
 
 
 class LLMError(Exception):
@@ -284,6 +295,8 @@ class LLMGateway:
             logger.warning("Circuit breaker open for %s, falling back to litellm", provider_name)
             provider_name = "litellm"
             if self.circuit_breakers["litellm"].is_open():
+                # LB-03: shed load is visible even when no provider was called.
+                LLM_REQUESTS.labels(provider="none", action_type=action_type, status="error").inc()
                 return ActionResult(
                     success=False,
                     error="All providers unavailable (circuit breakers open)",
@@ -296,6 +309,7 @@ class LLMGateway:
         system_prompt = self._build_system_prompt(state)
         full_prompt = f"{system_prompt}\n\nTask: {prompt}"
 
+        call_started = time.monotonic()
         try:
             content = await provider.call(
                 full_prompt,
@@ -303,13 +317,32 @@ class LLMGateway:
                 max_tokens=self.config.default_max_tokens,
             )
             await breaker.record_success()
+            # LB-03: live LLM metrics (request counter, latency histogram,
+            # provider health, circuit-breaker state) on the shared registry.
+            LLM_REQUESTS.labels(
+                provider=provider_name, action_type=action_type, status="success"
+            ).inc()
+            LLM_LATENCY.labels(provider=provider_name, action_type=action_type).observe(
+                time.monotonic() - call_started
+            )
+            LLM_PROVIDER_HEALTH.labels(provider=provider_name).set(1)
+            self._record_breaker_state(provider_name)
             return ActionResult(success=True, content=content, provider_used=provider_name)
         except LLMError as e:
             await breaker.record_failure()
+            LLM_REQUESTS.labels(
+                provider=provider_name, action_type=action_type, status="error"
+            ).inc()
+            LLM_LATENCY.labels(provider=provider_name, action_type=action_type).observe(
+                time.monotonic() - call_started
+            )
+            LLM_PROVIDER_HEALTH.labels(provider=provider_name).set(0)
+            self._record_breaker_state(provider_name)
             if provider_name != "litellm":
                 logger.warning("Provider %s failed, trying litellm fallback: %s", provider_name, e)
                 fallback_provider = self.providers["litellm"]
                 fallback_breaker = self.circuit_breakers["litellm"]
+                fallback_started = time.monotonic()
                 try:
                     content = await fallback_provider.call(
                         full_prompt,
@@ -317,8 +350,35 @@ class LLMGateway:
                         max_tokens=self.config.default_max_tokens,
                     )
                     await fallback_breaker.record_success()
+                    LLM_REQUESTS.labels(
+                        provider="litellm", action_type=action_type, status="success"
+                    ).inc()
+                    LLM_LATENCY.labels(provider="litellm", action_type=action_type).observe(
+                        time.monotonic() - fallback_started
+                    )
+                    LLM_PROVIDER_HEALTH.labels(provider="litellm").set(1)
+                    self._record_breaker_state("litellm")
                     return ActionResult(success=True, content=content, provider_used="litellm")
                 except LLMError as e2:
                     await fallback_breaker.record_failure()
+                    LLM_REQUESTS.labels(
+                        provider="litellm", action_type=action_type, status="error"
+                    ).inc()
+                    LLM_LATENCY.labels(provider="litellm", action_type=action_type).observe(
+                        time.monotonic() - fallback_started
+                    )
+                    LLM_PROVIDER_HEALTH.labels(provider="litellm").set(0)
+                    self._record_breaker_state("litellm")
                     return ActionResult(success=False, error=str(e2), provider_used="litellm")
             return ActionResult(success=False, error=str(e), provider_used=provider_name)
+
+    def _record_breaker_state(self, provider_name: str) -> None:
+        """Mirror a provider's circuit-breaker state onto the gauge (fail-soft)."""
+        try:
+            breaker = self.circuit_breakers.get(provider_name)
+            if breaker is not None:
+                LLM_CIRCUIT_BREAKER.labels(provider=provider_name).set(
+                    _BREAKER_GAUGE_STATE.get(breaker.state.value, 0.0)
+                )
+        except Exception:  # metrics must never break routing
+            pass

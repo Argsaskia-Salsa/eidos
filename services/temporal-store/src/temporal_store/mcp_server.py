@@ -161,16 +161,32 @@ def create_app():
     """Create the HTTP app with custom routes."""
     app = mcp.http_app()
 
+    # LB-03: service/version label on /metrics (fail-soft).
+    try:
+        from eidos_shared.mcp import set_build_info
+
+        set_build_info("temporal-store")
+    except Exception as _e:  # metrics must never break the MCP stack
+        logger.warning("Could not set build info: %s", _e)
+
     # Add HTTP health check endpoint
     async def health_check(request):
         return JSONResponse({"status": "healthy", "service": "temporal-store"})
 
     app.router.add_route("/health", health_check, methods=["GET"])
 
-    # Add metrics endpoint
+    # Add metrics endpoint (LB-03: default process collectors + shared eidos
+    # registry in ONE body — the bare default REGISTRY exposed no eidos_*
+    # metrics before).
     async def metrics(request):
+        try:
+            from eidos_shared.mcp import combined_service_body
+
+            body = combined_service_body()
+        except Exception:
+            body = generate_latest()
         return Response(
-            content=generate_latest(),
+            content=body,
             media_type=CONTENT_TYPE_LATEST
         )
 

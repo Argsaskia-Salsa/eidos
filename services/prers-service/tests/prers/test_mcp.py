@@ -319,8 +319,12 @@ class TestServeHealth:
 
         monkeypatch.setattr("uvicorn.run", fake_run)
         mcp_server_mod.serve(_config(tmp_path), host="127.0.0.1", port=9911)
+        from eidos_shared.mcp import MetricsASGIMiddleware
         from prers_service.mcp_server import HealthASGIMiddleware
 
-        assert isinstance(recorded["app"], HealthASGIMiddleware)
+        # LB-03: serve() composes MetricsASGIMiddleware(HealthASGIMiddleware(...))
+        # so /metrics (shared registry) and /health (watchdog) both answer.
+        assert isinstance(recorded["app"], MetricsASGIMiddleware)
+        assert isinstance(recorded["app"]._app, HealthASGIMiddleware)
         assert recorded["host"] == "127.0.0.1"
         assert recorded["port"] == 9911

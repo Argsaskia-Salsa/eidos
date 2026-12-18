@@ -160,6 +160,9 @@ def create_starlette_metrics_middleware(service_name: str):
 
 def add_metrics_routes(app: web.Application, service_name: str, registry=None):
     """Add /metrics and /health endpoints to an aiohttp or Starlette application."""
+    # LB-03: consistent service/version labels via eidos_build_info (fail-soft).
+    set_build_info(service_name)
+
     if registry is None:
         registry = METRICS_REGISTRY
 
@@ -361,6 +364,113 @@ DB_CONNECTIONS = Gauge(
     ['service', 'database'],
     registry=METRICS_REGISTRY
 )
+
+
+# =============================================================================
+# LB-03 (t_58c78e6b): per-service exporter support
+# =============================================================================
+
+LLM_PROVIDER_HEALTH = Gauge(
+    'eidos_llm_provider_health',
+    'LLM provider health (1 = last call healthy, 0 = last call failed)',
+    ['provider'],
+    registry=METRICS_REGISTRY
+)
+
+BUILD_INFO = Gauge(
+    'eidos_build_info',
+    'Build information; value is always 1 (service/version carried in labels)',
+    ['service', 'version'],
+    registry=METRICS_REGISTRY
+)
+
+
+def _lookup_service_version(service: str) -> str:
+    """Best-effort installed-distribution version for ``service``.
+
+    Tries the service name as distribution name, then underscore/eidos-
+    prefixed variants, then a normalized fuzzy match over installed
+    distributions. Falls back to ``0.0.0`` — never raises.
+    """
+    import importlib.metadata as md
+    import re
+
+    for cand in (service, service.replace('-', '_'), f'eidos-{service}'):
+        try:
+            return md.version(cand)
+        except md.PackageNotFoundError:
+            continue
+        except Exception:
+            break
+    norm = re.sub(r'[-_.]+', '-', service).lower()
+    try:
+        for dist in md.distributions():
+            name = dist.metadata['Name'] or ''
+            if re.sub(r'[-_.]+', '-', name).lower() == norm:
+                return dist.version
+    except Exception:
+        pass
+    return '0.0.0'
+
+
+def set_build_info(service: str) -> None:
+    """Record ``eidos_build_info{service,version}`` (fail-soft).
+
+    Callers: ``add_metrics_routes`` (all aiohttp/Starlette services) and
+    services serving /metrics through custom handlers or ASGI middleware.
+    """
+    try:
+        BUILD_INFO.labels(service=service, version=_lookup_service_version(service)).set(1)
+    except Exception:
+        pass
+
+
+def combined_service_body() -> bytes:
+    """Default process collectors + shared eidos registry, merged.
+
+    ONE /metrics body exposing both the prometheus_client default REGISTRY
+    (process memory/CPU/GC collectors) and METRICS_REGISTRY (eidos_*
+    metrics). Concatenation of two text exposition format 0.0.4 bodies is a
+    valid merge (same rationale as autonomy_core.metrics.combined_metrics_body).
+    The shared part must never break the scrape (fail-soft).
+    """
+    body = generate_latest()
+    try:
+        body += b'\n' + generate_latest(METRICS_REGISTRY)
+    except Exception:
+        pass
+    return body
+
+
+class MetricsASGIMiddleware:
+    """Pure-ASGI middleware answering ``GET /metrics`` from the shared registry.
+
+    For FastMCP servers started via ``run_http_async(middleware=[...])`` or
+    for wrapping any Starlette/ASGI app. Fail-soft: on any metrics error the
+    request is delegated to the inner app untouched; non-/metrics paths are
+    always delegated.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self._app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get('type') == 'http' and scope.get('path') == '/metrics':
+            try:
+                body = generate_latest(METRICS_REGISTRY)
+                await send({
+                    'type': 'http.response.start',
+                    'status': 200,
+                    'headers': [
+                        (b'content-type', b'text/plain; version=0.0.4; charset=utf-8'),
+                        (b'content-length', str(len(body)).encode('ascii')),
+                    ],
+                })
+                await send({'type': 'http.response.body', 'body': body})
+                return
+            except Exception:
+                pass  # fail-soft: delegate to the inner app
+        await self._app(scope, receive, send)
 
 
 def create_mcp_server(name: str, tools: dict[str, Callable]) -> Any:
