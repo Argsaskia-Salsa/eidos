@@ -351,3 +351,9 @@ self_efficacy:
     vicarious: 0.25
     verbal: 0.15
     physiological: 0.15
+  # Epic 7.9.2 — exponential decay of stale efficacy beliefs (pull-to-prior).
+  # null = disabled (beliefs persist until superseded by new evidence).
+  # Set a positive half-life in seconds (e.g. 604800 = 7 days) to make stale
+  # coupling/domain beliefs converge to the neutral prior over time; the GOAL
+  # step calls apply_decay() each tick via the MasteryAdapter.
+  decay_half_life_seconds: null

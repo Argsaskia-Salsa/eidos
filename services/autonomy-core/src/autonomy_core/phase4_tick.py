@@ -77,6 +77,7 @@ from autonomy_core.governance.types import (
     SandboxSpec,
 )
 from autonomy_core.idle_tracking import IdleHoursTracker
+from autonomy_core.mastery_adapter import MasteryAdapter
 from autonomy_core.meaning import (
     MeaningGenerationEngine,
     create_episode,
@@ -337,6 +338,7 @@ class Phase4TickLoop:
         coupling_monitor: CouplingMonitor | None = None,
         rumination_detector: RuminationDetector | None = None,
         self_efficacy_tracker: SelfEfficacyTracker | None = None,
+        mastery_adapter: MasteryAdapter | None = None,
         reality_test: RealityTest | None = None,
         effect_gateway: EffectGateway | None = None,
         motive_hierarchy: MotiveHierarchy | None = None,
@@ -408,6 +410,20 @@ class Phase4TickLoop:
             if coupling_monitor is not None
             else CouplingMonitor(config=self.config),
         )
+
+        # --- MasteryAdapter (Epic 7.9): thin bridge from goal evaluations to
+        # the EXISTING SelfEfficacyTracker (adapter pattern — no duplicate
+        # tracker). Default-on: the GOAL step feeds completed/abandoned goal
+        # outcomes into the tracker, applies efficacy decay, and modulates
+        # agenda priorities by coupling-specific efficacy. Inject a custom
+        # adapter to control the wiring.
+        if mastery_adapter is not None:
+            self.mastery_adapter: MasteryAdapter | None = mastery_adapter
+        else:
+            self.mastery_adapter = self._safe(
+                "mastery_adapter",
+                lambda: MasteryAdapter(self.self_efficacy_tracker),
+            )
 
         # --- 3-channel stress (4.6 / 4.15.5) — wired with all upstreams
         self.stress_detector = self._safe(
@@ -951,6 +967,35 @@ class Phase4TickLoop:
             logger.info("Goal modified: %s", goal_id)
         detail["abandoned"] = len(monitor_result.get("abandon", []))
         detail["modified"] = len(monitor_result.get("modify", []))
+
+        # 5. MasteryAdapter (Epic 7.9): decay stale efficacy beliefs, feed
+        #    completed/abandoned goal outcomes into the EXISTING
+        #    SelfEfficacyTracker, and modulate agenda priorities by
+        #    coupling-specific efficacy (decayed beliefs fade toward the
+        #    neutral 1.0 multiplier — Epic 7.9.2/7.9.3).
+        if self.mastery_adapter is not None:
+            try:
+                detail["decay"] = self.mastery_adapter.apply_decay()
+                motive_by_goal_id = {g.id: g.motive for g in active_legacy_goals}
+                detail["mastery_feedback"] = (
+                    self.mastery_adapter.feed_goal_evaluations(
+                        evaluations, motive_by_goal_id
+                    )
+                )
+                modulated = 0
+                for agenda_goal in self.agenda.get_active_goals():
+                    motive = getattr(agenda_goal, "motive", "") or ""
+                    if not motive:
+                        continue
+                    multiplier = self.mastery_adapter.goal_priority_multiplier(motive)
+                    agenda_goal.computed_priority = min(
+                        1.0, max(0.0, agenda_goal.computed_priority * multiplier)
+                    )
+                    modulated += 1
+                detail["priority_modulated"] = modulated
+            except Exception as exc:  # fail-soft: mastery wiring never breaks GOAL
+                logger.warning("MasteryAdapter GOAL wiring failed: %s", exc)
+                detail["mastery_error"] = f"{type(exc).__name__}: {exc}"
         return "completed", detail
 
     # ---------------------------------------------------------- REALITY_TEST

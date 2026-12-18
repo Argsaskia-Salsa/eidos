@@ -43,16 +43,31 @@ Consumers:
   the ``self_efficacy`` section (``mastery_scores`` mapping) of the shared
   ``~/.config/eidos/reality_grounding/snapshot_<session_id>.json`` file
   (temp file → ``os.replace``; foreign sections preserved).
+* **MasteryAdapter** (Epic 7.9): ``autonomy_core.mastery_adapter`` is a thin
+  adapter that lets goal-evaluations / LearnStep feed this tracker through a
+  MasteryDetector-style surface. The adapter owns NO efficacy state — this
+  tracker remains the single source of truth.
+
+Decay (Epic 7.9.2): stale efficacy beliefs decay toward the neutral prior
+with a configurable exponential half-life (:meth:`apply_decay`,
+``decay_half_life`` / ``thresholds.yaml`` ``self_efficacy.
+decay_half_life_seconds``). Decay is pull-to-prior: beliefs updated recently
+barely move, while stale coupling/domain beliefs converge to neutral so they
+modulate future goal generation toward neutral instead of stale extremes.
+Decay is disabled by default (``None``) and only ever runs when
+:meth:`apply_decay` is called explicitly (the Phase 4 GOAL step calls it via
+the mastery adapter when one is wired).
 
 Config hook (Phase 4.1 — thresholds.yaml, fail-soft): an optional
-``self_efficacy`` section may override ``alpha``, ``prior`` and
-``source_weights``; missing/invalid values fall back per-key with a warning
-in :attr:`config_warnings`.
+``self_efficacy`` section may override ``alpha``, ``prior``,
+``source_weights`` and ``decay_half_life_seconds``; missing/invalid values
+fall back per-key with a warning in :attr:`config_warnings`.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import time
@@ -91,6 +106,13 @@ DEFAULT_SOURCE_WEIGHTS: dict[str, float] = {
 #: (mirrors the RealityTest factor-7 default threshold; overridable via
 #: ``stress_detector.yaml`` ``self_efficacy.mastery_threshold``).
 DEFAULT_MASTERY_THRESHOLD = 0.3
+
+#: Default exponential-decay half-life for stale efficacy beliefs
+#: (Epic 7.9.2), in seconds. ``None`` disables decay: beliefs then persist
+#: until superseded by new evidence. Overridable via ``thresholds.yaml``
+#: ``self_efficacy.decay_half_life_seconds`` and the ``decay_half_life``
+#: constructor argument. Decay is pull-to-prior (see :meth:`apply_decay`).
+DEFAULT_DECAY_HALF_LIFE_SECONDS: float | None = None
 
 
 def _clamp01(value: float) -> float:
@@ -193,8 +215,13 @@ class SelfEfficacyTracker:
         session_id: Session identifier used in the snapshot file name.
         config: Optional :class:`~autonomy_core.config.AutonomyConfig`; an
             optional ``self_efficacy`` section of ``thresholds.yaml``
-            overrides ``alpha`` / ``prior`` / ``source_weights``
-            (fail-soft: missing/invalid → defaults + ``config_warnings``).
+            overrides ``alpha`` / ``prior`` / ``source_weights`` /
+            ``decay_half_life_seconds`` (fail-soft: missing/invalid →
+            defaults + ``config_warnings``).
+        decay_half_life: Exponential-decay half-life in seconds (Epic
+            7.9.2); ``None`` disables decay. Stale beliefs decay toward
+            :attr:`prior` when :meth:`apply_decay` is called. Must be a
+            positive finite number when set.
     """
 
     def __init__(
@@ -205,6 +232,7 @@ class SelfEfficacyTracker:
         state_dir: str | os.PathLike[str] | None = None,
         session_id: str | None = None,
         config: Any | None = None,
+        decay_half_life: float | None = DEFAULT_DECAY_HALF_LIFE_SECONDS,
     ) -> None:
         if not isinstance(alpha, (int, float)) or isinstance(alpha, bool):
             raise ValueError(f"alpha must be numeric, got {alpha!r}")
@@ -233,6 +261,22 @@ class SelfEfficacyTracker:
         if sum(self.source_weights.values()) <= 0.0:
             raise ValueError("source_weights must sum to a positive value")
 
+        # Epic 7.9.2: exponential decay of stale beliefs (config may override).
+        if decay_half_life is not None:
+            if (
+                not isinstance(decay_half_life, (int, float))
+                or isinstance(decay_half_life, bool)
+                or not math.isfinite(float(decay_half_life))
+                or float(decay_half_life) <= 0.0
+            ):
+                raise ValueError(
+                    f"decay_half_life must be a positive finite number or None, "
+                    f"got {decay_half_life!r}"
+                )
+        self.decay_half_life: float | None = (
+            float(decay_half_life) if decay_half_life is not None else None
+        )
+
         self._state_dir = (
             Path(state_dir) if state_dir is not None else _default_snapshot_dir()
         )
@@ -245,6 +289,9 @@ class SelfEfficacyTracker:
         # arousal is not domain-specific). Unobserved → neutral prior.
         self.physio_ewma: float = self.prior
         self.physio_count: int = 0
+        #: Epoch seconds of the most recent physiological update (decay clock,
+        #: Epic 7.9.2); None while unobserved.
+        self.physio_last_updated: float | None = None
 
         #: Warnings accumulated while applying config overrides (fail-soft).
         self.config_warnings: list[str] = []
@@ -324,6 +371,23 @@ class SelfEfficacyTracker:
             else:
                 self.config_warnings.append(
                     "self_efficacy.source_weights invalid; using defaults"
+                )
+
+        # Epic 7.9.2: decay half-life (explicit null disables decay).
+        if "decay_half_life_seconds" in section:
+            half_life = section["decay_half_life_seconds"]
+            if half_life is None:
+                self.decay_half_life = None
+            elif (
+                isinstance(half_life, (int, float))
+                and not isinstance(half_life, bool)
+                and math.isfinite(float(half_life))
+                and float(half_life) > 0.0
+            ):
+                self.decay_half_life = float(half_life)
+            else:
+                self.config_warnings.append(
+                    "self_efficacy.decay_half_life_seconds invalid; using default"
                 )
 
     # ------------------------------------------------------------------
@@ -516,6 +580,7 @@ class SelfEfficacyTracker:
         contribution = _clamp01(1.0 - (0.5 * float(arousal) + 0.5 * float(stress)))
         self.physio_ewma += self.alpha * (contribution - self.physio_ewma)
         self.physio_count += 1
+        self.physio_last_updated = time.time()
         return self.physio_ewma
 
     # ------------------------------------------------------------------
@@ -607,6 +672,74 @@ class SelfEfficacyTracker:
                 "verbal_count": entry.verbal_count,
             }
         return breakdown
+
+    # ------------------------------------------------------------------
+    # Decay (Epic 7.9.2 — configurable half-life, pull-to-prior)
+    # ------------------------------------------------------------------
+
+    def apply_decay(self, now: float | None = None) -> dict[str, Any]:
+        """Exponentially decay stale efficacy beliefs toward the prior.
+
+        Each EWMA is pulled toward :attr:`prior` by the factor
+        ``0.5 ** (elapsed / decay_half_life)``, where ``elapsed`` is the
+        time since the belief was last updated. Fresh beliefs barely move;
+        stale coupling/domain beliefs converge to the neutral prior, so
+        coupling-specific self-efficacy that is no longer reinforced
+        modulates future goal generation toward neutral instead of stale
+        extremes (Epic 7.9.2 acceptance criterion).
+
+        Decay is **pull-to-prior** (not toward 0): an unobserved coupling is
+        neutral (prior), which matches the untracked-domain fallback in
+        :meth:`get_mastery`. Domains updated after ``now`` (clock skew) or
+        never updated are left untouched; each decayed entry's clock is
+        advanced to ``now`` so repeated calls compose continuously.
+
+        The physiological contribution decays on the same schedule via
+        :attr:`physio_last_updated`.
+
+        Args:
+            now: Current epoch seconds (default ``time.time()``).
+
+        Returns:
+            ``{"applied": False, "reason": ...}`` when no half-life is set;
+            otherwise ``{"applied": True, "half_life_seconds": float,
+            "domains_decayed": int, "factors": {domain: factor},
+            "physiological_decayed": bool}``.
+        """
+        if self.decay_half_life is None:
+            return {"applied": False, "reason": "decay disabled (no half-life)"}
+        now = time.time() if now is None else float(now)
+        half_life = self.decay_half_life
+        factors: dict[str, float] = {}
+        for name, entry in self.domains.items():
+            if entry.last_updated is None:
+                continue
+            elapsed = now - entry.last_updated
+            if elapsed <= 0.0:
+                continue
+            factor = 0.5 ** (elapsed / half_life)
+            entry.mastery_ewma = self.prior + (entry.mastery_ewma - self.prior) * factor
+            entry.vicarious_ewma = (
+                self.prior + (entry.vicarious_ewma - self.prior) * factor
+            )
+            entry.verbal_ewma = self.prior + (entry.verbal_ewma - self.prior) * factor
+            entry.last_updated = now
+            factors[name] = factor
+        physiological_decayed = False
+        if self.physio_last_updated is not None:
+            elapsed = now - self.physio_last_updated
+            if elapsed > 0.0:
+                factor = 0.5 ** (elapsed / self.decay_half_life)
+                self.physio_ewma = self.prior + (self.physio_ewma - self.prior) * factor
+                self.physio_last_updated = now
+                physiological_decayed = True
+        return {
+            "applied": True,
+            "half_life_seconds": half_life,
+            "domains_decayed": len(factors),
+            "factors": factors,
+            "physiological_decayed": physiological_decayed,
+        }
 
     # ------------------------------------------------------------------
     # StateVector contract (G1 §4)
@@ -764,6 +897,13 @@ class SelfEfficacyTracker:
             count = physio.get("count")
             if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
                 self.physio_count = count
+            last_updated = physio.get("last_updated")
+            if (
+                last_updated is not None
+                and isinstance(last_updated, (int, float))
+                and not isinstance(last_updated, bool)
+            ):
+                self.physio_last_updated = float(last_updated)
         return restored
 
     @property
@@ -781,7 +921,12 @@ class SelfEfficacyTracker:
             "alpha": self.alpha,
             "prior": self.prior,
             "source_weights": dict(self.source_weights),
-            "physiological": {"ewma": self.physio_ewma, "count": self.physio_count},
+            "decay_half_life_seconds": self.decay_half_life,
+            "physiological": {
+                "ewma": self.physio_ewma,
+                "count": self.physio_count,
+                "last_updated": self.physio_last_updated,
+            },
             "mastery_scores": {
                 name: {**entry.to_dict(), "belief": self.get_mastery(name)}
                 for name, entry in self.domains.items()
@@ -841,6 +986,25 @@ class SelfEfficacyTracker:
             count = physio.get("count")
             if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
                 tracker.physio_count = count
+            last_updated = physio.get("last_updated")
+            if (
+                last_updated is not None
+                and isinstance(last_updated, (int, float))
+                and not isinstance(last_updated, bool)
+            ):
+                tracker.physio_last_updated = float(last_updated)
+        # Epic 7.9.2: decay half-life round-trip (invalid → constructor default).
+        if "decay_half_life_seconds" in data:
+            half_life = data["decay_half_life_seconds"]
+            if half_life is None:
+                tracker.decay_half_life = None
+            elif (
+                isinstance(half_life, (int, float))
+                and not isinstance(half_life, bool)
+                and math.isfinite(float(half_life))
+                and float(half_life) > 0.0
+            ):
+                tracker.decay_half_life = float(half_life)
         raw = data.get("mastery_scores", {})
         if not isinstance(raw, Mapping):
             raise ValueError("mastery_scores must be a mapping")
@@ -856,6 +1020,7 @@ class SelfEfficacyTracker:
         self.domains.clear()
         self.physio_ewma = self.prior
         self.physio_count = 0
+        self.physio_last_updated = None
         self._load_error = None
 
     def __len__(self) -> int:
@@ -937,6 +1102,7 @@ class SelfEfficacyTracker:
 
 __all__ = [
     "DEFAULT_ALPHA",
+    "DEFAULT_DECAY_HALF_LIFE_SECONDS",
     "DEFAULT_EFFICACY_PRIOR",
     "DEFAULT_MASTERY_THRESHOLD",
     "DEFAULT_SNAPSHOT_DIR",
