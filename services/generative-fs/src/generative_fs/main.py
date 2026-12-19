@@ -4,6 +4,8 @@ Generative FS Service — Generative File System with AI-powered file operations
 MCP Server exposing generative file operations.
 """
 
+from eidos_shared.logging import setup_logging
+from eidos_shared.mcp import add_metrics_routes
 from mcp.server.fastmcp import FastMCP
 
 from generative_fs.config import load_config
@@ -15,6 +17,8 @@ from generative_fs.generative_fs import (
     GenerationRequest,
     GenerativeFS,
 )
+
+logger = setup_logging("generative-fs-mcp", log_level="INFO")
 
 mcp = FastMCP("generative-fs")
 
@@ -208,13 +212,32 @@ async def get_state() -> dict:
     return genfs.export_state()
 
 
+def create_app():
+    """Create the ASGI app: Streamable HTTP MCP + LB-03 health/metrics routes.
+
+    FastMCP/Starlette pattern (same as apperception/predict-learn):
+    ``mcp.streamable_http_app()`` yields the callable Starlette app served
+    under /mcp; ``add_metrics_routes`` auto-detects the Starlette app type
+    and attaches /metrics, /health, /ready and /live.
+    """
+    app = mcp.streamable_http_app()
+
+    # LB-03: Prometheus /metrics + health endpoints (shared registry).
+    try:
+        add_metrics_routes(app, "generative-fs")
+    except Exception as _e:  # fail-soft: metrics must never break MCP serving
+        logger.warning("Could not attach metrics routes: %s", _e)
+
+    return app
+
+
 def main():
     config = load_config()
     import uvicorn
-    # Serve the Streamable HTTP ASGI app: uvicorn requires a callable ASGI
+    # Serve the app built by create_app(): uvicorn requires a callable ASGI
     # object, but the bare FastMCP instance is not callable (would 500).
     uvicorn.run(
-        mcp.streamable_http_app(),
+        create_app(),
         host=config.host,
         port=config.port,
         log_level=config.log_level.lower(),
