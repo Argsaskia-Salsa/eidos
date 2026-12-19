@@ -11,10 +11,10 @@ import logging
 import os
 import time
 
-from aiohttp import web
-from aiohttp.web_ws import WebSocketResponse as WebSocket
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+from eidos_shared.mcp import add_metrics_routes
 from fastmcp import FastMCP
+from starlette.staticfiles import StaticFiles
+from starlette.websockets import WebSocket
 
 from .acceptor import Acceptor
 from .config import PredictLearnConfig
@@ -315,24 +315,32 @@ async def events_stream(ws: WebSocket):
         _ws_clients.discard(ws)
 
 
-def create_app() -> web.Application:
-    """Create the HTTP app with custom routes."""
+def create_app():
+    """Create the HTTP app with custom routes.
 
-    app = web.Application(
-        middlewares=[create_metrics_middleware("predict-learn")]
-    )
+    FastMCP/Starlette pattern (same as apperception/temporal-store):
+    ``mcp.http_app()`` yields a Starlette app where ``add_websocket_route``
+    and ``StaticFiles`` are valid. The prior aiohttp-based app crashed here
+    (AttributeError: 'UrlDispatcher' has no attribute 'add_websocket_route')
+    before uvicorn could ever bind — see task t_37e950f8.
+    """
 
-    # Add metrics and health routes
-    add_metrics_routes(app, "predict-learn")
+    app = mcp.http_app()
+
+    # LB-03: Prometheus /metrics + health endpoints (shared registry).
+    # add_metrics_routes auto-detects the Starlette app type.
+    try:
+        add_metrics_routes(app, "predict-learn")
+    except Exception as _e:  # fail-soft: metrics must never break the MCP stack
+        logger.warning("Could not attach metrics routes: %s", _e)
 
     # Add WebSocket route
     app.router.add_websocket_route("/events/stream", events_stream)
 
-    # Serve debug UI (aiohttp-native static route; starlette StaticFiles is
-    # not available in this aiohttp-based app — F821 fix)
+    # Serve debug UI
     debug_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "tests", "debug")
     if os.path.exists(debug_path):
-        app.router.add_static("/tests/debug", debug_path, name="debug")
+        app.router.mount("/tests/debug", StaticFiles(directory=debug_path, html=True), name="debug")
 
     return app
 
@@ -342,8 +350,10 @@ def main() -> None:
     # Initialize services
     initialize_services()
 
-    # Run MCP server - HTTP mode for systemd service
-    port = int(os.environ.get("MCP_HTTP_PORT", "8781"))
+    # Run MCP server - HTTP mode for systemd service.
+    # Key MCP_PORT matches .env (MCP_PORT=8781) and the mcp_port config
+    # field; default 8781 per docs/port_audit.json.
+    port = int(os.environ.get("MCP_PORT", "8781"))
     import uvicorn
     uvicorn.run(create_app(), host="0.0.0.0", port=port, log_level="info")
 
