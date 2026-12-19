@@ -89,6 +89,15 @@ Source: `/home/erika/projects/tmp/coupling-architecture/scripts/`. Method per ro
 | t_b4c611e5 | reward_model → predict-learn embed (Captain #1) | 70 |
 | t_29656bcd | contract_loader + composition_validator → governance (Captain #2) | 70 |
 
+> **Follow-up status (2026-12-19):** `t_51b81c57` DELIVERED — safety_monitor ported as
+> `autonomy_core/safety_monitor.py` (T9.2 external observer: oscillation / prolonged stress /
+> goal explosion / rejection escalation / coherence collapse / ethical decay; observe-only S2
+> boundary — legacy state_store write dropped; injectable clock + letter-writer adapting
+> `future_letters.notes.append_letter`; CLI `python -m autonomy_core.safety_monitor` runs
+> outside the tick loop). LB-03 wiring: `eidos_safety_alerts_total` / `eidos_safety_level` /
+> `eidos_safety_letters_total` + `eidos-safety` alert group (SafetyMonitorEscalation) in
+> platform/prometheus/alerts.yml. 42 new tests; autonomy-core suite green at delivery.
+
 ## 7. Commits
 
 | Commit | Content | Tests |
