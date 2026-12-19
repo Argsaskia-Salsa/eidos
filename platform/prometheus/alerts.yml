@@ -67,3 +67,31 @@ groups:
             voice profile calibration are stale: check prers-baseline.service
             (systemd --user) and its collector log.
           runbook: docs/runbooks/prers-service-runbook.md
+
+  - name: eidos-safety
+    interval: 30s
+    rules:
+      # Phase 8B follow-up (t_51b81c57): T9.2 external safety monitor.
+      # eidos_safety_level is emitted by autonomy_core.safety_monitor
+      # (single-pass or --interval runner, OUTSIDE the tick loop) on every
+      # observed escalation. Level > 0 sustained means the observer saw
+      # oscillation / prolonged stress / goal explosion / rejection
+      # escalation / coherence collapse / ethical decay. ADVISORY_ONLY is
+      # informational — the Captain decides enforcement.
+      - alert: SafetyMonitorEscalation
+        expr: eidos_safety_level > 0
+        for: 10m
+        labels:
+          severity: warning
+          service: autonomy-core
+        annotations:
+          summary: "Safety monitor has escalated above NORMAL"
+          description: >-
+            The external safety monitor (T9.2) reports level
+            {{ $value | printf "%.0f" }} (0=normal 1=watch 2=degraded
+            3=advisory_only) sustained for 10 minutes. Review the recent
+            alerts in the safety-monitor status output and the Captain
+            letter in future-letters notes.md; check formation_rate,
+            coherence (clarity), stress duration, active-goal growth and
+            goal rejection counts.
+          runbook: docs/runbooks/autonomy-core-runbook.md
