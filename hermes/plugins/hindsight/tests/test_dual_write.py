@@ -14,6 +14,16 @@ from integration import (
 )
 
 
+def _by_id(store, fact_id):
+    """Look up a persisted fact by id.
+
+    ``TemporalStore.get_by_hash`` matches on ``content_hash``, while
+    ``write_fact`` returns the ``fact_id`` — the two only coincide by content
+    derivation, so read-back verification goes through ``all_facts``.
+    """
+    return next((f for f in store.all_facts() if f["fact_id"] == fact_id), None)
+
+
 class TestHindsightDualWrite:
     @pytest.fixture
     def temp_db(self):
@@ -48,7 +58,7 @@ class TestHindsightDualWrite:
 
         # Verify it was written
         store = get_temporal_store()
-        result = store.get_by_hash(fact_id)
+        result = _by_id(store, fact_id)
         assert result is not None
         assert result["content"] == "Test content"
         assert "test" in result["tags"]
@@ -65,7 +75,7 @@ class TestHindsightDualWrite:
         assert fact_id1 == fact_id2
 
         store = get_temporal_store()
-        result = store.get_by_hash(fact_id1)
+        result = _by_id(store, fact_id1)
         assert result["tags"] == ["tag2"]  # Updated tags
 
     def test_write_to_temporal_store_unavailable(self):
@@ -104,7 +114,7 @@ class TestHindsightDualWrite:
 
         # Verify temporal store write
         store = get_temporal_store()
-        result = store.get_by_hash(temporal_fact_id)
+        result = _by_id(store, temporal_fact_id)
         assert result is not None
         assert result["content"] == "Dual write test content"
         assert "test" in result["tags"]
@@ -131,12 +141,12 @@ class TestHindsightDualWrite:
         assert temporal_fact_id is not None
 
         store = get_temporal_store()
-        result = store.get_by_hash(temporal_fact_id)
+        result = _by_id(store, temporal_fact_id)
         assert result is not None
         assert result["content"] == "Hindsight fail test"
 
     @pytest.mark.asyncio
-    async def test_retain_with_dual_write_temporal_fails(self, temp_db):
+    async def test_retain_with_dual_write_temporal_fails(self, temp_db, monkeypatch):
         init_temporal_store(temp_db)
 
         # Mock Hindsight client
@@ -145,9 +155,15 @@ class TestHindsightDualWrite:
         mock_resp.operation_id = "op_456"
         mock_client.aretain_batch = AsyncMock(return_value=mock_resp)
 
-        # Make temporal store fail by closing it
+        # Make the temporal write fail. ``engine.dispose()`` does NOT block
+        # subsequent writes under SQLAlchemy 2.x (the pool recreates
+        # connections), so fail the write directly instead.
         store = get_temporal_store()
-        store.engine.dispose()
+
+        def _boom(**kwargs):
+            raise RuntimeError("temporal store down")
+
+        monkeypatch.setattr(store, "write_fact", _boom)
 
         now = datetime.now(UTC)
         hindsight_op_id, temporal_fact_id = await retain_with_dual_write(

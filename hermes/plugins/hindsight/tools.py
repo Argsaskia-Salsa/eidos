@@ -9,6 +9,7 @@ from typing import Any
 from tools.registry import tool_error
 
 from .client import HindsightClientManager
+from .lesson_gate import Lesson, LessonValidator, format_validation_result, validation_summary
 from .recall import RecallManager
 from .retain import RetainManager
 
@@ -39,6 +40,56 @@ RETAIN_SCHEMA = {
                     "('yesterday', 'last Tuesday', 'on March 3rd') so Hindsight can "
                     "anchor it on the timeline. Omit for timeless facts/preferences."
                 ),
+            },
+            "validate": {
+                "type": "boolean",
+                "description": (
+                    "Run the lesson quality gate (5 checks: grounded citations, "
+                    "falsifiability, non-triviality, consistency, actionability) "
+                    "before writing. A failed gate rejects the write and logs it "
+                    "to the rejected-lessons audit trail. Intended for lesson/"
+                    "knowledge writes; leave off for ordinary conversational facts."
+                ),
+                "default": False,
+            },
+            "citations": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    "Verifiable sources backing the content (file paths, file:line "
+                    "refs, URLs). Required by the quality gate when validate is true."
+                ),
+            },
+        },
+        "required": ["content"],
+    },
+}
+
+VALIDATE_LESSON_SCHEMA = {
+    "name": "hindsight_validate_lesson",
+    "description": (
+        "Dry-run the lesson quality gate without writing to memory. Returns a "
+        "per-check verdict (grounded citations, falsifiability, non-triviality, "
+        "consistency, actionability) plus the weighted score. Use before "
+        "hindsight_retain(validate=true) to see why a lesson would be rejected."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "content": {"type": "string", "description": "The lesson text to validate."},
+            "context": {
+                "type": "string",
+                "description": "Short label (e.g. 'task_failure', 'pattern_discovery').",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional tags recorded in the rejection audit entry.",
+            },
+            "citations": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Verifiable sources (file paths, file:line refs, URLs).",
             },
         },
         "required": ["content"],
@@ -122,7 +173,7 @@ class ToolHandler:
     def get_schemas(self) -> list[dict[str, Any]]:
         if self._get_memory_mode() == "context":
             return []
-        schemas = [RETAIN_SCHEMA, RECALL_SCHEMA, REFLECT_SCHEMA]
+        schemas = [RETAIN_SCHEMA, VALIDATE_LESSON_SCHEMA, RECALL_SCHEMA, REFLECT_SCHEMA]
         if self._get_mode() in ("cloud", "local_external"):
             schemas.append(APPLY_TEMPLATE_SCHEMA)
         return schemas
@@ -137,6 +188,7 @@ class ToolHandler:
     def handle_tool_call(self, tool_name: str, args: dict, **kwargs) -> str:
         handlers = {
             "hindsight_retain": self._tool_retain,
+            "hindsight_validate_lesson": self._tool_validate_lesson,
             "hindsight_recall": self._tool_recall,
             "hindsight_reflect": self._tool_reflect,
             "hindsight_apply_template": self._tool_apply_template,
@@ -162,6 +214,13 @@ class ToolHandler:
         merged_tags = self._retain_manager._get_retain_tags() + self._normalize_tags(args.get("tags"))
         if merged_tags:
             item["tags"] = merged_tags
+        if args.get("validate"):
+            # Lesson quality gate: opt-in write-path validation (audit #13).
+            # FAIL rejects the write and records it in the audit trail.
+            rejection = self._gate_lesson(content, context, merged_tags, args.get("citations"))
+            if rejection:
+                logger.info("hindsight_retain: rejected by lesson quality gate")
+                return rejection
         if context:
             item["context"] = context
         if args.get("occurred_at"):
@@ -169,6 +228,44 @@ class ToolHandler:
         self._retain_manager._retain_batch(item, bank_id=bank_id)
         logger.debug("Tool hindsight_retain: success")
         return "Memory stored successfully."
+
+    def _gate_lesson(
+        self,
+        content: str,
+        context: str | None,
+        tags: list[str] | None,
+        citations: list[str] | None,
+    ) -> str | None:
+        """Run the lesson gate; return a rejection message when it fails.
+
+        ``None`` means PASS (the write may proceed). Rejections are logged to
+        the rejected-lessons audit trail by the validator itself.
+        """
+        validator = LessonValidator()
+        lesson = Lesson(
+            content=content,
+            context=context or "general",
+            tags=list(tags or []),
+            citations=list(citations or []),
+        )
+        result = validator.validate(lesson)
+        if result.passed:
+            return None
+        return f"Retain rejected by the lesson quality gate.\n{validation_summary(result)}"
+
+    def _tool_validate_lesson(self, args: dict) -> dict[str, Any]:
+        """Dry-run the lesson quality gate; never writes to memory."""
+        validator = LessonValidator()
+        lesson = Lesson(
+            content=args["content"],
+            context=args.get("context") or "general",
+            tags=list(args.get("tags") or []),
+            citations=list(args.get("citations") or []),
+        )
+        result = validator.validate(lesson)
+        payload = format_validation_result(result)
+        payload["summary"] = validation_summary(result)
+        return payload
 
     def _normalize_tags(self, tags: Any) -> list[str]:
         from .settings import _normalize_retain_tags

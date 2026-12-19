@@ -86,17 +86,49 @@ Hermes Agent (turn)
 
 ## Hooks & Tools
 
-The plugin registers one hook and three tools:
+The plugin registers one hook and four tools:
 
 | Hook               | Trigger          | Description                                   |
 |--------------------|------------------|-----------------------------------------------|
 | `on_session_start` | Session boundary | Initializes provider, starts auto-recall task |
 
-| Tool                | Mode              | Description                                                    |
-|---------------------|-------------------|----------------------------------------------------------------|
-| `hindsight_retain`  | `hybrid`, `tools` | Store information with auto entity extraction; optional `tags` |
-| `hindsight_recall`  | `hybrid`, `tools` | Multi-strategy search (semantic + entity graph)                |
-| `hindsight_reflect` | `hybrid`, `tools` | Cross-memory synthesis (LLM-powered)                           |
+| Tool                       | Mode              | Description                                                    |
+|----------------------------|-------------------|----------------------------------------------------------------|
+| `hindsight_retain`         | `hybrid`, `tools` | Store information with auto entity extraction; optional `tags`, optional `validate` gate |
+| `hindsight_validate_lesson`| `hybrid`, `tools` | Dry-run the lesson quality gate (no write) — see below         |
+| `hindsight_recall`         | `hybrid`, `tools` | Multi-strategy search (semantic + entity graph)                |
+| `hindsight_reflect`        | `hybrid`, `tools` | Cross-memory synthesis (LLM-powered)                           |
+
+### Lesson Quality Gate (audit #13)
+
+`lesson_gate.py` ports the legacy `skill_validate_lesson` quality gate: five
+checks (grounded citations, falsifiability, non-triviality, consistency,
+actionability) with a weighted score and a `min_score` threshold. It prevents
+noise injection into long-term memory ("unvalidated memory writes = memory
+rot").
+
+Integration choice — **exposed as a tool + opt-in retain flag, not a blanket
+auto-gate**:
+
+- `hindsight_validate_lesson` — dry-run verdict (per-check booleans, scores,
+  warnings/errors, summary). Never writes to memory; failures are recorded in
+  the audit trail.
+- `hindsight_retain` with `"validate": true` (and `citations`) — the gate runs
+  before the write. PASS → write proceeds; FAIL → the write is rejected and
+  the lesson is logged to the rejected-lessons audit trail.
+- Automatic turn-level retains (`sync_turn`) are deliberately NOT gated:
+  raw conversational turns would never satisfy lesson criteria (citations,
+  falsifiability), so blanket gating would reject legitimate memory traffic.
+  The gate targets lesson/knowledge-style writes.
+
+Adaptations vs. the legacy module: no `SOULManager` dependency (the consistency
+check takes an optional `evolution_provider` callable and passes trivially
+without one); relative citations resolve against an injectable base dir; the
+`file:line` citation suffix is stripped before the existence check (the legacy
+prefix branch resolved it as a literal path and always scored 0.25).
+
+Rejected-lessons audit log: `$HINDSIGHT_REJECTED_LESSONS_LOG` if set, else
+`~/.hermes/logs/rejected_lessons.jsonl` (legacy location).
 
 ### Tool Payloads
 
@@ -106,7 +138,22 @@ The plugin registers one hook and three tools:
   "name": "hindsight_retain",
   "arguments": {
     "content": "string",
-    "tags": ["optional", "list", "of", "tags"]
+    "tags": ["optional", "list", "of", "tags"],
+    "validate": false,
+    "citations": ["optional", "verifiable", "sources"]
+  }
+}
+```
+
+**hindsight_validate_lesson**
+```json
+{
+  "name": "hindsight_validate_lesson",
+  "arguments": {
+    "content": "lesson text",
+    "context": "pattern_discovery",
+    "tags": ["optional"],
+    "citations": ["docs/plan.md", "src/writer.py:450", "https://example.com/r"]
   }
 }
 ```
@@ -248,29 +295,35 @@ await hindsight_reflect(question="What are the user's communication preferences?
 
 ### Running Tests
 
-```bash
-# Install dev dependencies
-uv sync
-# or
-pip install -e ".[dev]"
+The suite runs outside the Hermes runtime: `tests/conftest.py` stubs the
+Hermes core modules the plugin imports (`agent.*`, `hermes_constants`,
+`hermes_cli.*`, `hermes_time`, `utils`, `tools.registry`, `plugins.memory`).
+Use a venv that also has `pytest-asyncio` and `temporal-store` (the repo root
+`.venv` does):
 
-# Run all tests
-uv run pytest tests/ -v
+```bash
+# From the plugin directory, using the repo root venv
+/home/erika/projects/eidos/.venv/bin/python -m pytest tests/ -q
 
 # Run specific test file
-uv run pytest tests/test_provider.py -v
-
-# Coverage
-uv run pytest tests/ --cov=hindsight --cov-report=term-missing
+/home/erika/projects/eidos/.venv/bin/python -m pytest tests/test_lesson_gate.py -v
 ```
+
+`tests/test_provider.py` is a known-broken residual: it imports `FakeClient`
+and a `provider` fixture from a conftest that was never committed. Restoring
+that harness is tracked separately.
 
 ### Test Structure
 
 ```
 tests/
-├── conftest.py                 # Hermes core stubs + plugin loader
-├── test_provider.py            # Provider logic (retain/recall/reflect)
+├── conftest.py                 # Hermes core stubs (synthetic sys.modules entries)
+├── test_provider.py            # Provider logic (retain/recall/reflect) — BROKEN: missing FakeClient fixture
 ├── test_settings.py            # Config parsing & validation
+├── test_dual_write.py          # Temporal-store dual-write integration
+├── test_prediction.py          # Prediction retain/recall helpers
+├── test_lesson_gate.py         # Lesson quality gate (5 checks, audit trail)
+├── test_lesson_gate_tools.py   # Gate wiring: validate tool + retain validate flag
 └── test_local_runtime_install.py  # Embedded runtime dependency logic
 ```
 

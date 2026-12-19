@@ -9,8 +9,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-
-from .embedded import embedded
+from hindsight import embedded
 
 
 class _Recorder:
