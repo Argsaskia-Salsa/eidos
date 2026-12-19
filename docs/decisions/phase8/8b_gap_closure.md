@@ -49,7 +49,7 @@ Source: `/home/erika/projects/tmp/coupling-architecture/scripts/`. Method per ro
 |--------|----------------|------------|
 | `write_queue.py` (590, P1) | MIGRATE → temporal-store | **DELIVERED** ✅ `e8457ec` — `temporal_store/write_queue.py` + 17 tests (suite 48/48). SQLite persistence-before-queue, exponential-backoff retry, dead-letter JSONL + `backfill_dead_letter()`, `load_pending()` backlog reload, backpressure with stranded-row removal. Deviations: temporal store is PRIMARY (hindsight-only success ≠ processed — legacy "at least one sink" semantics silently lost the temporal fact); `load_pending` dedup vs in-memory queue (**fixes latent double-write bug in the reference**); ISO `occurred_at` → datetime for eidos `write_fact`; `correlation_id` stays in the queue row; paths `~/.config/eidos/{write_queue.db,dead_letter.jsonl}` with `EIDOS_*` env overrides (COUPLING_* fallback). Follow-up: hindsight plugin may adopt the queue to replace its fire-and-forget `retain_with_dual_write`. |
 | `subjectivity_report.py` (626, P2) | MIGRATE → autonomy-core/scripts | ROUTINED → t_db5e4462 |
-| `skill_validate_lesson.py` (443, P2) | MIGRATE → hermes/plugins/hindsight | ROUTINED → t_6f2c86e1 |
+| `skill_validate_lesson.py` (443, P2) | MIGRATE → hermes/plugins/hindsight | **DELIVERED** ✅ `31b205e` — `hermes/plugins/hindsight/lesson_gate.py`: 5-check quality gate (citations, falsifiability, non-triviality, consistency, actionability) + weighted score + rejected-lessons JSONL audit trail. Integration: `hindsight_validate_lesson` dry-run tool + opt-in `validate` flag on `hindsight_retain` (turn-level auto-retain deliberately NOT gated — Sheckley-1). Adaptations: SOULManager → optional `evolution_provider`; `file:line` citation bug fixed; `$HINDSIGHT_REJECTED_LESSONS_LOG` override. Also repaired the plugin test suite (was unrunnable in every venv): lost conftest stub contract recreated, dual-write fact_id/hash mixup fixed. 30 new tests, suite 55 passed. Residual: `test_provider.py` FakeClient harness never committed → follow-up card. |
 | `validation_phase_4.py` (395) + `validation_living_docs.py` (274) (P2) | MIGRATE → evals/ | ROUTINED → t_e773d3cb (card carries Sheckley-1 instruction: adapt routines to eidos-native behavior or mark frozen-with-loud-failure; paperbench precedent) |
 | `safety_monitor.py` (476, P2) | MIGRATE — verify phi_monitor/stress equivalence FIRST | **GAP CONFIRMED** → t_51b81c57 (priority 65). Verification: `phi_monitor.py` = φ computation; `stress.py` = stress channels; grep oscillation/coherence_collapse/goal_explosion/ADVISORY_ONLY across services/+shared/ → zero real hits (only vendored scipy). The external oscillation/chaos observer (T9.2) is genuinely absent. Migration must keep the observe-only boundary and wire alerts into LB-03 metrics. |
 
@@ -82,7 +82,7 @@ Source: `/home/erika/projects/tmp/coupling-architecture/scripts/`. Method per ro
 | Card | Scope | Priority |
 |------|-------|----------|
 | t_db5e4462 | subjectivity_report → autonomy-core/scripts (P2) | 60 |
-| t_6f2c86e1 | skill_validate_lesson → hermes/plugins/hindsight (P2) | 60 |
+| t_6f2c86e1 | skill_validate_lesson → hermes/plugins/hindsight (P2) | 60 ✅ DELIVERED `31b205e` |
 | t_e773d3cb | validation_phase_4 + validation_living_docs → evals/ (P2) | 60 |
 | t_51b81c57 | safety_monitor → autonomy-core (P2, gap confirmed) | 65 |
 | t_77190372 | reread/rethink → identity/scripts (P1 residual, wiki-self verify-first) | 65 |
