@@ -22,8 +22,8 @@
 | [temporal-store](#temporal-store)                         | MCP Server      | Temporal event store, SQLite index, dual-write sync          | 8888 | ✅ Active       |
 | [temporal-reconcile](#temporal-reconcile)                 | Oneshot (Timer) | Reconciliation every 6 hours                                 | —    | ✅ Timer Active |
 | [reflexd](#reflexd)                                       | Daemon          | Three-tier robot architecture, sim, reflexd                  | —    | ✅ Active       |
-| [eidos-pose-stream](#eidos-pose-stream)                   | Stream Server   | Robot pose streaming                                         | —    | ✅ Active       |
-| [eidos-led-stream](#eidos-led-stream)                     | Stream Server   | Robot LED streaming                                          | —    | ✅ Active       |
+| [eidos-pose-stream](#eidos-pose-stream)                   | Stream Server   | Robot pose streaming (systemd unit, reflexd module)          | 8774/8775 | ✅ Active — verified 2026-12-19 |
+| [eidos-led-stream](#eidos-led-stream)                     | Stream Server   | Robot LED streaming (systemd unit, reflexd module)           | 8772/8773 | ✅ Active — verified 2026-12-19 |
 | [stackchan-gateway](#stackchan-gateway)                   | MCP Gateway     | StackChan MCP gateway, connects to robot                     | —    | ✅ Active       |
 | [agent-channel](#agent-channel)                           | SSE Server      | Agent communication channel                                  | —    | ✅ Active       |
 | [apperception](#apperception)                             | MCP Server      | Apperception/consciousness processing                        | —    | ✅ Active       |
@@ -79,8 +79,8 @@
 | Service               | Description                                      |
 |-----------------------|--------------------------------------------------|
 | **reflexd**           | Three-tier architecture: planner → sim → reflexd |
-| **eidos-pose-stream** | Pose streaming for robot                         |
-| **eidos-led-stream**  | LED streaming for robot                          |
+| **eidos-pose-stream** | Pose streaming for robot — standalone systemd user service running reflexd module `reflexd.streams.pose` (ports 8774 WS / 8775 HTTP) |
+| **eidos-led-stream**  | LED streaming for robot — standalone systemd user service running reflexd module `reflexd.streams.led` (ports 8772 WS / 8773 HTTP) |
 | **stackchan-gateway** | StackChan MCP gateway service                    |
 
 ### Learning & Prediction
@@ -243,17 +243,21 @@
 
 ### eidos-pose-stream
 **Type:** Stream Server (user service, direct)  
-**File:** `~/.config/systemd/user/eidos-pose-stream.service`  
-**Module:** `reflexd.streams.pose`  
+**File:** `~/.config/systemd/user/eidos-pose-stream.service` (repo source: `services/reflexd/systemd/eidos-pose-stream.service`)  
+**Module:** `reflexd.streams.pose` — entry point `python -m reflexd.streams.pose` (`services/reflexd/reflexd/streams/pose/__main__.py` → `PoseStreamServer`)  
 **Purpose:** Robot pose streaming  
-**Dependencies:** stackchan-gateway.service
+**Ports:** 8774 (WebSocket), 8775 (HTTP) — configured in `services/reflexd/.env` (`POSE_WS_PORT`, `POSE_HTTP_PORT`)  
+**Dependencies:** stackchan-gateway.service  
+**Status:** ✅ Verified 2026-12-19 — standalone systemd user service (enabled + active, ports listening), implemented as a reflexd module; no separate service directory required.
 
 ### eidos-led-stream
 **Type:** Stream Server (user service, direct)  
-**File:** `~/.config/systemd/user/eidos-led-stream.service`  
-**Module:** `reflexd.streams.led`  
+**File:** `~/.config/systemd/user/eidos-led-stream.service` (repo source: `services/reflexd/systemd/eidos-led-stream.service`)  
+**Module:** `reflexd.streams.led` — entry point `python -m reflexd.streams.led` (`services/reflexd/reflexd/streams/led/__main__.py` → `LEDStreamServer`)  
 **Purpose:** Robot LED streaming  
-**Dependencies:** stackchan-gateway.service
+**Ports:** 8772 (WebSocket), 8773 (HTTP) — configured in `services/reflexd/.env` (`LED_WS_PORT`, `LED_HTTP_PORT`)  
+**Dependencies:** stackchan-gateway.service  
+**Status:** ✅ Verified 2026-12-19 — standalone systemd user service (enabled + active, ports listening), implemented as a reflexd module; no separate service directory required.
 
 ### stackchan-gateway
 **Type:** MCP Gateway (user service, direct)  
