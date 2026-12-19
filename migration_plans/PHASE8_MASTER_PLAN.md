@@ -19,6 +19,12 @@
 
 **Production Launch: BLOCKED** on 3 Launch Blockers (LB-01, LB-02, LB-03).
 
+**Captain Decisions (2026-12-18 22:20 EET):**
+- ✅ **Reward Model:** Embed in `predict-learn` (Decision 1, Option B)
+- ✅ **Governance Modules:** Migrate `composition_validator.py` + `contract_loader.py` (Decision 2)
+- ✅ **Launch Criteria:** Approved — LB-01/02/03 + OP-04/05/07 (Decision 3)
+- ✅ **Resource Allocation:** Parallel execution approved (Decision 4)
+
 **Phase 8 Scope:** 4 sub-phases over 6+ weeks
 - **Phase 8A:** Operational Hardening — Launch Unblock (Week 1-2)
 - **Phase 8B:** Gap Closure — Structural Completion (Week 2-4)
@@ -58,8 +64,8 @@
 | **P0/P1 Scripts Migration (11)** | Pixie | Phase 8A | All CLI/tools integrated + tested in target services | C: Real Snark (28 scripts real). S1: Daemon entry, config validation = Watchbird risks. S2: CLI as tool in service |
 | **Harness2 → `evals/`** | Pixie | — | Runnable via `uv run -m harness2.executor` | C: Real Snark (eval infra exists). S1: Not in services (correct). S2: Evals separate from runtime |
 | **Core Modules Audit (30+)** | Pixie | — | Decision doc at `docs/decisions/phase8/core_modules_audit.md` | C: Real Snark (each module real). S1: Duplicate check prevents bloat. S2: Assign to service or deprecate |
-| **Governance Missing Modules** | Pixie | Captain Decision #2 | Migrated or confirmed replaced by AutonomyConfig | C: Real Snark (2 modules missing). S1: If not replaced → Watchbird. S2: ContractValidator covers composition? |
-| **Reward Model Decision** | Pixie | Captain Decision #1 | Service created or embedded in predict-learn | C: Real Snark (4 modules exist). S1: Coupling to ForwardModel = architectural choice. S2: Embed vs separate = synergy check |
+| **Governance Missing Modules** | Pixie | Captain Decision #2 | `composition_validator.py` + `contract_loader.py` migrated (replacement by AutonomyConfig/ContractValidator NOT confirmed sufficient) | C: Real Snark (2 modules missing). S1: If not migrated → Watchbird. S2: Captain defined scope; Pixie migrates |
+| **Reward Model Decision** | Pixie | Captain Decision #1 | Reward model embedded in `predict-learn`; shared ForwardModel/ContinualLearning context; training/inference coupling accepted | C: Real Snark (4 modules exist). S1: Coupling = architectural choice. S2: Embed = synergy for tick-loop feedback |
 
 **Scripts Priority Mapping (from Pixie Audit):**
 
@@ -78,6 +84,8 @@
 | **P1** | `smoke_b12.py` | CI/smoke tests | CI gate |
 
 **Captain Go/No-Go:** Phase 8B complete → Phase 8C start
+- Reward Model: **Embed in `predict-learn`** (Decision 1 ✅)
+- Governance: **Migrate `composition_validator.py` + `contract_loader.py`** (Decision 2 ✅)
 
 ---
 
@@ -152,14 +160,14 @@ graph TD
 | R-02 | CRITICAL | Approval flow incomplete | Pixie (LB-02) | 8A | 🔴 Open |
 | R-03 | CRITICAL | No observability stack | Pixie/Platform (LB-03) | 8A | 🔴 Open |
 | R-04 | HIGH | 28 scripts unmapped | Pixie (Scripts) | 8B | 🔴 Open |
-| R-05 | HIGH | 2 governance modules missing | Pixie (Governance) | 8B | 🔴 Open |
+| R-05 | HIGH | 2 governance modules missing | Pixie (Governance) | 8B | 🟡 **Migrate confirmed** (Decision 2) |
 | R-06 | HIGH | No runbooks | Honoka (Runbooks) | 8A | 🔴 Open |
 | R-07 | HIGH | No backup/rotation | Honoka (Backup) | 8A | 🔴 Open |
 | R-08 | MEDIUM | 30+ core modules unaudited | Pixie (Core Audit) | 8B | 🔴 Open |
 | R-09 | MEDIUM | GenerativeCore no circuit breaker | Pixie (Circuit Breaker) | 8C | 🔴 Open |
 | R-10 | MEDIUM | Harness2/eval not in eidos/evals | Pixie (Harness2) | 8B | 🔴 Open |
 | R-11 | MEDIUM | Cron health not monitored | Honoka (Cron Monitor) | 8A | 🔴 Open |
-| R-12 | MEDIUM | Reward Model Surgery unmapped | Pixie (Reward Model) | 8B | 🔴 Open |
+| R-12 | MEDIUM | Reward Model Surgery unmapped | Pixie (Reward Model) | 8B | 🟡 **Embed in predict-learn** (Decision 1) |
 | R-13 | LOW | LLM Gateway no fallback | Pixie (Fallback) | 8C | 🔴 Open |
 | R-14 | LOW | Stress history not persisted | Pixie (Stress History) | 8C | 🔴 Open |
 | R-15 | LOW | Config Python modules unverified | Pixie (Core Audit) | 8B | 🔴 Open |
@@ -201,15 +209,16 @@ owner: <Pixie/Honoka/Platform>
 
 ### Phase 8A Go/No-Go
 - [ ] LB-01: Config Validation CLI + ExecStartPre
-- [ ] LB-02: Approval Flow Complete (CLI + Hermes bridge + notification + cache)
+- [ ] LB-02: Approval Flow Complete (CLI + Hermes bridge + notification + gate cache)
 - [ ] LB-03: Prometheus exporters + 3 critical alerts + dashboard
-- [ ] Runbooks: 5 services written and reviewed
-- [ ] Backup Rotation: 4 state files, 7-day, restore tested
-- [ ] Cron Health Monitor: Active and alerting
+- [ ] Runbooks: 5 services written and reviewed (OP-04) — **Launch-blocking** (Decision 3 ✅)
+- [ ] Backup Rotation: 4 state files, 7-day, restore tested (OP-05) — **Launch-blocking** (Decision 3 ✅)
+- [ ] Cron Health Monitor: Active and alerting (OP-07) — **Launch-blocking** (Decision 3 ✅)
 
 **Captain Decision:** ☐ GO / ☐ NO-GO / ☐ CONDITIONAL
 **Date:** ___________
 **Notes:** ___________
+**Decision Reference:** [01-captain-decisions.md Decision 3](docs/decisions/phase8/01-captain-decisions.md#decision-3-production-launch-criteria--define-done)
 
 ---
 
@@ -217,12 +226,13 @@ owner: <Pixie/Honoka/Platform>
 - [ ] All 11 P0/P1 scripts migrated and tested
 - [ ] Harness2 → `evals/` runnable
 - [ ] Core modules audit complete with decisions
-- [ ] Governance missing modules resolved
-- [ ] Reward Model decision implemented
+- [ ] Governance missing modules resolved → **Migrate `composition_validator.py` + `contract_loader.py`** (Decision 2 ✅)
+- [ ] Reward Model decision implemented → **Embed in `predict-learn`** (Decision 1 ✅)
 
 **Captain Decision:** ☐ GO / ☐ NO-GO / ☐ CONDITIONAL
 **Date:** ___________
 **Notes:** ___________
+**Decision References:** [Decision 1](docs/decisions/phase8/01-captain-decisions.md#decision-1-reward-model-surgery--separate-service-vs-embed), [Decision 2](docs/decisions/phase8/01-captain-decisions.md#decision-2-governance-missing-modules--migrate-or-confirm-replaced)
 
 ---
 
@@ -237,6 +247,7 @@ owner: <Pixie/Honoka/Platform>
 **Captain Decision:** ☐ GO / ☐ NO-GO / ☐ CONDITIONAL
 **Date:** ___________
 **Notes:** ___________
+**Decision Reference:** [Decision 4](docs/decisions/phase8/01-captain-decisions.md#decision-4-phase-8-resource-allocation) — Parallel execution confirmed
 
 ---
 
@@ -249,6 +260,7 @@ owner: <Pixie/Honoka/Platform>
 **Captain Decision:** ☐ GO / ☐ NO-GO / ☐ CONDITIONAL
 **Date:** ___________
 **Notes:** ___________
+**Decision Reference:** [Decision 4](docs/decisions/phase8/01-captain-decisions.md#decision-4-phase-8-resource-allocation) — Track owners confirmed
 
 ---
 
@@ -269,18 +281,20 @@ owner: <Pixie/Honoka/Platform>
 
 ## 11. Resource Allocation
 
+**Captain Decision 4 (2026-12-18):** ✅ **Parallel execution approved** — Track owners per table below.
+
 | Track | Services | Owner | Capacity |
 |-------|----------|-------|----------|
-| **Autonomy-core** | LB-01, LB-02, LB-03 exporters, Circuit Breaker, Stress History, Fallback | Pixie | Primary |
+| **Autonomy-core** | LB-01, LB-02, LB-03 exporters, Circuit Breaker, Stress History, LLM Fallback | Pixie | Primary |
 | **Identity** | Dream cycle, Voice safety, PRERS, SOUL backup, Scripts (apply_counterfactual, pre_session_inject, update_soul_md, reread/rethink) | Pixie | Secondary |
 | **Platform/Infra** | Prometheus, Alertmanager, Grafana, Backup cron, Cron monitor, Distributed tracing, SLO/SLI | Platform | Dedicated |
 | **Evals** | Harness2, PaperBench, A7/B11 runners | Pixie | As-needed |
-| **Predict-learn** | Reward Model (per Captain decision), Forward model improvements | Pixie | Post-decision |
+| **Predict-learn** | **Reward Model (embed per Decision 1)**, Forward model improvements | Pixie | Post-decision |
 
 **Escalation Triggers (Pull Captain In):**
 1. Any launch blocker exceeds 5 days without visible progress
 2. Architectural decision not in Captain Decisions doc (Reward Model, Governance)
-3. Cross-service regression detected (test_shared_type_guard.py fails)
+3. Cross-service regression detected (`test_shared_type_guard.py` fails)
 4. Three-Filter check fails on any epic (document and escalate)
 5. Resource conflict between parallel tracks (Pixie capacity)
 

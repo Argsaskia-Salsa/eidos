@@ -63,7 +63,7 @@ stat -c %y ~/.local/share/prers/baseline_state.json      # recently mtime'd
 - Related runbooks: `identity-runbook.md` (voice staleness depends on baseline freshness)
 - Alert: `PRERSBaselineFailure` (`platform/prometheus/alerts.yml`, 2h threshold, for: 10m)
 
-## Honoka Validation (2026-12-18)
+## Honoka Validation (2026-12-19, re-verified)
 
 - `GET :8795/health` → HTTP 500 (live degraded consumer — matches "consumer down" symptom) ⚠️
 - `prers-baseline.timer` last fired 5 days ago, no next run scheduled (silent) ⚠️

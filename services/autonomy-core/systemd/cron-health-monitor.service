@@ -1,5 +1,5 @@
 [Unit]
-Description=Eidos Cron Health Monitor (cron_job_health exporter)
+Description=Eidos Cron Health Monitor (cron_job_health exporter, Phase 8A)
 Documentation=https://github.com/eidos/eidos
 After=network.target
 

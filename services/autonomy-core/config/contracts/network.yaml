@@ -3,7 +3,6 @@ description: Network communication subsystem
 tools:
 - http_request
 - web_search
-- git_push
 invariants:
 - domain_allowlist_enforced
 - localhost_blocked

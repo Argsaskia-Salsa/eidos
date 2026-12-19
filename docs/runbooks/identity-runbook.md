@@ -33,7 +33,7 @@ ls -l ~/.config/eidos/identity/SOUL.md                 # present, non-empty
 tail -n 3 ~/.config/eidos/identity/dream_cycle_history.jsonl
 ```
 
-Honoka-validated 2026-12-18: `/health` healthy ✅; SOUL.md present ✅; backups dir present with SOUL.md.20261218 ✅.
+Honoka-validated 2026-12-19 (re-verified): `/health` healthy ✅; SOUL.md present ✅; backups dir present with SOUL.md.20261218 ✅.
 
 ## Common Failures
 

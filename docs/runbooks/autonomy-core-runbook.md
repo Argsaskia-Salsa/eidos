@@ -46,7 +46,7 @@ systemctl --user is-active autonomy-core-simple        # active
 ```
 
 Expected: tick counter increasing, `eidos_autonomy_tick_stress` present, process memory > 0.
-Honoka-validated 2026-12-18: `/health` healthy; `eidos_autonomy_tick_total{service="autonomy-core"} 24159.0` and rising ✅.
+Honoka-validated 2026-12-19 (re-verified): `/health` healthy; `eidos_autonomy_tick_total{service="autonomy-core"} 25532.0` and rising ✅.
 
 ## Common Failures
 
@@ -74,7 +74,7 @@ Honoka-validated 2026-12-18: `/health` healthy; `eidos_autonomy_tick_total{servi
 - Related runbooks: `identity-runbook.md`, `prers-service-runbook.md`, `dream-cycle-runbook.md`
 - Alert: `AutonomyCoreTickFailure` — `rate(eidos_autonomy_tick_failure_total[5m]) > 0.01` for 5m — `platform/prometheus/alerts.yml`
 
-## Honoka Validation (2026-12-18)
+## Honoka Validation (2026-12-19, re-verified)
 
 - `GET :9090/health` → healthy ✅
 - `GET :9090/metrics` → tick counter serving and increasing ✅

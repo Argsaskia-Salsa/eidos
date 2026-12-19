@@ -59,7 +59,7 @@ curl -s --max-time 5 http://127.0.0.1:9090/metrics | grep eidos_llm_
 - Related runbooks: `autonomy-core-runbook.md` (LLM gateway feeds autonomy via MCP), `dream-cycle-runbook.md` (voice/LLM in REM)
 - Metrics: `eidos_llm_*` on `:9090/metrics`; alert rules: `platform/prometheus/alerts.yml`
 
-## Honoka Validation (2026-12-18)
+## Honoka Validation (2026-12-19, re-verified)
 
 - `GET :8768/health` → healthy ✅
 - `POST :8768/v1/chat/completions` → HTTP 404 "Not Found" — route not served; possible live routing misconfiguration ⚠️ (investigate routing config before declaring a provider down)

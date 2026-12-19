@@ -13,14 +13,14 @@ health_checks:
 - remote_reachable
 - credentials_valid
 resource_limits:
-  max_concurrent: 2
+  max_concurrent: 3
   max_duration_seconds: 30
 coupling_gates:
   allowed:
   - strategic_A_W
   - tactical_A_W
+  - exploratory_A_W
   blocked:
   - ethical_A_O
   - pattern_A_W
-  - exploratory_A_W
 approval_required: true

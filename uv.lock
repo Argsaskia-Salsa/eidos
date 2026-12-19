@@ -783,6 +783,7 @@ dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "portalocker" },
+    { name = "prometheus-client" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "tenacity" },
@@ -806,6 +807,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "numpy" },
     { name = "portalocker" },
+    { name = "prometheus-client", specifier = ">=0.26.0" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-asyncio", marker = "extra == 'dev'" },
     { name = "pytest-mock", marker = "extra == 'dev'" },
@@ -891,6 +893,7 @@ source = { virtual = "services/eidos-gateway" }
 dependencies = [
     { name = "aiohttp" },
     { name = "eidos-shared" },
+    { name = "prometheus-client" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
@@ -910,6 +913,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.9" },
     { name = "eidos-shared", editable = "shared" },
     { name = "mypy", marker = "extra == 'dev'" },
+    { name = "prometheus-client", specifier = ">=0.26.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'" },
@@ -1340,7 +1344,7 @@ dev = [
 
 [[package]]
 name = "hermes-plugin-hindsight"
-version = "1.0.1"
+version = "1.1.0"
 source = { virtual = "hermes/plugins/hindsight" }
 dependencies = [
     { name = "hindsight-client" },
@@ -2727,6 +2731,7 @@ dependencies = [
     { name = "mcp" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "prometheus-client" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
@@ -2737,6 +2742,7 @@ requires-dist = [
     { name = "eidos-shared", editable = "shared" },
     { name = "mcp", specifier = "<2" },
     { name = "numpy", specifier = ">=1.24" },
+    { name = "prometheus-client", specifier = ">=0.26.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.0" },
     { name = "pyyaml", specifier = ">=6.0" },
@@ -3918,6 +3924,7 @@ source = { editable = "services/temporal-store" }
 dependencies = [
     { name = "aiosqlite" },
     { name = "eidos-shared" },
+    { name = "prometheus-client" },
     { name = "pyyaml" },
     { name = "sqlalchemy" },
 ]
@@ -3936,6 +3943,7 @@ requires-dist = [
     { name = "aiosqlite" },
     { name = "eidos-shared", editable = "shared" },
     { name = "mypy", marker = "extra == 'dev'" },
+    { name = "prometheus-client", specifier = ">=0.26.0" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-asyncio", marker = "extra == 'dev'" },
     { name = "pytest-mock", marker = "extra == 'dev'" },
