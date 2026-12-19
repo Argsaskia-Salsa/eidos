@@ -69,21 +69,17 @@ class TestRealContractsDir:
         assert errors == []
         assert report.contracts_checked == 5
 
-    def test_real_dir_surfaces_the_genuine_git_network_conflict(self, cli):
-        """The migration must find real defects, not just run cleanly.
+    def test_real_dir_is_clean_after_git_network_resolution(self, cli):
+        """The real contract set must validate clean after the resolution.
 
-        ``git_push`` is declared in both git.yaml and network.yaml with
-        different approval requirements — a genuine composition conflict.
+        The former ``git_push`` approval conflict between git.yaml and
+        network.yaml is resolved: ``git_push`` now belongs solely to
+        git.yaml (single owner), so no approval or resource conflicts
+        may surface over the deployed set.
         """
-        report, _errors = cli.validate_composition_dir(REAL_CONTRACTS_DIR)
-        approval = [
-            i for i in report.issues if i.issue_type.value == "approval_conflict"
-        ]
-        assert approval, "expected the git/network git_push approval conflict"
-        assert set(approval[0].contracts_involved) == {
-            "subsystem_git",
-            "subsystem_network",
-        }
+        report, errors = cli.validate_composition_dir(REAL_CONTRACTS_DIR)
+        assert errors == []
+        assert report.issues == []
 
     def test_real_dir_does_not_cross_flag_unrelated_subsystems(self, cli):
         report, _errors = cli.validate_composition_dir(REAL_CONTRACTS_DIR)
@@ -91,9 +87,9 @@ class TestRealContractsDir:
             involved = set(issue.contracts_involved)
             assert not ("subsystem_terminal" in involved and "subsystem_llm" in involved)
 
-    def test_real_dir_exit_code_is_one_on_errors(self, cli):
-        # The git/network approval conflict is an ERROR-severity issue.
-        assert cli.main(["--contracts-dir", str(REAL_CONTRACTS_DIR), "--json"]) == 1
+    def test_real_dir_exit_code_is_zero_on_clean_set(self, cli):
+        # After the git/network resolution the real contract set is clean.
+        assert cli.main(["--contracts-dir", str(REAL_CONTRACTS_DIR), "--json"]) == 0
 
 
 # ============================================================================
@@ -307,7 +303,7 @@ class TestStandaloneExecution:
             cwd=str(SERVICE_ROOT),
             timeout=60,
         )
-        # The real contract set has a genuine ERROR-severity conflict.
-        assert result.returncode == 1, result.stderr
+        # The real contract set validates clean after the git/network resolution.
+        assert result.returncode == 0, result.stderr
         payload = json.loads(result.stdout)
         assert payload["contracts_checked"] == 5

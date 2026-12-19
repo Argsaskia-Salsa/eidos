@@ -465,9 +465,9 @@ class TestRealEidosContracts:
     def test_real_subsystem_conflicts_are_only_genuinely_shared_tools(self):
         """D5 in production: unrelated subsystems are never cross-flagged.
 
-        ``git_push`` is declared in both git.yaml and network.yaml with
-        different ``max_concurrent`` values — a legitimate conflict the
-        validator must surface. terminal/llm/file_ops share no tool with
+        The former ``git_push`` dual declaration in git.yaml and network.yaml
+        is resolved (git.yaml sole owner), so no resource conflicts remain
+        among real subsystem pairs. terminal/llm/file_ops share no tool with
         anything and must stay silent.
         """
         registry = ActionContractRegistry()
