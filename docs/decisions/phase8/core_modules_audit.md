@@ -33,7 +33,7 @@ For each module in coupling-architecture root:
 | 8 | `llm_gateway.py` | 725 | ✅ Replaced | **DEPRECATE** | — | Hermes LLM Gateway (port 8768) + `eidos-gateway` service own routing/circuit-breaker/fallback. S2: gateway is infrastructure, not a service library. |
 | 9 | `label_ui.py` | 133 | ❌ Gap | **DEFER** | evals/ | T10.3 weekly goal-labeling UI (criterion-validity study). Experiment infra, not runtime → evals track when annotation study resumes. |
 | 10 | `outcome_ledger.py` | 600 | ✅ DUPLICATE | **DEPRECATE** | — | Same-name module in `autonomy_core/outcome_ledger.py` (Phase 7, Epic 7.6; `26b8265`). `PredictedOutcome`/`MeasuredOutcome`/`OutcomeComparison` all present. |
-| 11 | `reward_model.py` | 542 | ❌ Captain-gated | **DEFER** | Captain Decision #1 | Reward Model Surgery (3 heads: Subjectivity/ConflictNavigation/Viability). Architecture choice (separate service vs embed in predict-learn vs evals) awaits Captain — tracked in t_00b40575 (blocked, needs_input). S2: human=driver decides coupling. |
+| 11 | `reward_model.py` | 542 | ✅ Migrated | **EMBEDDED (Option B)** | predict-learn | Captain Decision #1 (2026-12-18): `reward_model_surgery/` (4 modules) + `reward_model.py` embedded as the `predict_learn.reward_model` package (surgery heads, multitask loss + PCGrad, `RewardModelSurgery`, frozen-backbone runtime model, training CLI, ONNX export, 53-dim surface adapter). 72 tests TDD. S2: **OFFLINE EVAL ONLY** — reward signal deliberately NOT wired into ActivateStep; feedback path pending Captain confirmation (decision factor 4 unresolved). Card t_b4c611e5. |
 | 12 | `safety_monitor.py` | 476 | ⚠️ Partial | **MIGRATE** (verify first) | autonomy-core | System-level oscillation/chaos detector (T9.2) — distinct from `identity/voice_safety.py` (voice layer, `SafetyLevel` migrated). autonomy-core `stress.py`/`phi_monitor.py` cover stress, not system oscillation alerts. 8B: verify `phi_monitor`/`stress` equivalence; if gap → migrate as P2. |
 | 13 | `skill_validate_lesson.py` | 443 | ❌ Gap | **MIGRATE** | hermes/plugins/hindsight | `LessonValidator`/`validate_lesson` (quality gate for Hindsight memory writes) absent from eidos. Hindsight is a Hermes plugin → gate belongs there (consistent with P2 `debug_hindsight_async.py` mapping). S1: unvalidated memory writes = memory rot. |
 | 14 | `state_store.py` | 992 | ✅ Replaced | **DEPRECATE** | — | SQLite WAL StateStore → temporal-store (episodic, `store.py`+`reconcile.py`) + Hindsight (semantic). Confirmed in audit template. |
@@ -100,7 +100,7 @@ For each module in coupling-architecture root:
 1. ~~Pixie audits each module~~ ✅ Done (this document).
 2. MIGRATE decisions feed the **Phase 8B card** (scripts + harness2 + module migrations) — gated on Captain 8A Go/No-Go per PHASE8_MASTER_PLAN §2.
 3. Equivalence checks (4× PRERS/embedding/coupling) ride along with 8B verification (Honoka t_8a7442c2).
-4. Captain Decision #1 (reward_model) and #2 (governance modules) unblock the remaining 2 DEFER entries — tracked in t_00b40575.
+4. Captain Decision #1 (reward_model) ✅ IMPLEMENTED — embedded in predict-learn as `predict_learn.reward_model` (card t_b4c611e5; offline eval only, ActivateStep feedback path pending Captain). Captain Decision #2 (governance modules) remains open — tracked in t_00b40575.
 
 ---
 
