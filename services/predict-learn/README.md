@@ -3,6 +3,45 @@
 Eidos Predict-Learn Service: Forward Model + Preventive Branching + Acceptor
 Comparator.
 
+## Deployment
+
+Source of truth: `docs/port_audit.json` (c0a7c53), live re-verified in
+`docs/VERIFICATION_REPORT.md` (snapshot 2026-12-19T17:38+02:00).
+
+- **Entry point:** `python -m predict_learn.mcp_server`
+- **Port:** 8781 (MCP, configured). Read from env key `MCP_HTTP_PORT`
+  (`mcp_server.py:346`, default `8781`).
+  - ⚠️ `.env` carries `MCP_PORT=8781` — a **dead key**: the code reads
+    `MCP_HTTP_PORT`, and the unit has no `EnvironmentFile`, so the effective
+    value is the code default 8781. Same number, mismatched key — fix the key
+    before relying on `.env` for this service.
+- **systemd:** `predict-learn.service` (`Type=simple`, no
+  `EnvironmentFile`), installed directly in `~/.config/systemd/user/`.
+- **Live state (snapshot 2026-12-19):** 🔴 **CRASH LOOP** —
+  `activating/auto-restart`, NRestarts=131764 (~+240 restarts/hour). Port
+  8781 holds **no stable bind**. The panel must surface this service as
+  *down/crash-loop*, not as *missing port*. Fixing the crash is the
+  highest-priority operational follow-up from the port audit.
+
+### Panel endpoints (intended, from code)
+
+The server is an aiohttp app with the shared `add_metrics_routes`
+composition, so when running it exposes:
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/health`, `/ready`, `/live` | GET | health probes |
+| `/metrics` | GET | Prometheus metrics (service label `predict-learn`) |
+| `/events/stream` | WebSocket | event stream (panel-readable) |
+| `/tests/debug` | GET | debug UI static route (when `tests/debug` exists) |
+
+Note: the HTTP app does **not** mount an `/mcp` route — the FastMCP tool
+surface (`FastMCP("predict-learn")`) is defined in the module, but
+`create_app()` serves only the routes above.
+
+None of these are probeable right now — the service never holds a stable
+bind while crash-looping.
+
 ## Modules
 
 | Module | Role |
