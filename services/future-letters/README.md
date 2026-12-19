@@ -23,8 +23,13 @@ Port `8783` is the legacy argparse default and has **no owner** — it must
 not be probed or used. The deployed services bind `8786` (MCP) and
 `8784` (monitor) exclusively.
 
-Service-local `.env` (not committed): `MCP_PORT=8786`,
-`HTTP_MONITOR_PORT=8784`.
+Config: `FutureLettersConfig` (pydantic-settings) reads only
+`FUTURE_LETTERS_`-prefixed variables (e.g. `FUTURE_LETTERS_WINDOW_MINUTES`)
+from the service-local `.env` — git-ignored, never committed; committed
+template: `.env.example`. The template lists `MCP_PORT` /
+`HTTP_MONITOR_PORT`, but no code path consumes them: runtime ports are
+fixed by the systemd `ExecStart` (`--port 8786` for MCP) and the
+monitor's code default (8784).
 
 ## Ports
 
