@@ -1,0 +1,337 @@
+{
+  "audit": "Eidos service port audit — ground truth for all later fixes",
+  "task_id": "t_5f31e33c",
+  "generated_at": "2026-12-19T17:15:30+02:00",
+  "generated_by": "pixie (kanban run 538)",
+  "method": {
+    "primary_sources": [
+      "services/*/.env",
+      "services/*/pyproject.toml",
+      "services/*/systemd/*.service"
+    ],
+    "reference_sources": [
+      "services/*/.env.example (template reference only)",
+      "services/*/config.yaml (corroboration)",
+      "service source code (defaults and env-key reads, to determine which .env keys are actually consumed)",
+      "installed systemd user units in ~/.config/systemd/user/"
+    ],
+    "live_cross_check": "ss -tlnp + lsof + /proc/<pid>/cmdline snapshot at generation time; every reported port was cross-verified against a live listener where a process was running",
+    "pyproject_toml_findings": "No service pyproject.toml contains any port directive (matches were dependency names like portalocker and pytest markers only)"
+  },
+
+  "service_ports": {
+    "agent-channel": 8769,
+    "apperception": 8780,
+    "autonomy-core": 8788,
+    "curiosity": 8790,
+    "eidos-gateway": 8768,
+    "future-letters": 8786,
+    "generative-fs": 8797,
+    "identity": 8785,
+    "predict-learn": 8781,
+    "prers-service": 8795,
+    "reflexd": 8770,
+    "stackchan-gateway": 8767,
+    "temporal-store": 8782
+  },
+
+  "services_without_port": [
+    "time-service"
+  ],
+  "services_without_port_note": "time-service has no port in .env, .env.example, pyproject.toml, or its systemd unit; its code is a file-based daemon (NTP sync -> state files, no HTTP listener) and no listener was observed live. This is by design, not a misconfiguration.",
+
+  "services_without_env_file": [
+    "generative-fs",
+    "prers-service"
+  ],
+  "services_without_env_file_note": "Neither directory contains a .env (only .env.example). Their ports are still determined: code defaults (GENFS_ port=8797, PRERS_ port=8795/dashboard=8796) match .env.example and were confirmed by live listeners (8797, 8795).",
+
+  "details": {
+    "agent-channel": {
+      "primary_port": 8769,
+      "all_ports": { "sse_server": 8769 },
+      "env": { "AGENT_CHANNEL_PORT": "8769", "AGENT_CHANNEL_HOST": "0.0.0.0" },
+      "systemd": { "unit": "agent-channel.service", "exec": "-m agent_channel.server", "environment_file": "own .env", "state": "active running" },
+      "code": { "default_port": 8769, "env_prefix": "AGENT_CHANNEL_", "reads_env_key": true },
+      "live": { "port": 8769, "pid": 1896 },
+      "verdict": "consistent: .env == code default == live listener"
+    },
+    "apperception": {
+      "primary_port": 8780,
+      "all_ports": { "mcp": 8780 },
+      "env": { "MCP_PORT": "8780" },
+      "systemd": { "unit": "apperception.service", "exec": "-m apperception.mcp_server", "environment_file": "none", "state": "active running" },
+      "code": { "default_port": 8780, "note": "port hardcoded in uvicorn.run (mcp_server.py:209); .env MCP_PORT is not read by the unit (no EnvironmentFile) nor by code, but the values agree" },
+      "live": { "port": 8780, "pid": 1897 },
+      "verdict": "consistent: .env == code default == live listener"
+    },
+    "autonomy-core": {
+      "primary_port": 8788,
+      "all_ports": {
+        "monitor_ws": 8788,
+        "monitor_http": 8789,
+        "prometheus_metrics": 9090,
+        "cron_health_monitor_metrics": 9092
+      },
+      "env": {
+        "MONITOR_PORT": "8788 (DEAD KEY — config requires AUTONOMY_ prefix; .env.example documents this explicitly; config.yaml supplies monitor_port: 8788 anyway)",
+        "HINDSIGHT_URL": "http://localhost:8783 (STALE — hindsight is 8888; 8783 is future-letters' legacy code default)",
+        "duplicate_keys": "LLM_GATEWAY_URL (lines 7, 18) and CURIOSITY_MCP_URL (lines 14, 36) duplicated with identical values"
+      },
+      "systemd": {
+        "repo_unit": "services/autonomy-core/systemd/autonomy-core.service — NOT FOUND on host",
+        "live_unit": "~/.config/systemd/user/autonomy-core-simple.service (same ExecStart -m autonomy_core), active running",
+        "sub_units": "cron-health-monitor.service (ExecStart --metrics-port 9092, active), autonomy-core.timer, prers-baseline.service (--daemon), psychometric-validation.*"
+      },
+      "code": { "monitor_port_default": 8783, "metrics_port_default": 9090, "env_prefix": "AUTONOMY_", "monitor_http_binds": "monitor_port + 1 (tick.py:536)" },
+      "config_yaml": { "monitor_port": 8788, "metrics_port": 9090 },
+      "live": { "ports": [8788, 8789, 9090], "pid": 1898, "cron_health_monitor": { "port": 9092, "pid": 509156 } },
+      "verdict": "live 8788/8789/9090 == config.yaml; .env MONITOR_PORT is a dead key but value-consistent; repo unit name drifted from installed autonomy-core-simple.service"
+    },
+    "curiosity": {
+      "primary_port": 8790,
+      "all_ports": { "mcp": 8790, "monitor_http": 8791 },
+      "env": {
+        "MCP_HTTP_PORT": "8768 (DEAD KEY — config uses CURIOSITY_ prefix and fields mcp_port/monitor_port; 8768 is eidos-gateway's live port; stale/misleading)",
+        "MCP_HTTP_HOST": "127.0.0.1 (same dead family)"
+      },
+      "env_example": { "MCP_PORT": "8790 (matches reality)" },
+      "systemd": { "units": "curiosity-daemon.service (active, -m curiosity.daemon), curiosity-monitor.service (active, -m curiosity.monitor); repo curiosity.service not loaded on host", "environment_file": "none" },
+      "code": { "mcp_port_default": 8790, "monitor_port_default": 8791, "env_prefix": "CURIOSITY_" },
+      "config_yaml": { "mcp_port": 8790 },
+      "live": { "mcp": { "port": 8790, "pid": 394331, "bind": "127.0.0.1" }, "monitor": { "port": 8791, "pid": 988559 } },
+      "verdict": "actual = 8790/8791 (config.yaml + code + live agree); .env MCP_HTTP_PORT=8768 is stale and must not be trusted"
+    },
+    "eidos-gateway": {
+      "primary_port": 8768,
+      "all_ports": { "mcp_http": 8768 },
+      "env": { "MCP_HTTP_PORT": "8768", "MCP_HTTP_HOST": "127.0.0.1" },
+      "systemd": { "repo_unit": "NONE — services/eidos-gateway/ has no systemd/ directory", "live_unit": "~/.config/systemd/user/eidos-gateway.service (EnvironmentFile=own .env), active running" },
+      "code": { "default_port": 8768, "note": "run_mcp_server(port: int = 8768) in src/gateway/mcp_server.py:169" },
+      "live": { "port": 8768, "pid": 1456118, "cmd": "-m gateway.mcp_server" },
+      "verdict": "consistent: .env == code default == live listener. MISSING from architecture.md Service Ports table; that table's 'gateway (LLM WS) 8765 / gateway (LLM MCP) 8767' rows actually describe stackchan-gateway's ports."
+    },
+    "future-letters": {
+      "primary_port": 8786,
+      "all_ports": { "mcp": 8786, "monitor_http": 8784 },
+      "env": { "MCP_PORT": "8786", "HTTP_MONITOR_PORT": "8784" },
+      "systemd": {
+        "main": "future-letters.service — ExecStart passes EXPLICIT --port 8786 (overrides code default); active running",
+        "monitor": "future-letters-monitor.service (-m future_letters.http_monitor), active running",
+        "others": "future-letters-cron.service + .timer, future-letters-pre-session.service (oneshots, no ports)"
+      },
+      "code": { "port_arg_default": 8783, "note": "mcp_server.py:182 default=8783 is overridden by the systemd unit and superseded by .env; 8783 survives only in stale docs/clients" },
+      "live": { "mcp": { "port": 8786, "pid": 1902, "bind": "127.0.0.1", "cmd_contains": "--port 8786" }, "monitor": { "port": 8784, "pid": 1903 } },
+      "verdict": "RESOLVES known conflict #1: actual = 8786 (systemd explicit + .env + live all agree). architecture.md's 8783 is wrong. service_catalog.md's 8786 is right, but its future-letters-monitor=8786 is wrong (monitor is 8784)."
+    },
+    "generative-fs": {
+      "primary_port": 8797,
+      "all_ports": { "mcp_http": 8797 },
+      "env": "NO .env FILE (only .env.example with GENFS_PORT=8797)",
+      "systemd": { "unit": "generative-fs.service (-m generative_fs.main), active running", "environment_file": "none" },
+      "code": { "port_default": 8797, "env_prefix": "GENFS_", "note": "uvicorn.run(port=config.port)" },
+      "live": { "port": 8797, "pid": 1072557 },
+      "verdict": "actual = 8797 via code default (no .env to configure it); live-confirmed. service_catalog.md leaves its port blank."
+    },
+    "identity": {
+      "primary_port": 8785,
+      "all_ports": { "mcp": 8785, "monitor_http": 8776 },
+      "env": { "IDENTITY_MCP_PORT": "8785", "HTTP_MONITOR_PORT": "8776", "HINDSIGHT_URL": "http://localhost:8888 (correct client ref)", "LLM_GATEWAY_URL": "http://localhost:8768/mcp (correct)" },
+      "systemd": {
+        "main": "identity.service (-m identity.mcp_server), active running — ANOMALY: EnvironmentFile points at services/eidos-gateway/.env, not identity/.env",
+        "monitor": "identity-monitor.service (-m identity.http_monitor), active running",
+        "others": "dream-cycle.service/.timer, identity-crystallization.service/.timer (oneshots, no ports)"
+      },
+      "code": { "default_port": 8785, "note": "port hardcoded in uvicorn.run (mcp_server.py:152); health endpoint also reports 8785" },
+      "live": { "mcp": { "port": 8785, "pid": 1470121 }, "monitor": { "port": 8776, "pid": 146780 } },
+      "verdict": "actual = 8785/8776. architecture.md's 'identity 8782' is WRONG (8782 is temporal-store's port). Stale client refs found: identity/config.yaml:44 hindsight_url=8783 (should be 8888), identity/src/identity/dream.py:833,1320 future_letters_url=8783 (should be 8786)."
+    },
+    "predict-learn": {
+      "primary_port": 8781,
+      "all_ports": { "mcp": 8781 },
+      "env": { "MCP_PORT": "8781 (DEAD KEY — code reads MCP_HTTP_PORT at mcp_server.py:346 with default '8781'; unit has no EnvironmentFile, so effective value is the code default 8781 — same number, mismatched key)" },
+      "systemd": { "unit": "predict-learn.service (installed in ~/.config/systemd/user/, enabled)", "state": "CRASH LOOP — restart counter 131527 as of 2026-12-19 17:14 EET; service restarts every few seconds" },
+      "code": { "env_key_read": "MCP_HTTP_PORT", "default_port": 8781 },
+      "live": { "port": 8781, "status": "NOT LISTENING at snapshot time (crash loop prevents a stable bind)" },
+      "verdict": "configured port = 8781 (docs agree), but the service is operationally DOWN. Fix the crash before trusting any port table entry for it. Also fix the MCP_PORT vs MCP_HTTP_PORT key mismatch."
+    },
+    "prers-service": {
+      "primary_port": 8795,
+      "all_ports": { "mcp": 8795, "dashboard": 8796 },
+      "env": "NO .env FILE (only .env.example with PRERS_PORT=8795, PRERS_DASHBOARD_PORT=8796)",
+      "systemd": { "unit": "prers-service.service (-m prers_service serve), active running", "environment_file": "none", "note": "prers-baseline.service is duplicated under both prers-service/systemd/ (--once) and autonomy-core/systemd/ (--daemon)" },
+      "code": { "port_default": 8795, "dashboard_port_default": 8796, "env_prefix": "PRERS_" },
+      "live": { "mcp": { "port": 8795, "pid": 1072556 }, "dashboard": { "port": 8796, "status": "not listening (dashboard subsystem not running)" } },
+      "verdict": "actual = 8795 via code default (no .env); live-confirmed. service_catalog.md's 8795 is correct."
+    },
+    "reflexd": {
+      "primary_port": 8770,
+      "all_ports": {
+        "main_mcp": 8770,
+        "led_ws": 8772,
+        "led_http": 8773,
+        "pose_ws": 8774,
+        "pose_http": 8775
+      },
+      "env": {
+        "WS_PORT": "8765 (STALE/DEAD — never bound by reflexd; belongs to stackchan-gateway)",
+        "CAPTURE_PORT": "8766 (STALE/DEAD — same)",
+        "MCP_HTTP_PORT": "8767 (STALE/DEAD — same; reflexd's main MCP is 8770)",
+        "LED_WS_PORT": "8772 (live-confirmed)",
+        "LED_HTTP_PORT": "8773 (live-confirmed)",
+        "POSE_WS_PORT": "8774 (live-confirmed)",
+        "POSE_HTTP_PORT": "8775 (live-confirmed)",
+        "HOST": "0.0.0.0",
+        "MCP_HTTP_HOST": "127.0.0.1"
+      },
+      "env_example": { "REFLEXD_MCP_PORT": "8770 (reflects the real main port)", "note": ".env.example also carries a different WS_PORT=8774/HTTP_PORT=8775 pair — the whole example file is out of sync with reality" },
+      "systemd": {
+        "units": "reflexd.service (-m reflexd.main), eidos-led-stream.service (-m reflexd.streams.led), eidos-pose-stream.service (-m reflexd.streams.pose) — all with EnvironmentFile=own .env, all active running",
+        "note": "installed live units are ~/.config/systemd/user/reflexd.service etc.; repo eidos-reflexd.service is not-found"
+      },
+      "live": {
+        "main": { "port": 8770, "pid": 4492 },
+        "led": { "ports": [8772, 8773], "pid": 4490 },
+        "pose": { "ports": [8774, 8775], "pid": 4491 }
+      },
+      "verdict": "actual = 8770 (main) + 8772-8775 (streams), all live-confirmed; architecture.md's reflexd=8770 is CORRECT. The .env WS_PORT/CAPTURE_PORT/MCP_HTTP_PORT trio is a copy-paste legacy from stackchan-gateway/.env (diff shows reflexd/.env = stackchan/.env + LED/POSE sections) and must NOT be 'corrected' to those values."
+    },
+    "stackchan-gateway": {
+      "primary_port": 8767,
+      "all_ports": { "esp32_ws": 8765, "capture_http": 8766, "mcp_http": 8767 },
+      "env": { "WS_PORT": "8765", "CAPTURE_PORT": "8766", "MCP_HTTP_PORT": "8767", "HOST": "0.0.0.0", "MCP_HTTP_HOST": "127.0.0.1" },
+      "systemd": { "unit": "stackchan-gateway.service (-m stackchan_mcp serve --transport streamable-http, EnvironmentFile=own .env), active running" },
+      "code": { "note": "installed stackchan_mcp package reads exactly WS_PORT (default 8765), CAPTURE_PORT (default 8766), MCP_HTTP_PORT (default 8767); has a per-WS_PORT ownership lock" },
+      "live": { "ports": [8765, 8766, 8767], "pid": 1914, "mcp_bind": "127.0.0.1:8767" },
+      "verdict": "consistent: .env == package defaults == live. architecture.md's 'stackchan-gateway 8766' points at the CAPTURE port; its MCP endpoint is 8767. Its .env is the source copy that reflexd/.env was cloned from."
+    },
+    "temporal-store": {
+      "primary_port": 8782,
+      "all_ports": { "mcp": 8782 },
+      "env": { "MCP_PORT": "8782" },
+      "systemd": { "unit": "temporal-store.service (-m temporal_store.mcp_server), active running", "others": "temporal-reconcile.service/.timer (oneshot, no ports, inactive)" },
+      "code": { "default_port": 8782, "note": "port hardcoded in uvicorn.run (mcp_server.py:210)" },
+      "live": { "port": 8782, "pid": 1916 },
+      "verdict": "RESOLVES known conflict #2: temporal-store binds 8782, NOT 8888. service_catalog.md's temporal-store=8888 is wrong. 8888 belongs to the external Hindsight memory bank (BaseServiceSettings.hindsight_url default), which has no services/ directory, no systemd unit, and was not listening at snapshot time. There is NO live temporal-store-vs-hindsight collision."
+    },
+    "time-service": {
+      "primary_port": null,
+      "all_ports": {},
+      "env": "NO PORT KEYS — .env contains only commented TIMEZONE/LOG_LEVEL; .env.example has NTP/state-file/timezone/logging keys only",
+      "systemd": { "unit": "time-service.service (-m time_service --daemon), active running", "environment_file": "none" },
+      "code": { "note": "file-based daemon (internal clock, NTP sync, StateVector updates); no uvicorn/FastAPI/socket listener in source" },
+      "live": { "status": "no listening TCP port observed (correct — it writes state files)" },
+      "verdict": "NO PORT BY DESIGN. Listed in services_without_port. Docs leaving its port blank ('—') is correct."
+    }
+  },
+
+  "port_collisions": {
+    "live": "NONE — every TCP port in 8765-8797 has exactly one owning process at snapshot time; no two eidos services share a live port.",
+    "config_level_latent": [
+      {
+        "ports": [8765, 8766, 8767],
+        "parties": [
+          "reflexd .env WS_PORT/CAPTURE_PORT/MCP_HTTP_PORT (dead keys, never bound by reflexd)",
+          "stackchan-gateway .env (actively bound by pid 1914)"
+        ],
+        "assessment": "reflexd/.env is a copy-paste clone of stackchan-gateway/.env. The reflexd copies are stale legacy. Do NOT 'fix' reflexd to bind these ports — that would create a real collision with the running stackchan-gateway."
+      },
+      {
+        "ports": [8768],
+        "parties": [
+          "curiosity .env MCP_HTTP_PORT (dead key — config uses CURIOSITY_ prefix; actual port 8790)",
+          "eidos-gateway .env MCP_HTTP_PORT (actively bound by pid 1456118)"
+        ],
+        "assessment": "curiosity's 8768 entry is stale/misleading. Remove or correct it to 8790 to prevent future confusion."
+      }
+    ],
+    "doc_level_phantom": [
+      {
+        "port": 8782,
+        "claim": "architecture.md lists identity=8782; 8782 is actually temporal-store's port. identity listens on 8785. Phantom collision created by a docs error."
+      },
+      {
+        "port": 8888,
+        "claim": "service_catalog.md lists temporal-store=8888; temporal-store listens on 8782. 8888 is the external Hindsight memory bank (not an eidos services/* entity, not listening at snapshot time)."
+      }
+    ]
+  },
+
+  "known_conflict_resolutions": {
+    "future-letters_8783_vs_8786": "RESOLVED — actual is 8786. Evidence: systemd future-letters.service passes explicit --port 8786; .env MCP_PORT=8786; live listener on 127.0.0.1:8786 (pid 1902) with --port 8786 in its cmdline. 8783 exists only as the code default in mcp_server.py:182 (overridden at runtime) and in stale docs/clients. Action: architecture.md Service Ports table must say 8786; service_catalog.md is already correct for the MCP row (its monitor row should say 8784).",
+    "temporal-store_vs_hindsight_8888": "RESOLVED — no conflict exists. temporal-store binds 8782 (.env MCP_PORT=8782, code hardcodes 8782, live pid 1916 on 8782). Nothing binds 8888 on this host: Hindsight is the external Hermes memory bank (client default hindsight_url=8888 in shared/src/eidos_shared/config.py:28), has no services/ directory and no systemd unit, and was not listening. Action: service_catalog.md temporal-store row should say 8782; keep 8888 documented as the external Hindsight endpoint only (architecture.md's 'hindsight 8888 (external)' row is acceptable).",
+    "identity_8782_in_architecture": "RESOLVED — architecture.md is wrong. identity MCP listens on 8785 (code hardcodes 8785 at mcp_server.py:152; live pid 1470121 on 8785; .env IDENTITY_MCP_PORT=8785). 8782 belongs to temporal-store."
+  },
+
+  "doc_discrepancies": [
+    { "service": "future-letters", "architecture_md": "8783", "service_catalog_md": "8786 (MCP) / 8786 (monitor)", "actual": "8786 (MCP) / 8784 (monitor)", "verdict": "architecture.md WRONG; catalog MCP row right, monitor row wrong (should be 8784)" },
+    { "service": "identity", "architecture_md": "8782", "service_catalog_md": "— (monitor 8776 correct)", "actual": "8785 (MCP) / 8776 (monitor)", "verdict": "architecture.md WRONG (8782 is temporal-store)" },
+    { "service": "temporal-store", "architecture_md": "— (8888 appears only as 'hindsight (external)')", "service_catalog_md": "8888", "actual": "8782", "verdict": "catalog WRONG; architecture.md acceptable" },
+    { "service": "reflexd", "architecture_md": "8770", "service_catalog_md": "—", "actual": "8770 (main) + 8772/8773 (LED) + 8774/8775 (pose)", "verdict": "architecture.md CORRECT; catalog blank" },
+    { "service": "apperception", "architecture_md": "8780", "service_catalog_md": "—", "actual": "8780", "verdict": "OK" },
+    { "service": "predict-learn", "architecture_md": "8781", "service_catalog_md": "—", "actual": "8781 configured, service DOWN (crash loop)", "verdict": "docs OK; operational issue" },
+    { "service": "eidos-gateway", "architecture_md": "absent — table's 'gateway (LLM WS) 8765 / gateway (LLM MCP) 8767' rows actually describe stackchan-gateway's ports", "service_catalog_md": "8768", "actual": "8768", "verdict": "architecture.md table misleading; this is the 'Gateway' terminology ambiguity (parent plan issue #3) made concrete" },
+    { "service": "stackchan-gateway", "architecture_md": "8766", "service_catalog_md": "—", "actual": "8767 (MCP) / 8766 (capture) / 8765 (WS)", "verdict": "architecture.md misleading (points at capture port)" },
+    { "service": "curiosity", "architecture_md": "absent", "service_catalog_md": "monitor 8791", "actual": "8790 (MCP) / 8791 (monitor)", "verdict": "catalog OK; architecture.md incomplete" },
+    { "service": "prers-service", "architecture_md": "absent", "service_catalog_md": "8795", "actual": "8795", "verdict": "OK" },
+    { "service": "hindsight", "architecture_md": "8888 (external)", "service_catalog_md": "conflated into temporal-store row", "actual": "external service; not listening at snapshot time", "verdict": "keep as external annotation only; un-conflate from temporal-store" },
+    { "service": "agent-channel", "architecture_md": "absent", "service_catalog_md": "—", "actual": "8769", "verdict": "gap to fill" },
+    { "service": "generative-fs", "architecture_md": "absent", "service_catalog_md": "—", "actual": "8797", "verdict": "gap to fill" },
+    { "service": "autonomy-core", "architecture_md": "absent", "service_catalog_md": "—", "actual": "8788 (monitor WS) / 8789 (monitor HTTP) / 9090 (metrics); 9092 cron-health-monitor", "verdict": "gap to fill" },
+    { "service": "time-service", "architecture_md": "absent", "service_catalog_md": "—", "actual": "no port (file-based daemon)", "verdict": "blank is correct" }
+  ],
+
+  "client_url_inconsistencies": [
+    "services/autonomy-core/.env:17 HINDSIGHT_URL=http://localhost:8783 — STALE; hindsight is 8888 (identity/.env:10 and BaseServiceSettings default agree); 8783 is future-letters' legacy code default",
+    "services/identity/config.yaml:44 hindsight_url=http://localhost:8783 — stale vs identity/.env:10 (8888) and code default (8888)",
+    "services/identity/src/identity/dream.py:833,1320 future_letters_url=http://localhost:8783 — should be 8786",
+    "shared/src/eidos_shared/config.py:31 gateway_mcp_url default http://localhost:8767/mcp — points at stackchan-gateway's MCP port, not eidos-gateway (8768); autonomy-core/.env LLM_GATEWAY_URL=8768 is the correct pattern",
+    "services/curiosity/config.yaml:67 autonomy_core_mcp_url=http://localhost:8783 — 8783 was autonomy-core's legacy code-default monitor port; live monitor is 8788/8789",
+    "services/autonomy-core/.env duplicate keys: LLM_GATEWAY_URL (lines 7, 18), CURIOSITY_MCP_URL (lines 14, 36) — identical values, harmless but sloppy"
+  ],
+
+  "operational_findings": [
+    "predict-learn.service is in a CRASH LOOP: restart counter 131527 as of 2026-12-19 17:14 EET; port 8781 never holds a stable bind. Highest-priority operational issue found during the audit.",
+    "Dead .env key pattern (values look configured but are never read): autonomy-core MONITOR_PORT (needs AUTONOMY_ prefix), curiosity MCP_HTTP_PORT (needs CURIOSITY_ prefix), predict-learn MCP_PORT (code reads MCP_HTTP_PORT), reflexd WS_PORT/CAPTURE_PORT/MCP_HTTP_PORT (stackchan clone legacy).",
+    "Unit drift: repo services/autonomy-core/systemd/autonomy-core.service is not-found on host (live unit: autonomy-core-simple.service); repo services/eidos-gateway/ has no systemd/ dir (live unit installed in ~/.config/systemd/user/); repo curiosity.service not loaded (only -daemon/-monitor active); eidos-reflexd.service not-found (live: reflexd.service).",
+    "identity.service EnvironmentFile points at services/eidos-gateway/.env instead of identity/.env — port-wise harmless (8785 hardcoded) but likely a mistake worth fixing.",
+    "prers-baseline.service duplicated under autonomy-core/systemd/ (--daemon) and prers-service/systemd/ (--once).",
+    "Out-of-scope listeners sharing the host (no collisions with 8765-8797): prometheus 9095, alertmanager 9093/9094, notify-bridge 9096, grafana 3000, litellm 4000, hermes-gateway 9120, cron-health-monitor 9092, autonomy-core metrics 9090."
+  ],
+
+  "live_socket_snapshot": {
+    "taken_at": "2026-12-19T17:12-17:15+02:00",
+    "listening": [
+      { "port": 8765, "pid": 1914, "service": "stackchan-gateway", "role": "ESP32 WebSocket" },
+      { "port": 8766, "pid": 1914, "service": "stackchan-gateway", "role": "HTTP capture" },
+      { "port": 8767, "pid": 1914, "service": "stackchan-gateway", "role": "MCP HTTP (127.0.0.1)" },
+      { "port": 8768, "pid": 1456118, "service": "eidos-gateway", "role": "MCP HTTP" },
+      { "port": 8769, "pid": 1896, "service": "agent-channel", "role": "SSE server" },
+      { "port": 8770, "pid": 4492, "service": "reflexd", "role": "main MCP" },
+      { "port": 8772, "pid": 4490, "service": "reflexd", "role": "LED stream WS" },
+      { "port": 8773, "pid": 4490, "service": "reflexd", "role": "LED stream HTTP" },
+      { "port": 8774, "pid": 4491, "service": "reflexd", "role": "pose stream WS" },
+      { "port": 8775, "pid": 4491, "service": "reflexd", "role": "pose stream HTTP" },
+      { "port": 8776, "pid": 146780, "service": "identity", "role": "HTTP monitor" },
+      { "port": 8780, "pid": 1897, "service": "apperception", "role": "MCP" },
+      { "port": 8782, "pid": 1916, "service": "temporal-store", "role": "MCP" },
+      { "port": 8784, "pid": 1903, "service": "future-letters", "role": "HTTP monitor" },
+      { "port": 8785, "pid": 1470121, "service": "identity", "role": "MCP" },
+      { "port": 8786, "pid": 1902, "service": "future-letters", "role": "MCP (127.0.0.1, --port 8786)" },
+      { "port": 8788, "pid": 1898, "service": "autonomy-core", "role": "monitor WS" },
+      { "port": 8789, "pid": 1898, "service": "autonomy-core", "role": "monitor HTTP (monitor_port+1)" },
+      { "port": 8790, "pid": 394331, "service": "curiosity", "role": "MCP (127.0.0.1, daemon)" },
+      { "port": 8791, "pid": 988559, "service": "curiosity", "role": "HTTP monitor" },
+      { "port": 8795, "pid": 1072556, "service": "prers-service", "role": "MCP" },
+      { "port": 8797, "pid": 1072557, "service": "generative-fs", "role": "MCP/HTTP" },
+      { "port": 9090, "pid": 1898, "service": "autonomy-core", "role": "Prometheus metrics" },
+      { "port": 9092, "pid": 509156, "service": "autonomy-core", "role": "cron-health-monitor metrics exporter" }
+    ],
+    "not_listening": [
+      { "port": 8781, "service": "predict-learn", "reason": "configured port, but service is in a crash loop (restart counter 131527)" },
+      { "port": 8783, "service": "(none)", "reason": "legacy code default of future-letters/autonomy-core monitor; no owner" },
+      { "port": 8796, "service": "prers-service", "reason": "dashboard subsystem not running" },
+      { "port": 8888, "service": "hindsight (external)", "reason": "external Hermes memory bank; no eidos service owns it; not running at snapshot time" }
+    ]
+  }
+}
