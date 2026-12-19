@@ -48,3 +48,9 @@ htmlcov/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Evals artifacts — experiment infra code is tracked; result corpora are not
+# (Phase 8B decision, evals/README.md §.gitignore treatment)
+evals/**/results/
+evals/results/
+evals/**/runs/
