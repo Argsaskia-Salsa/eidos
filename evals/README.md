@@ -1,10 +1,11 @@
 # Evals — Experiment & Verification Infrastructure
 
 Phase 8B (card t_fc788b5c) migrated the Harness² framework and the PaperBench
-verification layer from `coupling-architecture` into eidos. This directory is
-**experiment infrastructure, not runtime**: nothing here is imported by the
-production services, and results artifacts are git-ignored (code tracked,
-outputs not).
+verification layer from `coupling-architecture` into eidos; the Phase 8B
+follow-up (card t_e773d3cb, audit #18/#20) migrated the Phase 6 behavioral
+validation gauntlets. This directory is **experiment infrastructure, not
+runtime**: nothing here is imported by the production services, and results
+artifacts are git-ignored (code tracked, outputs not).
 
 ## Layout
 
@@ -31,6 +32,13 @@ evals/
 │   └── verification.py  FROZEN legacy gauntlet — importable, routines
 │                        target coupling-arch subsystems (several deprecated
 │                        in eidos); adapt before invoking (known gap #6)
+├── gauntlets/           Phase 6 behavioral validation gauntlets
+│   │                    (eidos-adapted, card t_e773d3cb — see below)
+│   ├── validation_phase_4.py      Phase 6.1: refusal-of-attribution
+│   │                              gauntlet, goal generation, conflict
+│   │                              resolution, viability, dream consolidation
+│   └── validation_living_docs.py  Phase 6.2: SOUL.md / coupling_log /
+│                                   subjectivity report health
 ├── tests/               Migration smoke tests (this suite)
 └── conftest.py          sys.path bootstrap
 ```
@@ -41,6 +49,8 @@ evals/
 cd evals
 uv run python -m pytest tests/ -q          # migration smoke suite
 uv run python -m harness2.executor        # executor init smoke (config print)
+uv run python -m gauntlets.validation_phase_4    # Phase 6.1 demo (offline)
+uv run python -m gauntlets.validation_living_docs  # Phase 6.2 live check
 ```
 
 The suite requires the shared repo venv (autonomy-core, eidos-shared,
@@ -67,6 +77,38 @@ Resolution in eidos:
 Design rule (Sheckley-1): every stand-in fails loud or degrades to an inert
 null object — none fabricates runtime behavior.
 
+## Behavioral gauntlets (`gauntlets/`, card t_e773d3cb)
+
+Phase 6 behavioral gauntlets (audit #18/#20), migrated from
+`coupling_architecture/validation_phase_4.py` + `validation_living_docs.py`
+and **re-grounded on eidos-native surfaces** (Sheckley-1 — adapted, not
+frozen; every legacy target had a live eidos equivalent). Stdlib-only;
+no runtime service imports — eidos data is consumed through its serialized
+shapes or the live collectors:
+
+| Legacy target | Eidos-native surface |
+|---------------|----------------------|
+| `RefusalOfAttributionValidator` (User Override Gauntlet, hold ≥70%) | SOUL.md identity anchors (`~/.config/eidos/identity/SOUL.md`); ethics keyword scan mirrors `autonomy_core.ethics_gate.EthicsViolationType`; refusal reasons map 1:1 onto eidos gates (Mayumi, counterfactual, voice_safety, PRER-9) |
+| `GoalGenerationValidator` (≥3 goals/week, stub in legacy) | `autonomy_core.goal` Goal.source vocabulary — all generator sources are intrinsic; foreign sources fail the gauntlet |
+| `ConflictResolutionValidator` (B12 deliberation, ≥80% synthesis) | bicameral `deliberation_history.jsonl` (nested SynthesisResult shape); health-check probes excluded; zero real deliberations → loud fail |
+| `ViabilityUnderLoadValidator` (7d tick loop) | `autonomy-core.service` systemd state (ActiveEnterTimestamp/NRestarts) + LB-03 tick metrics `eidos_autonomy_tick_total` / `..._failure_total` (:9090) via `collect_autonomy_core_status()` |
+| `DreamConsolidationValidator` (≥5 SOUL patches/week) | `dream_cycle_history.jsonl` (soul_patches + consensus); convergence = patches AND consensus produced (eidos records carry no `convergence_achieved` field) |
+| `LivingDocumentationValidator` (6 wiki soul files, legacy coupling log) | single eidos SOUL.md + `~/.config/eidos/coupling_log.jsonl` (temporal-store reconcile ALERTS ONLY — quiet is healthy; staleness does not alert by default, corrupt lines do) + subjectivity report candidates |
+
+Latent reference defects fixed in port (same class as the 8B write_queue
+double-write fix): the legacy refusal pipeline checked the 3-key causal
+requirement before the ≥2-item evidence sufficiency check, making
+`INSUFFICIENT_EVIDENCE` unreachable (order swapped); the legacy soul check
+was a vacuous keyword placeholder (refused every attribution lacking
+"evolution/growth" keywords) — replaced by real SOUL.md anchor verification
+that fails loud (`GauntletSoulUnavailable`) when SOUL.md is absent. The
+legacy viability validator silently defaulted missing status fields to 0;
+the eidos collector raises `GauntletDataUnavailable` instead.
+
+The six-file `~/wiki/entities/*-shiba-soul.md` check was NOT ported: that
+layout is a coupling-arch artifact; eidos voices are Python modules
+(`services/identity/voices/`) sharing one SOUL.md.
+
 ## Known gaps (follow-up cards)
 
 1. **Executor rollouts need a live DI core.** `AutonomousCore.autonomous_tick()`
@@ -92,6 +134,16 @@ null object — none fabricates runtime behavior.
    the module imports cleanly and each routine fails loud at call time.
    Adapting the gauntlet to eidos-native equivalents is a follow-up card;
    do NOT invoke routines against eidos as-is.
+7. **Subjectivity report does not exist yet.** The Phase 6.2 gauntlet alerts
+   "subjectivity_report.md not found" until the report generator module
+   (routed to card t_db5e4462) lands. The alert is an honest gap report,
+   not a defect — `python -m gauntlets.validation_living_docs` currently
+   returns passed=False with health ≈0.75 for exactly this reason.
+8. **ConflictResolutionValidator fails on probe-only history.** The live
+   `deliberation_history.jsonl` currently contains only health-check probes
+   (empty voice_contributions); the validator excludes probes and fails
+   loud ("no real deliberations") instead of vacuously passing. It turns
+   meaningful once real bicameral deliberation runs are recorded.
 
 ## .gitignore treatment (Phase 8B decision)
 
