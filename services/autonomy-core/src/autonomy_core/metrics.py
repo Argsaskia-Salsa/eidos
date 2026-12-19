@@ -413,6 +413,33 @@ PROCESS_MEMORY_MB = Gauge(
     registry=REGISTRY
 )
 
+# =============================================================================
+# Safety Monitor (Phase 8B follow-up t_51b81c57 — T9.2 external observer)
+# =============================================================================
+# Emitted by autonomy_core.safety_monitor.SafetyMonitor._process_alert on
+# every alert; consumed by the eidos-safety alert group in
+# platform/prometheus/alerts.yml (SafetyMonitorEscalation).
+
+SAFETY_ALERT_TOTAL = Counter(
+    'eidos_safety_alerts_total',
+    'Safety alerts raised by the external safety monitor (T9.2 oscillation/chaos detection)',
+    ['alert_type', 'level'],
+    registry=REGISTRY
+)
+
+SAFETY_LEVEL = Gauge(
+    'eidos_safety_level',
+    'Current safety monitor level (0=normal, 1=watch, 2=degraded, 3=advisory_only)',
+    registry=REGISTRY
+)
+
+SAFETY_LETTERS_TOTAL = Counter(
+    'eidos_safety_letters_total',
+    'Safety letters written to the future-letters store by the safety monitor',
+    ['status'],
+    registry=REGISTRY
+)
+
 
 def mark_dream_cycle_success() -> None:
     """Record a dream-cycle success heartbeat (alert: DreamCycleFailure)."""
