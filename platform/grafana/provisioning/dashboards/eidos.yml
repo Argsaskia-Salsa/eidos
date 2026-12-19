@@ -1,0 +1,18 @@
+# Grafana dashboard provisioning (LB-03, task t_b9489698).
+# The repo directory IS the dashboard source of truth — editing
+# platform/grafana/eidos-overview.json updates the live dashboard within
+# updateIntervalSeconds, no manual import needed.
+apiVersion: 1
+
+providers:
+  - name: eidos
+    orgId: 1
+    folder: Eidos
+    folderUid: eidos
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /home/erika/projects/eidos/platform/grafana
+      foldersFromFilesStructure: false

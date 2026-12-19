@@ -1,0 +1,87 @@
+# Eidos — Alertmanager configuration (LB-03, task t_b9489698)
+#
+# Deployment topology: SINGLE NODE, single Alertmanager instance.
+# HA decision: a high-availability pair (2 instances + gossip mesh) is
+# intentionally NOT deployed. The eidos stack is a single-host systemd user
+# deployment; a second instance on the same host shares the failure domain and
+# adds gossip complexity without redundancy value. Restart resilience is
+# handled by systemd (Restart=always, see platform/systemd/). Revisit this
+# decision if/when eidos moves to multi-node deployment — the mesh sketch is
+# kept in platform/README.md ("High availability").
+#
+# Receivers (both delivered through platform/alertmanager/notify_bridge.py,
+# a stdlib-only webhook server on 127.0.0.1:9096 — deliberately not 9094,
+# which Alertmanager's gossip mesh claims by default):
+#   eidos-journal   — every alert is written to the systemd journal
+#                     (journalctl --user -t eidos-alerts). Durable audit trail;
+#                     no external dependencies, always configured.
+#   eidos-telegram  — forward to the Telegram Bot API (Captain). Requires
+#                     credentials in an EnvironmentFile (never committed):
+#                       EIDOS_ALERT_TELEGRAM_BOT_TOKEN=***
+#                       EIDOS_ALERT_TELEGRAM_CHAT_ID=...
+#                     Optional EIDOS_ALERT_TELEGRAM_DRY_RUN=1 logs the exact
+#                     API call instead of sending (verification mode).
+#
+# Validate after edits:
+#   /home/erika/observability/bin/alertmanager --config.file=alertmanager.yml --check-config
+#   (or: amtool check-config alertmanager.yml)
+
+global:
+  resolve_timeout: 5m
+
+route:
+  # Default receiver: the journal. Every alert lands in the journal, no
+  # exceptions — the journal is the durable record even if Telegram is down.
+  receiver: eidos-journal
+  # Storm guard #1 (grouping): dedupe by problem, not by instance — one
+  # notification per (alertname, service) group, repeats at most every 4h.
+  group_by: [alertname, service]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Critical alerts fan out: journal AND Telegram (Captain gets paged).
+    # `continue: true` on the first matching sub-route lets the second
+    # (telegram) route also match — standard Alertmanager fan-out pattern.
+    - matchers:
+        - severity = "critical"
+      receiver: eidos-journal
+      continue: true
+    - matchers:
+        - severity = "critical"
+      receiver: eidos-telegram
+
+inhibit_rules:
+  # Storm guard #2 (severity suppression): when a critical alert is firing for
+  # a given (alertname, service), any lower-severity variant of the SAME
+  # problem is inhibited — one page per problem, the loudest one wins.
+  - source_matchers:
+      - severity = "critical"
+    target_matchers:
+      - severity != "critical"
+    equal:
+      - alertname
+      - service
+  # Cascade guard: AutonomyCoreTickFailure is a ROOT-cause alert — the
+  # dream-cycle heartbeat (DreamCycleFailure's source metric) is written BY
+  # the tick loop (mark_dream_cycle_success() in autonomy_core/metrics.py),
+  # so a failing tick loop stalls it as a downstream symptom. Page the root,
+  # inhibit the echo. (PRERSBaselineFailure is NOT inhibited: the baseline
+  # collector is a separate process with an independent failure domain.)
+  - source_matchers:
+      - alertname = "AutonomyCoreTickFailure"
+    target_matchers:
+      - alertname = "DreamCycleFailure"
+    equal: []
+
+receivers:
+  - name: eidos-journal
+    webhook_configs:
+      - url: http://127.0.0.1:9096/notify/journal
+        send_resolved: true
+        max_alerts: 64
+  - name: eidos-telegram
+    webhook_configs:
+      - url: http://127.0.0.1:9096/notify/telegram
+        send_resolved: true
+        max_alerts: 16

@@ -356,6 +356,16 @@ DB_CONNECTIONS = Gauge(
 #   AutonomyCoreTickFailure  -> eidos_autonomy_tick_failure_total (rate)
 #   DreamCycleFailure        -> eidos_autonomy_dream_cycle_last_success_timestamp
 #   PRERSBaselineFailure     -> eidos_prers_baseline_last_update_timestamp
+# and the Grafana overview dashboard (platform/grafana/eidos-overview.json):
+#   Stress levels (3-channel) -> eidos_autonomy_tick_stress_channel
+
+STRESS_CHANNEL = Gauge(
+    'eidos_autonomy_tick_stress_channel',
+    'Per-channel stress level from the 3-channel coupling architecture '
+    '(channel = A_W tool / A_O social / A_A identity)',
+    ['service', 'channel'],
+    registry=REGISTRY
+)
 
 TICK_FAILURE_COUNT = Counter(
     'eidos_autonomy_tick_failure_total',

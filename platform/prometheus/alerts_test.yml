@@ -1,0 +1,66 @@
+# Eidos — promtool rule unit tests for the LB-03 critical alerts (t_b9489698)
+#
+# Run from this directory:
+#   /home/erika/observability/bin/promtool test rules alerts_test.yml
+#
+# SCOPE NOTE — why only AutonomyCoreTickFailure is unit-tested here:
+# promtool's rule unit tests evaluate against a SIMULATED clock (evaluation
+# timestamps start at 0). PromQL `time()` returns that simulated evaluation
+# time, so wall-clock staleness expressions of the form
+#     time() - <timestamp metric> > <threshold>
+# (DreamCycleFailure, PRERSBaselineFailure) cannot be made true inside a unit
+# test with any positive timestamp. Those two alerts are verified instead by
+# the LIVE injection harness (platform/prometheus/test_exporter.py +
+# live_alert_verification.sh), which runs a real Prometheus against the real
+# wall clock with injected stale timestamps — the honest counterpart of the
+# card's "stop the cron -> alert fires" criteria. The `ts > 0` fresh-deploy
+# guard of both alerts is asserted live as well (guard-phase query check).
+#
+# These tests exercise the SHIPPED alerts.yml unmodified.
+
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ===========================================================================
+  # AutonomyCoreTickFailure — rate(eidos_autonomy_tick_failure_total[5m]) > 0.01
+  # ===========================================================================
+
+  # Injected failure: counter climbs +1 every 30s -> rate ~0.033/s > 0.01.
+  # `for: 5m` -> pending once the condition holds, firing by ~6m.
+  - interval: 30s
+    input_series:
+      - series: 'eidos_autonomy_tick_failure_total{service="autonomy-core"}'
+        values: '0+1x40'
+      - series: 'eidos_autonomy_tick_total{service="autonomy-core"}'
+        values: '0+100x40'
+    alert_rule_test:
+      # Not yet FIRING at 3m — the `for: 5m` window has not elapsed (the
+      # alert is pending from ~1m). promtool reports firing alerts only, so
+      # this also pins the for-window: no page before 5m of sustained failure.
+      - eval_time: 3m
+        alertname: AutonomyCoreTickFailure
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: AutonomyCoreTickFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: autonomy-core
+              alertname: AutonomyCoreTickFailure
+            exp_annotations:
+              summary: "Autonomy-core tick failure rate above 1%"
+
+  # Below threshold: +0.0005 every 30s -> rate ~1.7e-5/s << 0.01. Never fires,
+  # even well past the window (a single transient fail-soft step error stays
+  # below the rate threshold by design).
+  - interval: 30s
+    input_series:
+      - series: 'eidos_autonomy_tick_failure_total{service="autonomy-core"}'
+        values: '0+0.0005x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AutonomyCoreTickFailure
+        exp_alerts: []

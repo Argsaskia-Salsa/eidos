@@ -1,0 +1,24 @@
+[Unit]
+Description=Eidos Alert Notification Bridge (systemd journal + Telegram, LB-03)
+Documentation=file:///home/erika/projects/eidos/platform/README.md
+After=network.target
+
+[Service]
+Type=simple
+# Optional: Telegram credentials (EIDOS_ALERT_TELEGRAM_BOT_TOKEN /
+# EIDOS_ALERT_TELEGRAM_CHAT_ID, optional EIDOS_ALERT_TELEGRAM_DRY_RUN).
+# The leading "-" keeps the unit working before credentials are provisioned;
+# the journal receiver needs no credentials at all. File must be chmod 600
+# and is never committed: /home/erika/observability/alert-bridge.env
+EnvironmentFile=-/home/erika/observability/alert-bridge.env
+# Bridge listens on 127.0.0.1:9096 (script default; NOT 9094 — Alertmanager's
+# gossip mesh claims that port by default on this host).
+ExecStart=/usr/bin/python3 /home/erika/projects/eidos/platform/alertmanager/notify_bridge.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=alert-bridge
+
+[Install]
+WantedBy=default.target

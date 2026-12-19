@@ -4,7 +4,7 @@
   "graphTooltip": 1,
   "title": "Eidos Overview",
   "uid": "eidos-overview",
-  "version": 1,
+  "version": 2,
   "schemaVersion": 39,
   "refresh": "30s",
   "time": {"from": "now-6h", "to": "now"},
@@ -21,8 +21,28 @@
         "name": "service",
         "type": "query",
         "datasource": {"type": "prometheus", "uid": "${datasource}"},
-        "query": "label_values(eidos_requests_total, service)",
+        "query": "label_values(eidos_build_info, service)",
         "label": "Service",
+        "includeAll": true,
+        "multi": true,
+        "refresh": 2
+      },
+      {
+        "name": "instance",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${datasource}"},
+        "query": "label_values(up, instance)",
+        "label": "Instance",
+        "includeAll": true,
+        "multi": true,
+        "refresh": 2
+      },
+      {
+        "name": "version",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${datasource}"},
+        "query": "label_values(eidos_build_info, version)",
+        "label": "Version",
         "includeAll": true,
         "multi": true,
         "refresh": 2
@@ -33,17 +53,22 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "Tick latency p50/p99 (autonomy-core)",
+      "title": "Tick latency p50/p99/p999 (autonomy-core)",
+      "description": "Tick cycle duration percentiles from eidos_autonomy_tick_duration_seconds.",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum(rate(eidos_autonomy_tick_duration_seconds_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.50, sum(rate(eidos_autonomy_tick_duration_seconds_bucket{service=~\"$service\"}[5m])) by (le))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.99, sum(rate(eidos_autonomy_tick_duration_seconds_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.99, sum(rate(eidos_autonomy_tick_duration_seconds_bucket{service=~\"$service\"}[5m])) by (le))",
           "legendFormat": "p99"
+        },
+        {
+          "expr": "histogram_quantile(0.999, sum(rate(eidos_autonomy_tick_duration_seconds_bucket{service=~\"$service\"}[5m])) by (le))",
+          "legendFormat": "p999"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}
@@ -51,88 +76,27 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Tick success / failure rate",
+      "title": "Tick success rate",
+      "description": "Share of ticks completing without failure: 1 - failure_rate/tick_rate. The AutonomyCoreTickFailure alert fires when the failure RATE exceeds 1%/s over 5m.",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
       "targets": [
         {
-          "expr": "sum(rate(eidos_autonomy_tick_total[5m]))",
-          "legendFormat": "ticks/s"
-        },
-        {
-          "expr": "sum(rate(eidos_autonomy_tick_failure_total[5m]))",
-          "legendFormat": "failures/s"
-        }
-      ],
-      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []}
-    },
-    {
-      "id": 3,
-      "type": "timeseries",
-      "title": "Stress level (aggregate)",
-      "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 8},
-      "targets": [
-        {
-          "expr": "eidos_autonomy_tick_stress{service=\"autonomy-core\"}",
-          "legendFormat": "stress"
-        }
-      ],
-      "fieldConfig": {"defaults": {"unit": "short", "min": 0, "max": 1}, "overrides": []}
-    },
-    {
-      "id": 4,
-      "type": "timeseries",
-      "title": "Approval queue (pending / cached grants / quarantined)",
-      "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 8},
-      "targets": [
-        {
-          "expr": "eidos_autonomy_approval_pending",
-          "legendFormat": "pending"
-        },
-        {
-          "expr": "eidos_autonomy_effect_gateway_queue_depth",
-          "legendFormat": "queue depth"
-        }
-      ],
-      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}
-    },
-    {
-      "id": 5,
-      "type": "timeseries",
-      "title": "Memory (MB)",
-      "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 8},
-      "targets": [
-        {
-          "expr": "eidos_process_memory_mb",
-          "legendFormat": "{{instance}}"
-        }
-      ],
-      "fieldConfig": {"defaults": {"unit": "mbytes"}, "overrides": []}
-    },
-    {
-      "id": 6,
-      "type": "stat",
-      "title": "Dream cycle age (h) — alert > 26h",
-      "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 6, "w": 6, "x": 0, "y": 16},
-      "targets": [
-        {
-          "expr": "(time() - eidos_autonomy_dream_cycle_last_success_timestamp) / 3600",
-          "legendFormat": "hours since last success"
+          "expr": "(sum(rate(eidos_autonomy_tick_total{service=~\"$service\"}[5m])) - sum(rate(eidos_autonomy_tick_failure_total{service=~\"$service\"}[5m]))) / sum(rate(eidos_autonomy_tick_total{service=~\"$service\"}[5m]))",
+          "legendFormat": "success rate"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "h",
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              {"color": "green", "value": null},
-              {"color": "yellow", "value": 20},
-              {"color": "red", "value": 26}
+              {"color": "red", "value": null},
+              {"color": "yellow", "value": 0.95},
+              {"color": "green", "value": 0.99}
             ]
           }
         },
@@ -140,11 +104,99 @@
       }
     },
     {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Stress levels (3-channel: A_W tool / A_O social / A_A identity)",
+      "description": "Per-channel coupling stress (eidos_autonomy_tick_stress_channel) plus the weighted aggregate (eidos_autonomy_tick_stress).",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 8},
+      "targets": [
+        {
+          "expr": "eidos_autonomy_tick_stress_channel{service=~\"$service\"}",
+          "legendFormat": "{{channel}}"
+        },
+        {
+          "expr": "eidos_autonomy_tick_stress{service=~\"$service\"}",
+          "legendFormat": "aggregate"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0, "max": 1}, "overrides": []}
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Effect Gateway queue",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 8},
+      "targets": [
+        {
+          "expr": "eidos_autonomy_effect_gateway_queue_depth{service=~\"$service\"}",
+          "legendFormat": "queue depth"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []}
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Approval pending",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 8},
+      "targets": [
+        {
+          "expr": "eidos_autonomy_approval_pending{service=~\"$service\"}",
+          "legendFormat": "pending approvals"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []}
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Memory usage (MB)",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 16},
+      "targets": [
+        {
+          "expr": "eidos_process_memory_mb{service=~\"$service\"}",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "mbytes", "min": 0}, "overrides": []}
+    },
+    {
       "id": 7,
+      "type": "stat",
+      "title": "Dream cycle duration (last, s) — target ~30s",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 6, "w": 8, "x": 8, "y": 16},
+      "targets": [
+        {
+          "expr": "eidos_identity_dream_cycle_last_duration_seconds",
+          "legendFormat": "last cycle"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {"color": "green", "value": null},
+              {"color": "yellow", "value": 60},
+              {"color": "red", "value": 300}
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
       "type": "stat",
       "title": "PRERS baseline age (h) — alert > 2h",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 6, "w": 6, "x": 6, "y": 16},
+      "gridPos": {"h": 6, "w": 8, "x": 16, "y": 16},
       "targets": [
         {
           "expr": "(time() - eidos_prers_baseline_last_update_timestamp) / 3600",
@@ -167,28 +219,81 @@
       }
     },
     {
-      "id": 8,
-      "type": "timeseries",
-      "title": "LLM request latency (eidos-gateway)",
+      "id": 9,
+      "type": "stat",
+      "title": "Dream cycle age (h) — alert > 26h",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 6, "w": 12, "x": 12, "y": 16},
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 22},
       "targets": [
         {
-          "expr": "histogram_quantile(0.99, sum(rate(eidos_request_latency_seconds_bucket{service=\"eidos-gateway\"}[5m])) by (le))",
+          "expr": "(time() - eidos_autonomy_dream_cycle_last_success_timestamp) / 3600",
+          "legendFormat": "hours since last success"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {"color": "green", "value": null},
+              {"color": "yellow", "value": 20},
+              {"color": "red", "value": 26}
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "LLM latency (p50/p95/p99)",
+      "description": "eidos_llm_latency_seconds across exporters (eidos-gateway and autonomy-core both record it) — merged system view.",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 6, "w": 8, "x": 8, "y": 22},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(eidos_llm_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(eidos_llm_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(eidos_llm_latency_seconds_bucket[5m])) by (le))",
           "legendFormat": "p99"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}
     },
     {
-      "id": 9,
+      "id": 11,
+      "type": "table",
+      "title": "Service versions (eidos_build_info)",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 6, "w": 8, "x": 16, "y": 22},
+      "targets": [
+        {
+          "expr": "eidos_build_info{version=~\"$version\"}",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "transformations": [
+        {"id": "organize", "options": {"excludeByName": {"Time": true, "__name__": true, "Value": true, "job": true, "instance": true}}}
+      ]
+    },
+    {
+      "id": 12,
       "type": "table",
       "title": "Service health matrix (scrape targets)",
       "datasource": {"type": "prometheus", "uid": "${datasource}"},
-      "gridPos": {"h": 7, "w": 24, "x": 0, "y": 22},
+      "gridPos": {"h": 7, "w": 24, "x": 0, "y": 28},
       "targets": [
         {
-          "expr": "up",
+          "expr": "up{instance=~\"$instance\"}",
           "legendFormat": "{{job}}",
           "format": "table",
           "instant": true

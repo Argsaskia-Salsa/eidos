@@ -1,0 +1,16 @@
+[Unit]
+Description=Eidos Prometheus (LB-03 observability, task t_b9489698)
+Documentation=file:///home/erika/projects/eidos/platform/README.md
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/home/erika/observability/bin/prometheus --config.file=/home/erika/projects/eidos/platform/prometheus/prometheus.yml --storage.tsdb.path=/home/erika/observability/data/prometheus --web.listen-address=127.0.0.1:9095 --web.enable-lifecycle
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=prometheus
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=Eidos Alertmanager (LB-03 alert routing, task t_b9489698)
+Documentation=file:///home/erika/projects/eidos/platform/README.md
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/home/erika/observability/bin/alertmanager --config.file=/home/erika/projects/eidos/platform/alertmanager/alertmanager.yml --storage.path=/home/erika/observability/data/alertmanager --web.listen-address=127.0.0.1:9093
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=alertmanager
+
+[Install]
+WantedBy=default.target

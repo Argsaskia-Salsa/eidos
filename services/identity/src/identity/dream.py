@@ -6,6 +6,7 @@ REM Phase: IIT cause-effect repertoire exploration (conditional on Φ > threshol
 Postmortem Phase: Aviation-style blameless analysis
 """
 
+import json
 import logging
 
 # Local imports - autonomy_core modules
@@ -13,6 +14,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Optional
 
 import httpx
@@ -57,6 +59,14 @@ from identity.mental_model_audit import (
 from identity.valve_test import ValveTestEngine, ValveTestResult, ValveTestResultDetail
 
 logger = logging.getLogger(__name__)
+
+#: LB-03 (t_b9489698) — dream-cycle duration is produced by a ONESHOT service
+#: (dream-cycle.service -> scripts/run_dream_cycle.py) while ``/metrics`` is
+#: served by the separate identity-monitor process. To bridge that boundary we
+#: persist the last completed cycle's duration to a small state file that the
+#: monitor reads at scrape time (same pattern as dream_cycle_history.jsonl).
+#: Schema: {"timestamp": <epoch>, "duration_seconds": <float>}
+DREAM_DURATION_FILE = Path.home() / ".config" / "eidos" / "identity" / "dream_cycle_duration.json"
 
 #: Phase 5.3.1 — coupling type -> voices it attributes stress/activity to
 #: (single source shared by :meth:`DreamCycle._build_coupling_matrix` and
@@ -356,6 +366,14 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             identity_snapshot=identity_snapshot,
         )
 
+        # LB-03 (t_b9489698): persist this cycle's wall-clock duration so the
+        # identity-monitor process (which serves /metrics) can expose it as
+        # eidos_identity_dream_cycle_last_duration_seconds. The dream cycle runs
+        # as a ONESHOT service, so an in-process gauge would die with it; a small
+        # state file is the bridge. Fail-soft: observability never breaks the
+        # cycle, and a missing/short cycle simply leaves the previous value.
+        self._record_cycle_duration()
+
         return DreamResult(
             logs_processed=len(logs),
             patterns_found=self._count_patterns(logs),
@@ -371,6 +389,32 @@ VoiceIdentityStore`-shaped) opens a cross-session voice identity session for
             rewire_decisions=rewire_decisions,
             phase4_outcome=phase4_outcome,
         )
+
+    # ============================================================
+    # LB-03 (t_b9489698) — dream-cycle duration observability
+    # ============================================================
+
+    def _record_cycle_duration(self) -> None:
+        """Persist the last completed cycle's wall-clock duration to a state file.
+
+        The dream cycle runs as a ONESHOT service, so an in-process Prometheus
+        gauge would be gone by the time the identity-monitor process serves
+        ``/metrics``. Writing the duration to :data:`DREAM_DURATION_FILE` lets
+        the monitor expose it as ``eidos_identity_dream_cycle_last_duration_seconds``
+        (see ``http_monitor._dream_duration_collector``). Fail-soft: never
+        raises, never blocks cycle completion.
+        """
+        try:
+            if self._cycle_started_mono is None:
+                return
+            duration = max(0.0, time.perf_counter() - self._cycle_started_mono)
+            DREAM_DURATION_FILE.parent.mkdir(parents=True, exist_ok=True)
+            payload = {"timestamp": time.time(), "duration_seconds": round(duration, 3)}
+            tmp_path = DREAM_DURATION_FILE.with_suffix(".tmp")
+            tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+            tmp_path.replace(DREAM_DURATION_FILE)
+        except Exception as exc:  # pragma: no cover - observability must not break the cycle
+            logger.debug("LB-03: failed to record dream-cycle duration: %s", exc)
 
     # ============================================================
     # Phase 5.3.1 — cross-session voice identity sessions

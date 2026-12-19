@@ -25,6 +25,10 @@ import yaml
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = SERVICE_ROOT.parents[1]
 ALERTS_PATH = REPO_ROOT / "platform" / "prometheus" / "alerts.yml"
+ALERTS_TEST_PATH = REPO_ROOT / "platform" / "prometheus" / "alerts_test.yml"
+PROM_CONFIG_PATH = REPO_ROOT / "platform" / "prometheus" / "prometheus.yml"
+ALERTMANAGER_PATH = REPO_ROOT / "platform" / "alertmanager" / "alertmanager.yml"
+BRIDGE_PATH = REPO_ROOT / "platform" / "alertmanager" / "notify_bridge.py"
 DASHBOARD_PATH = REPO_ROOT / "platform" / "grafana" / "eidos-overview.json"
 
 from autonomy_core import metrics as m  # noqa: E402
@@ -97,6 +101,16 @@ class TestCoreMetrics:
         assert "eidos_autonomy_tick_total" in body
         # shared registry metric (eidos_shared.mcp.METRICS_REGISTRY)
         assert "eidos_requests_total" in body or "eidos_active_requests" in body
+
+    def test_stress_channel_gauge_registered(self):
+        # LB-03 platform lane (t_b9489698): 3-channel stress breakdown for
+        # the Grafana "Stress levels (3-channel)" panel (A_W/A_O/A_A).
+        assert (
+            m.STRESS_CHANNEL._name == "eidos_autonomy_tick_stress_channel"
+        )
+        assert m.STRESS_CHANNEL._labelnames == ("service", "channel")
+        m.STRESS_CHANNEL.labels(service="autonomy-core", channel="A_W").set(0.25)
+        assert "eidos_autonomy_tick_stress_channel" in self._wire_names()
 
 
 # ============================================================================
@@ -223,9 +237,17 @@ class TestDashboard:
         ):
             assert expected in titles, f"dashboard missing panel area: {expected}"
 
-    def test_service_variable_defined(self, dashboard):
-        names = {v.get("name") for v in dashboard.get("templating", {}).get("list", [])}
-        assert "service" in names
+    def test_template_variables_defined(self, dashboard):
+        # LB-03 card requirement: variables service, instance, version.
+        variables = {v.get("name"): v for v in dashboard.get("templating", {}).get("list", [])}
+        assert "service" in variables
+        assert "instance" in variables
+        assert "version" in variables
+        # service/version resolve from the canonical info metric
+        assert "eidos_build_info" in variables["service"].get("query", "")
+        assert "eidos_build_info" in variables["version"].get("query", "")
+        # instance resolves from the scrape health metric
+        assert "up" in variables["instance"].get("query", "")
 
     def test_panel_queries_reference_registered_metrics(self, dashboard):
         from eidos_shared.mcp import METRICS_REGISTRY
@@ -241,6 +263,9 @@ class TestDashboard:
             "eidos_autonomy_dream_cycle_last_success_timestamp",
             "eidos_prers_baseline_last_update_timestamp",
             "eidos_process_memory_mb",
+            # registered by identity.http_monitor at import time (dream-cycle
+            # duration collector, t_b9489698) — not in this test process
+            "eidos_identity_dream_cycle_last_duration_seconds",
         }
 
         def _is_known(name: str) -> bool:
@@ -264,3 +289,124 @@ class TestDashboard:
                     assert _is_known(base), (
                         f"panel {panel['id']}: dangling metric reference {name}"
                     )
+
+    def test_card_panels_present(self, dashboard):
+        """The full LB-03 card panel list (platform lane, t_b9489698)."""
+        titles = " ".join(p.get("title", "") for p in dashboard["panels"]).lower()
+        for expected in (
+            "p999",                        # tick latency percentiles incl. p999
+            "success rate",                # tick success rate
+            "3-channel",                   # stress levels (3-channel)
+            "effect gateway queue",        # Effect Gateway queue
+            "approval pending",            # approval pending
+            "memory usage",                # memory usage
+            "dream cycle duration",        # dream cycle duration
+            "prers baseline age",          # PRERS baseline age
+            "llm latency",                 # LLM latency
+            "health matrix",               # service health matrix
+        ):
+            assert expected in titles, f"dashboard missing card panel: {expected}"
+
+
+# ============================================================================
+# PLATFORM LANE (t_b9489698): Alertmanager config + Prometheus alerting wiring
+# ============================================================================
+
+
+@pytest.fixture(scope="module")
+def alertmanager_config():
+    assert ALERTMANAGER_PATH.exists(), f"missing {ALERTMANAGER_PATH}"
+    return yaml.safe_load(ALERTMANAGER_PATH.read_text())
+
+
+class TestAlertmanagerConfig:
+    def test_route_and_receivers(self, alertmanager_config):
+        route = alertmanager_config["route"]
+        assert route["receiver"] == "eidos-journal"
+        # storm guard: dedupe by problem, not instance
+        assert set(route.get("group_by", [])) >= {"alertname", "service"}
+        receiver_names = {r["name"] for r in alertmanager_config["receivers"]}
+        assert receiver_names == {"eidos-journal", "eidos-telegram"}
+
+    def test_critical_fans_out_to_journal_and_telegram(self, alertmanager_config):
+        routes = alertmanager_config["route"].get("routes", [])
+        critical = [
+            r for r in routes
+            if any("critical" in m for m in r.get("matchers", []))
+        ]
+        assert len(critical) >= 2, "critical alerts must fan out (journal + telegram)"
+        assert any(r.get("continue") for r in critical), (
+            "fan-out requires continue:true on the first matching sub-route"
+        )
+        receivers = {r["receiver"] for r in critical}
+        assert receivers == {"eidos-journal", "eidos-telegram"}
+
+    def test_inhibition_rules_present(self, alertmanager_config):
+        rules = alertmanager_config.get("inhibit_rules", [])
+        assert len(rules) >= 2, "expected severity-suppression + cascade guards"
+        # severity suppression: critical inhibits non-critical, same problem
+        sev_rule = next(
+            (r for r in rules if any("severity" in m for m in r.get("source_matchers", []))),
+            None,
+        )
+        assert sev_rule is not None
+        assert set(sev_rule.get("equal", [])) >= {"alertname", "service"}
+        # cascade guard: tick failure (root) inhibits dream failure (symptom)
+        assert any(
+            any("AutonomyCoreTickFailure" in m for m in r.get("source_matchers", []))
+            and any("DreamCycleFailure" in m for m in r.get("target_matchers", []))
+            for r in rules
+        ), "missing tick-failure -> dream-failure cascade guard"
+
+    def test_webhook_receivers_point_at_bridge(self, alertmanager_config):
+        urls = set()
+        for receiver in alertmanager_config["receivers"]:
+            for webhook in receiver.get("webhook_configs", []):
+                urls.add(webhook["url"])
+        assert urls == {
+            "http://127.0.0.1:9096/notify/journal",
+            "http://127.0.0.1:9096/notify/telegram",
+        }, "receiver webhooks must target the notification bridge"
+
+    def test_bridge_serves_the_declared_endpoints(self):
+        assert BRIDGE_PATH.exists(), f"missing {BRIDGE_PATH}"
+        source = BRIDGE_PATH.read_text(encoding="utf-8")
+        for endpoint in ("/notify/journal", "/notify/telegram", "/healthz"):
+            assert endpoint in source, f"bridge missing endpoint {endpoint}"
+        # journal delivery chain must be present
+        assert "systemd-cat" in source and "eidos-alerts" in source
+
+
+class TestPrometheusAlertingWiring:
+    def test_alerting_section_targets_alertmanager(self):
+        assert PROM_CONFIG_PATH.exists(), f"missing {PROM_CONFIG_PATH}"
+        config = yaml.safe_load(PROM_CONFIG_PATH.read_text())
+        alertmanagers = config.get("alerting", {}).get("alertmanagers", [])
+        assert alertmanagers, "prometheus.yml must push alerts to Alertmanager"
+        targets = {
+            t
+            for am in alertmanagers
+            for sc in am.get("static_configs", [])
+            for t in sc.get("targets", [])
+        }
+        assert "localhost:9093" in targets
+
+    def test_rule_files_still_wire_alerts(self):
+        config = yaml.safe_load(PROM_CONFIG_PATH.read_text())
+        assert "alerts.yml" in config.get("rule_files", [])
+
+
+class TestRuleUnitTestFile:
+    def test_unit_test_file_covers_tick_failure_alert(self):
+        assert ALERTS_TEST_PATH.exists(), f"missing {ALERTS_TEST_PATH}"
+        data = yaml.safe_load(ALERTS_TEST_PATH.read_text())
+        assert "alerts.yml" in data.get("rule_files", [])
+        tested_alerts = {
+            entry.get("alertname")
+            for test in data.get("tests", [])
+            for entry in test.get("alert_rule_test", [])
+        }
+        # The rate-based alert is unit-testable; the wall-clock staleness
+        # alerts are verified by the live injection harness instead
+        # (promtool simulates time() — see the file's scope note).
+        assert "AutonomyCoreTickFailure" in tested_alerts

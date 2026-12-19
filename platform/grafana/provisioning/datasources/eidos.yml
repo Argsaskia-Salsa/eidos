@@ -1,0 +1,16 @@
+# Grafana datasource provisioning (LB-03, task t_b9489698).
+# Provisioned FROM THE REPO via GF_PATHS_PROVISIONING (eidos-grafana.service).
+# Points at the deployed eidos Prometheus (127.0.0.1:9095 — 9090 is held by
+# autonomy-core itself, see platform/prometheus/prometheus.yml).
+apiVersion: 1
+
+datasources:
+  - name: Eidos Prometheus
+    uid: eidos-prometheus
+    type: prometheus
+    access: proxy
+    url: http://127.0.0.1:9095
+    isDefault: true
+    jsonData:
+      timeInterval: 15s
+      httpMethod: POST

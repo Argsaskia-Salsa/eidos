@@ -21,6 +21,17 @@ global:
   scrape_interval: 15s
   evaluation_interval: 30s
 
+# Alert delivery (LB-03 platform lane, t_b9489698): alerts evaluated from
+# alerts.yml are pushed to Alertmanager, which routes them per
+# platform/alertmanager/alertmanager.yml (journal + Telegram for Captain).
+# Port note: this Prometheus instance listens on 9095 (not the 9090 default),
+# because 9090 is held by the autonomy-core service itself — see
+# platform/README.md.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["localhost:9093"]
+
 rule_files:
   - alerts.yml
 

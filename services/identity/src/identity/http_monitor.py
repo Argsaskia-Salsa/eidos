@@ -14,7 +14,12 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.web_response import StreamResponse
 from eidos_shared.llm_gateway_client import SharedLLMGateway
-from eidos_shared.mcp import add_metrics_routes, create_metrics_middleware
+from eidos_shared.mcp import (
+    METRICS_REGISTRY,
+    add_metrics_routes,
+    create_metrics_middleware,
+)
+from prometheus_client.core import GaugeMetricFamily
 
 try:
     import psutil
@@ -37,6 +42,40 @@ MAX_HISTORY_ENTRIES = 100
 # Dream cycle history
 DREAM_HISTORY_FILE = Path.home() / ".config" / "eidos" / "identity" / "dream_cycle_history.jsonl"
 MAX_DREAM_ENTRIES = 50
+
+# Dream cycle duration (LB-03, t_b9489698) — written by the oneshot dream cycle
+# (identity.dream.DREAM_DURATION_FILE / _record_cycle_duration); read here at
+# scrape time to bridge the writer/reader process boundary.
+DREAM_DURATION_FILE = Path.home() / ".config" / "eidos" / "identity" / "dream_cycle_duration.json"
+
+
+class _DreamCycleDurationCollector:
+    """Expose the last completed dream cycle's duration to Prometheus.
+
+    The dream cycle runs as a ONESHOT service (dream-cycle.service), so an
+    in-process gauge would not survive to scrape time. The cycle persists its
+    wall-clock duration to ``DREAM_DURATION_FILE``; this collector reads that
+    file on every ``/metrics`` scrape. When no cycle has completed yet, no
+    sample is yielded (the Grafana panel shows "No data" until the first
+    cycle lands) — the metric never reports a fabricated duration.
+    """
+
+    def collect(self):
+        try:
+            payload = json.loads(DREAM_DURATION_FILE.read_text(encoding="utf-8"))
+            duration = float(payload["duration_seconds"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        family = GaugeMetricFamily(
+            "eidos_identity_dream_cycle_last_duration_seconds",
+            "Duration of the last completed dream cycle, in seconds",
+            labels=["service"],
+        )
+        family.add_metric(["identity"], duration)
+        yield family
+
+
+METRICS_REGISTRY.register(_DreamCycleDurationCollector())
 
 
 def _load_history() -> None:

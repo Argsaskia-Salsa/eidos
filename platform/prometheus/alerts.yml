@@ -27,7 +27,7 @@ groups:
           summary: "Autonomy-core tick failure rate above 1%"
           description: >-
             The autonomy-core tick loop is failing more than 1% of ticks over
-            the last 5 minutes (rate={{ $value | printf \"%.4f\" }}). Check
+            the last 5 minutes (rate={{ $value | printf "%.4f" }}). Check
             journalctl --user -u autonomy-core and the fail-soft policies of
             the 11 tick steps.
           runbook: docs/runbooks/autonomy-core-runbook.md
@@ -44,7 +44,7 @@ groups:
         annotations:
           summary: "Dream cycle has not completed in over 26 hours"
           description: >-
-            No successful dream cycle heartbeat for {{ $value | printf \"%.0f\" }}s
+            No successful dream cycle heartbeat for {{ $value | printf "%.0f" }}s
             (> 26h). The identity layer's consolidation cycle is stalled: check
             the dream-cycle cron/systemd timer, voice safety gate and SOUL patch
             rejections in journalctl.
@@ -63,7 +63,7 @@ groups:
           summary: "PRERS baseline collection has not updated in over 2 hours"
           description: >-
             The PRERS baseline collector has not persisted an update for
-            {{ $value | printf \"%.0f\" }}s (> 2h). Baseline drift detection and
+            {{ $value | printf "%.0f" }}s (> 2h). Baseline drift detection and
             voice profile calibration are stale: check prers-baseline.service
             (systemd --user) and its collector log.
           runbook: docs/runbooks/prers-service-runbook.md

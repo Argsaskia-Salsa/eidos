@@ -44,6 +44,7 @@ from autonomy_core.metrics import (
     DESIRE_CYCLE_COUNT,
     DREAM_CYCLE_COUNT,
     EFFECT_GATEWAY_QUEUE_DEPTH,
+    STRESS_CHANNEL,
     TICK_COHERENCE,
     TICK_COUNT,
     TICK_DURATION,
@@ -369,6 +370,17 @@ async def _tick_loop(core, config, stop_event):
             TICK_DURATION.labels(service='autonomy-core').observe(tick_duration)
             stress_level = result.stress_signal.level if result.stress_signal and result.stress_signal.level is not None else 0.0
             TICK_STRESS.labels(service='autonomy-core').set(stress_level)
+            # LB-03: per-channel stress breakdown (3-channel coupling
+            # architecture A_W/A_O/A_A) for the Grafana stress panel.
+            # compute_channel_levels() is a pure read of the current state;
+            # fail-soft — observability must never break the tick.
+            _stress_det = getattr(getattr(core, "phase4_loop", None), "stress_detector", None)
+            if _stress_det is not None and hasattr(_stress_det, "compute_channel_levels"):
+                try:
+                    for _ch, _ch_level in _stress_det.compute_channel_levels().items():
+                        STRESS_CHANNEL.labels(service='autonomy-core', channel=_ch).set(float(_ch_level))
+                except Exception:
+                    pass
             coherence_val = result.coherence if result.coherence is not None else 0.0
             TICK_COHERENCE.labels(service='autonomy-core').set(coherence_val)
             ACTIVE_GOALS.labels(service='autonomy-core').set(len(core.agenda.active_goals) if hasattr(core.agenda, 'active_goals') else 0)

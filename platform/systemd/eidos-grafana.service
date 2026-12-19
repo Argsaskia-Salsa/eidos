@@ -1,0 +1,27 @@
+[Unit]
+Description=Eidos Grafana (LB-03 dashboards, task t_b9489698)
+Documentation=file:///home/erika/projects/eidos/platform/README.md
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/erika/observability/grafana
+Environment=GF_PATHS_DATA=/home/erika/observability/data/grafana
+Environment=GF_PATHS_LOGS=/home/erika/observability/logs
+Environment=GF_PATHS_PLUGINS=/home/erika/observability/data/grafana/plugins
+# Dashboards + datasource are provisioned FROM THE REPO (source of truth):
+Environment=GF_PATHS_PROVISIONING=/home/erika/projects/eidos/platform/grafana/provisioning
+Environment=GF_PATHS_CONFIG=/home/erika/observability/grafana/conf/defaults.ini
+Environment=GF_SERVER_HTTP_ADDR=127.0.0.1
+Environment=GF_SERVER_HTTP_PORT=3000
+Environment=GF_ANALYTICS_REPORTING=0
+Environment=GF_USERS_ALLOW_SIGN_UP=false
+ExecStart=/home/erika/observability/grafana/bin/grafana server
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=grafana
+
+[Install]
+WantedBy=default.target
