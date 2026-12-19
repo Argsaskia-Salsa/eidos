@@ -2,7 +2,7 @@
 Description=Temporal Reconciliation (every 6h)
 
 [Timer]
-OnCalendar=*:0/6
+OnCalendar=00/6:00:00
 AccuracySec=1m
 Persistent=true
 
