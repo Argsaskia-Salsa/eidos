@@ -308,7 +308,7 @@ class TestServeHealth:
         await middleware({"type": "http", "path": "/mcp"}, None, None)
         assert seen["path"] == "/mcp"
 
-    def test_serve_wraps_streamable_app_with_health(self, monkeypatch, tmp_path):
+    def test_serve_composes_metrics_health_probe_chain(self, monkeypatch, tmp_path):
         import prers_service.mcp_server as mcp_server_mod
 
         recorded: dict = {}
@@ -320,11 +320,224 @@ class TestServeHealth:
         monkeypatch.setattr("uvicorn.run", fake_run)
         mcp_server_mod.serve(_config(tmp_path), host="127.0.0.1", port=9911)
         from eidos_shared.mcp import MetricsASGIMiddleware
-        from prers_service.mcp_server import HealthASGIMiddleware
+        from starlette.applications import Starlette
+
+        from prers_service.mcp_server import HealthASGIMiddleware, MCPProbeASGIMiddleware
 
         # LB-03: serve() composes MetricsASGIMiddleware(HealthASGIMiddleware(...))
         # so /metrics (shared registry) and /health (watchdog) both answer.
         assert isinstance(recorded["app"], MetricsASGIMiddleware)
         assert isinstance(recorded["app"]._app, HealthASGIMiddleware)
+        # t_7d848568: the /mcp probe sits innermost, wrapping the FastMCP app.
+        probe = recorded["app"]._app._app
+        assert isinstance(probe, MCPProbeASGIMiddleware)
+        assert isinstance(probe._app, Starlette)
         assert recorded["host"] == "127.0.0.1"
         assert recorded["port"] == 9911
+
+
+class TestMCPProbeMiddleware:
+    """Operational GET /mcp probe: plain ``curl /mcp`` sees 200 while the MCP
+    protocol (POST JSON-RPC, SSE streams, session-bound GETs) passes through
+    untouched (t_7d848568)."""
+
+    @staticmethod
+    def _scope(method: str = "GET", path: str = "/mcp", headers=()):
+        return {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": list(headers),
+        }
+
+    @staticmethod
+    async def _collect(middleware, scope):
+        sent: list = []
+
+        async def receive():
+            return {"type": "http.request"}
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware(scope, receive, send)
+        return sent
+
+    async def test_plain_get_answers_200_with_sorted_tool_surface(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        class FakeTool:
+            def __init__(self, name):
+                self.name = name
+
+        class FakeServer:
+            async def list_tools(self):
+                return [FakeTool("zeta"), FakeTool("alpha"), FakeTool("health_check")]
+
+        async def never(*_args):
+            raise AssertionError("must not delegate probe requests")
+
+        middleware = MCPProbeASGIMiddleware(never, server=FakeServer())
+        sent = await self._collect(
+            middleware, self._scope(headers=[(b"accept", b"*/*")])
+        )
+        assert sent[0]["status"] == 200
+        assert any(
+            k == b"content-type" and v == b"application/json"
+            for k, v in sent[0]["headers"]
+        )
+        body = json.loads(sent[1]["body"])
+        assert body == {
+            "service": "prers-service",
+            "status": "ok",
+            "transport": "streamable-http",
+            "endpoint": "/mcp",
+            "tools": ["alpha", "health_check", "zeta"],
+        }
+
+    async def test_sse_accept_get_is_delegated(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        seen: dict = {}
+
+        async def dummy(scope, *_rest):
+            seen["headers"] = scope["headers"]
+
+        middleware = MCPProbeASGIMiddleware(dummy)
+        await middleware(
+            self._scope(headers=[(b"accept", b"text/event-stream")]), None, None
+        )
+        assert seen["headers"] == [(b"accept", b"text/event-stream")]
+
+    async def test_session_bound_get_is_delegated(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        seen: dict = {}
+
+        async def dummy(scope, *_rest):
+            seen["path"] = scope["path"]
+
+        middleware = MCPProbeASGIMiddleware(dummy)
+        await middleware(
+            self._scope(headers=[(b"mcp-session-id", b"abc123")]), None, None
+        )
+        assert seen["path"] == "/mcp"
+
+    async def test_post_is_delegated(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        seen: dict = {}
+
+        async def dummy(scope, *_rest):
+            seen["method"] = scope["method"]
+
+        middleware = MCPProbeASGIMiddleware(dummy)
+        await middleware(self._scope(method="POST"), None, None)
+        assert seen["method"] == "POST"
+
+    async def test_other_paths_are_delegated(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        seen: list = []
+
+        async def dummy(scope, *_rest):
+            seen.append(scope["path"])
+
+        middleware = MCPProbeASGIMiddleware(dummy)
+        await middleware(self._scope(path="/health"), None, None)
+        await middleware(self._scope(path="/metrics"), None, None)
+        await middleware(self._scope(path="/"), None, None)
+        assert seen == ["/health", "/metrics", "/"]
+
+    async def test_non_http_scopes_are_delegated(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        seen: dict = {}
+
+        async def dummy(scope, *_rest):
+            seen["type"] = scope["type"]
+
+        middleware = MCPProbeASGIMiddleware(dummy)
+        await middleware({"type": "lifespan"}, None, None)
+        assert seen["type"] == "lifespan"
+
+    async def test_tool_surface_error_is_failsoft(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        class BrokenServer:
+            async def list_tools(self):
+                raise RuntimeError("registry exploded")
+
+        async def never(*_args):
+            raise AssertionError("must not delegate probe requests")
+
+        middleware = MCPProbeASGIMiddleware(never, server=BrokenServer())
+        sent = await self._collect(middleware, self._scope())
+        assert sent[0]["status"] == 200
+        body = json.loads(sent[1]["body"])
+        assert body["status"] == "ok"
+        assert "tools" not in body  # degraded probe, never a 500
+
+    async def test_without_server_answers_probe(self):
+        from prers_service.mcp_server import MCPProbeASGIMiddleware
+
+        async def never(*_args):
+            raise AssertionError("must not delegate probe requests")
+
+        middleware = MCPProbeASGIMiddleware(never)
+        sent = await self._collect(middleware, self._scope())
+        assert sent[0]["status"] == 200
+        body = json.loads(sent[1]["body"])
+        assert body["service"] == "prers-service"
+        assert "tools" not in body
+
+
+class TestServeStackEndToEnd:
+    """The composed production stack answers all three operational endpoints
+    and keeps the MCP handshake intact (t_7d848568 acceptance criteria)."""
+
+    def test_health_metrics_probe_and_mcp_handshake(self, tmp_path):
+        from starlette.testclient import TestClient
+
+        from prers_service.mcp_server import build_asgi_app, create_mcp_server
+
+        server = create_mcp_server(config=_config(tmp_path))
+        # FastMCP auto-enables DNS-rebinding protection for its default host
+        # (127.0.0.1): the JSON-RPC channel only accepts localhost Host
+        # headers, so the test client must present one too.
+        with TestClient(build_asgi_app(server), base_url="http://localhost:9999") as client:
+            health = client.get("/health")
+            assert health.status_code == 200
+            assert health.json() == {"status": "healthy", "service": "prers-service"}
+
+            metrics = client.get("/metrics")
+            assert metrics.status_code == 200
+            assert metrics.headers["content-type"].startswith("text/plain")
+
+            probe = client.get("/mcp")
+            assert probe.status_code == 200
+            body = probe.json()
+            assert body["service"] == "prers-service"
+            assert body["status"] == "ok"
+            assert len(body["tools"]) == 9  # 8 psychometric tools + health_check
+            assert "health_check" in body["tools"]
+
+            # The MCP protocol is untouched: initialize opens a real session.
+            # (Per the streamable-HTTP spec, POSTs must accept both media
+            # types; the SDK enforces this with 406 otherwise.)
+            init = client.post(
+                "/mcp",
+                headers={"Accept": "application/json, text/event-stream"},
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-06-18",
+                        "capabilities": {},
+                        "clientInfo": {"name": "pytest", "version": "0"},
+                    },
+                },
+            )
+            assert init.status_code == 200
+            assert init.headers.get("mcp-session-id")

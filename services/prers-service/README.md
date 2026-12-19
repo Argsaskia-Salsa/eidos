@@ -30,27 +30,29 @@ Source of truth: `docs/port_audit.json` (c0a7c53), live re-verified in
   Note: `prers-baseline.service` is duplicated under both
   `prers-service/systemd/` (`--once`) and `autonomy-core/systemd/`
   (`--daemon`).
-- **Live state (snapshot 2026-12-19):** unit `active/running`, port 8795
-  listening — but see the endpoint anomaly below.
+- **Live state (2026-12-19, post-fix):** unit `active/running` on current
+  code; port 8795 answers `/health`, `/metrics` and `GET /mcp` with 200
+  (verified live, no `TypeError` in the journal).
 
-### ⚠️ Live endpoint anomaly (snapshot 2026-12-19)
+### Endpoint anomaly — resolved 2026-12-19 (t_7d848568)
 
-Every path — including `GET /health` and `POST /mcp` — currently answers
-**500** with `TypeError: 'FastMCP' object is not callable` (uvicorn ASGI2
-middleware wrapping). The running process (started 2026-12-12,
-`-m prers_service.main`) predates the current repo code, which wraps
-`server.streamable_http_app()` in `HealthASGIMiddleware` (+ fail-soft
-`MetricsASGIMiddleware`). A restart onto current code is required before
-the panel can trust this service's endpoints; until then treat 8795 as
-*up but unhealthy*.
+Until 2026-12-19 every path answered **500** with
+`TypeError: 'FastMCP' object is not callable`: the running process (started
+2026-12-12 as `-m prers_service.main`) predated the repo code and had been
+handed the bare `FastMCP` object as its uvicorn ASGI app. The current code
+composes the proper stack (`build_asgi_app`): the FastMCP
+`streamable_http_app()` wrapped by `MCPProbeASGIMiddleware` →
+`HealthASGIMiddleware` → fail-soft `MetricsASGIMiddleware`. The unit was
+restarted onto this code and all three endpoints verified 200.
 
-### Panel endpoints (intended, from current code)
+### Panel endpoints (verified live, 2026-12-19)
 
 | Endpoint | Method | Status |
 |----------|--------|--------|
-| `/health` | GET | ✅ `HealthASGIMiddleware` answers without touching the MCP stack (systemd watchdog) |
-| `/metrics` | GET | ✅ fail-soft `MetricsASGIMiddleware` (shared registry, build-info labels) |
-| `/mcp` | POST | ✅ MCP streamable HTTP (8 psychometric tools + `health_check`) |
+| `/health` | GET | ✅ 200 — `HealthASGIMiddleware` answers without touching the MCP stack (systemd watchdog) |
+| `/metrics` | GET | ✅ 200 — fail-soft `MetricsASGIMiddleware` (shared registry, build-info labels) |
+| `/mcp` | GET | ✅ 200 — `MCPProbeASGIMiddleware` probe: JSON service description + tool surface for session-less, non-SSE GETs |
+| `/mcp` | POST | ✅ 200 — MCP streamable HTTP JSON-RPC (8 psychometric tools + `health_check`); SSE stream opens and session-bound GETs pass through untouched |
 
 No WebSocket endpoints.
 
@@ -69,7 +71,7 @@ python -m prers_service <subcommand> [options]
 | `test`        | Administer the battery; print session + result                 |
 | `norms`       | Show or update the persistent normative baselines              |
 | `report`      | Export a psychometric report (json / csv / report)             |
-| `serve`       | Run the MCP server (streamable HTTP + `/health`)               |
+| `serve`       | Run the MCP server (streamable HTTP + `/health`, `/metrics`, `/mcp` probe) |
 
 `assess` and `test` take responses from a JSON file (`--responses`,
 fail-closed: unanswered items score as errors, never fabricated) or derive
@@ -87,7 +89,11 @@ health check via FastMCP (streamable HTTP, default port 8795):
 `run_prers_assessment`, `get_prers_dashboard`, `run_reliability_analysis`,
 `run_irt_calibration`, `run_test_battery`, `update_norms`,
 `generate_test_battery`, `export_prers_report`, `health_check`.
-`GET /health` answers the systemd watchdog without touching the MCP stack.
+The composed ASGI stack (`build_asgi_app`) additionally answers
+`GET /health` (systemd watchdog), `GET /metrics` (Prometheus, fail-soft)
+and plain `GET /mcp` (operational probe: JSON service description + tool
+surface) with 200, while the MCP JSON-RPC channel and SSE streams pass
+through untouched.
 
 ## Systemd (user units)
 

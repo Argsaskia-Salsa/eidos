@@ -21,6 +21,7 @@ contract); ``run_test_battery`` is fail-closed — items missing from the
 
 from __future__ import annotations
 
+import contextlib
 import json
 from dataclasses import asdict
 from typing import Any
@@ -268,24 +269,98 @@ class HealthASGIMiddleware:
         await self._app(scope, receive, send)
 
 
-def serve(
-    config: PRERSConfig | None = None,
-    host: str | None = None,
-    port: int | None = None,
-) -> None:
-    """Run the MCP server (streamable HTTP) with the /health endpoint (6.9.5).
+class MCPProbeASGIMiddleware:
+    """Pure-ASGI probe answering session-less ``GET /mcp`` with 200.
 
-    ``python -m prers_service serve`` — the entry point the systemd unit
-    executes; host/port default to the config, CLI flags override.
+    The MCP streamable-HTTP transport treats GET only as an SSE stream open:
+    without ``Accept: text/event-stream`` it answers 406, and without an
+    ``mcp-session-id`` header 400 — so operational checks (``curl /mcp``,
+    uptime panels) never see 200 on a healthy server. This middleware answers
+    exactly those session-less, non-SSE GETs with a JSON description of the
+    server and its tool surface. Every other request — POST JSON-RPC, SSE
+    streams, session-bound GETs, all other paths — is delegated untouched, so
+    MCP protocol semantics are unchanged.
     """
-    import uvicorn  # noqa: PLC0415 — heavy import, CLI/serve path only
 
-    cfg = config if config is not None else PRERSConfig()
-    server = create_mcp_server(cfg)
-    app = HealthASGIMiddleware(server.streamable_http_app())
+    def __init__(
+        self,
+        app: Any,
+        server: Any = None,
+        service: str = "prers-service",
+        mount_path: str = "/mcp",
+    ) -> None:
+        self._app = app
+        self._server = server
+        self._service = service
+        self._mount_path = mount_path
+
+    @staticmethod
+    def _header(scope: dict, name: bytes) -> bytes | None:
+        """First value of ``name`` in the ASGI request headers (lowercase)."""
+        for key, value in scope.get("headers", []):
+            if key == name:
+                return value
+        return None
+
+    def _is_probe_request(self, scope: dict) -> bool:
+        """True for plain operational GETs of the MCP mount point."""
+        if scope.get("type") != "http" or scope.get("method") != "GET":
+            return False
+        if scope.get("path") != self._mount_path:
+            return False
+        if self._header(scope, b"mcp-session-id") is not None:
+            return False  # session-bound GET: the SDK transport owns it
+        accept = self._header(scope, b"accept") or b""
+        return b"text/event-stream" not in accept  # SSE opens: the SDK owns it
+
+    async def _probe_body(self) -> bytes:
+        payload: dict[str, Any] = {
+            "service": self._service,
+            "status": "ok",
+            "transport": "streamable-http",
+            "endpoint": self._mount_path,
+        }
+        if self._server is not None:
+            # Fail-soft: a tool-surface error must never break the probe.
+            with contextlib.suppress(Exception):
+                payload["tools"] = sorted(
+                    tool.name for tool in await self._server.list_tools()
+                )
+        return json.dumps(payload).encode("utf-8")
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if self._is_probe_request(scope):
+            body = await self._probe_body()
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self._app(scope, receive, send)
+
+
+def build_asgi_app(server: FastMCP) -> Any:
+    """Compose the production ASGI stack around a built FastMCP server.
+
+    Outermost first: ``MetricsASGIMiddleware`` (LB-03 /metrics from the
+    shared registry, fail-soft) → ``HealthASGIMiddleware`` (watchdog /health)
+    → ``MCPProbeASGIMiddleware`` (operational GET /mcp probe) → the FastMCP
+    streamable-HTTP Starlette app (POST JSON-RPC + SSE streams at /mcp).
+    Extracted from :func:`serve` so tests can compose and drive the exact
+    production stack without a listener.
+    """
+    app: Any = MCPProbeASGIMiddleware(server.streamable_http_app(), server=server)
+    app = HealthASGIMiddleware(app)
 
     # LB-03: /metrics from the shared registry (fail-soft composition — on any
-    # error the /health-only app is kept untouched).
+    # error the health/probe-only app is kept untouched).
     try:
         from eidos_shared.mcp import MetricsASGIMiddleware, set_build_info  # noqa: PLC0415 — fail-soft local import
 
@@ -293,9 +368,30 @@ def serve(
         set_build_info("prers-service")
     except Exception:
         pass
+    return app
+
+
+def serve(
+    config: PRERSConfig | None = None,
+    host: str | None = None,
+    port: int | None = None,
+) -> None:
+    """Run the MCP server (streamable HTTP) behind the operational stack.
+
+    ``python -m prers_service serve`` — the entry point the systemd unit
+    executes; host/port default to the config, CLI flags override. The
+    composed ASGI stack (see :func:`build_asgi_app`) answers ``/health``
+    (systemd watchdog, 6.9.5), ``/metrics`` (LB-03, fail-soft) and plain
+    ``GET /mcp`` (operational probe) with 200, while the MCP JSON-RPC
+    channel and SSE streams pass through untouched.
+    """
+    import uvicorn  # noqa: PLC0415 — heavy import, CLI/serve path only
+
+    cfg = config if config is not None else PRERSConfig()
+    server = create_mcp_server(cfg)
 
     uvicorn.run(
-        app,
+        build_asgi_app(server),
         host=host if host is not None else cfg.host,
         port=port if port is not None else cfg.port,
         log_level=cfg.log_level.lower(),
