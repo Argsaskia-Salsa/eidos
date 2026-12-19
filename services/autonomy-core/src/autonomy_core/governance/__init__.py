@@ -80,6 +80,27 @@ from .sheckley1_filter import Sheckley1Filter
 from .sheckley2_filter import Sheckley2Filter
 from .three_filter import ThreeFilter, get_three_filter, reset_three_filter
 from .contract_validator import ContractValidator, get_contract_validator, reset_contract_validator
+from .action_contract import (
+    BUILTIN_BASE_CHECKS,
+    ActionContract,
+    ActionContractBuilder,
+    ActionContractRegistry,
+    build_action_contract,
+    get_action_contract_builder,
+    get_action_contract_registry,
+    reset_action_contract_registry,
+)
+from .composition_validator import (
+    DEFAULT_CRITICAL_INVARIANTS,
+    CompositionIssue,
+    CompositionIssueType,
+    CompositionReport,
+    CompositionSeverity,
+    CompositionValidator,
+    get_composition_validator,
+    reset_composition_validator,
+    validate_contract_composition,
+)
 from .component_contract import (
     ComponentContractRegistry,
     ComponentContractValidator,
@@ -125,6 +146,25 @@ __all__ = [
     "ContractValidator",
     "get_contract_validator",
     "reset_contract_validator",
+    # Action Contract (Captain Decision #2 — governance migration)
+    "ActionContract",
+    "ActionContractRegistry",
+    "ActionContractBuilder",
+    "BUILTIN_BASE_CHECKS",
+    "get_action_contract_registry",
+    "get_action_contract_builder",
+    "reset_action_contract_registry",
+    "build_action_contract",
+    # Composition Validator (Captain Decision #2 — governance migration)
+    "CompositionValidator",
+    "CompositionIssue",
+    "CompositionIssueType",
+    "CompositionSeverity",
+    "CompositionReport",
+    "DEFAULT_CRITICAL_INVARIANTS",
+    "get_composition_validator",
+    "reset_composition_validator",
+    "validate_contract_composition",
     # Component Contract
     "ComponentInterface",
     "ComponentContract",

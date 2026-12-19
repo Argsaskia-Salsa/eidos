@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, ClassVar
 
 from eidos_shared.types import GoalSpec, SystemState
@@ -246,6 +247,42 @@ class GovernanceEngine:
         register_voice_invariant(get_invariant_registry())
         get_voice_contract_set().ensure_defaults()
         return self.contract_validator.validate_voice_contracts()
+
+    def validate_composition(self, contracts_dir: str | Path | None = None):
+        """Static composition gate over the governance contract set.
+
+        Captain Decision #2 migration (docs/decisions/phase8/01-captain-decisions.md
+        @ 2f92b14). Complements :meth:`validate_startup`, which checks the
+        *runtime* voice invariants: this method checks the *contract set as a
+        whole* — dependency cycles, pre/post chaining, invariant conflicts,
+        check consistency, critical-invariant coverage and resource/approval
+        conflicts across co-applicable contracts.
+
+        Deliberately NOT called from ``validate_startup()``: wiring a
+        design-time gate into service startup changes boot behaviour, and
+        Decision #2 did not ask for that. Run it from CI or
+        ``scripts/validate_composition.py``; promote it to an ``ExecStartPre``
+        gate once the contract set is clean.
+
+        Args:
+            contracts_dir: override the contract directory (default: the
+                process-wide registry's directory).
+
+        Returns:
+            The :class:`~autonomy_core.governance.composition_validator.CompositionReport`.
+        """
+        from autonomy_core.governance.composition_validator import CompositionValidator
+
+        if contracts_dir is None:
+            from autonomy_core.governance.action_contract import get_action_contract_registry
+
+            registry = get_action_contract_registry()
+        else:
+            from autonomy_core.governance.action_contract import ActionContractRegistry
+
+            registry = ActionContractRegistry(contracts_dir)
+
+        return CompositionValidator(registry).validate_composition()
 
     def check_detailed(
         self, action: dict[str, Any], context: SystemState, goal_spec: GoalSpec | None = None
