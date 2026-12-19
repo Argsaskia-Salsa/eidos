@@ -211,8 +211,10 @@ async def get_state() -> dict:
 def main():
     config = load_config()
     import uvicorn
+    # Serve the Streamable HTTP ASGI app: uvicorn requires a callable ASGI
+    # object, but the bare FastMCP instance is not callable (would 500).
     uvicorn.run(
-        "generative_fs.main:mcp",
+        mcp.streamable_http_app(),
         host=config.host,
         port=config.port,
         log_level=config.log_level.lower(),
