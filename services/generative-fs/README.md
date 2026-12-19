@@ -1,58 +1,50 @@
 # Generative-FS Service
 
-The Eidos Generative-FS Service is an AI-powered generative file system:
-file operations (create/read/update/search over the workspace) assisted by
-LLM composition, exposed as MCP tools. It runs as a daemon over MCP
-streamable HTTP.
+The Eidos Generative-FS Service is an AI-powered generative file system: file operations (create/read/update/search over the workspace) assisted by LLM composition, exposed as MCP tools. It runs as a daemon over MCP streamable HTTP.
 
 ## Deployment
 
-Source of truth: `docs/port_audit.json` (c0a7c53), live re-verified in
-`docs/VERIFICATION_REPORT.md` (snapshot 2026-12-19T17:38+02:00).
+Source of truth: the current repo code under `services/generative-fs/src/` and the service test suite under `services/generative-fs/tests/` (commit `b2f19a5`, 22 passed / 0 failed). Endpoint claims below are verified by the test suite, not by a stale runtime snapshot.
 
-- **Entry point:** `python -m generative_fs.main`
-  (`uvicorn.run("generative_fs.main:mcp", ...)`)
-- **Port:** 8797 (MCP). Code default via `GENFS_`-prefixed config
-  (`config.port`, default 8797, host `0.0.0.0`); **no `.env`** (only
-  `.env.example` with `GENFS_PORT=8797`), so the code default is the
-  effective value — live-confirmed.
-- **systemd:** `generative-fs.service` (`Type=exec`, no
-  `EnvironmentFile`), symlinked from `services/generative-fs/systemd/`.
-- **Dependencies:** none.
-- **Live state (snapshot 2026-12-19):** unit `active/running`, port 8797
-  listening — but see the endpoint anomaly below.
+- **Entry point:** `python -m generative_fs.main` (`main()` at `src/generative_fs/main.py:234`). Uvicorn is given the callable ASGI object built by `create_app()` (`main.py:239-244`), not the bare `FastMCP` instance — the bare instance is not callable and would answer 500 to every request.
+- **Port:** 8797 (MCP). Code default via `GENFS_`-prefixed config: `config.port`, default `8797`, host `0.0.0.0` (`src/generative_fs/config.py:24`).
+- **Environment:** **no `.env`** is read at runtime. The directory contains only `.env.example` (with `GENFS_PORT=8797`); pydantic-settings is configured with `env_file=".env"`, but since the file is absent, the code default is the effective value. No `EnvironmentFile=` in the systemd unit either.
+- **systemd:** `generative-fs.service` (`Type=exec`, no `EnvironmentFile`), symlinked from `services/generative-fs/systemd/`; `WorkingDirectory` and `PYTHONPATH` point at the service source tree; `ExecStart=%h/projects/eidos/.venv/bin/python -m generative_fs.main`.
+- **Dependencies:** none beyond the shared `eidos_shared` package and the service venv.
 
-### ⚠️ Live endpoint anomaly (snapshot 2026-12-19)
+## Endpoints
 
-Every path — including `POST /mcp` — currently answers **500** with
-`TypeError: 'FastMCP' object is not callable` (uvicorn ASGI2 middleware
-wrapping). Unlike sibling services, this is a **current-code bug, not a
-stale process**: `main()` passes the import string `"generative_fs.main:mcp"`,
-which resolves to the `FastMCP` instance itself — not a callable ASGI app.
-`FastMCP` exposes `streamable_http_app() -> Starlette` for exactly this
-purpose; the unit stays `active/running` while the HTTP layer fails.
+All route registrations live in `create_app()` (`src/generative_fs/main.py:215-231`), applied once to a single Starlette app:
 
-Remediation (operational follow-up, out of scope for this docs ticket):
-serve `mcp.streamable_http_app()` (the pattern prers-service uses) instead
-of the bare FastMCP object. Until fixed, treat 8797 as *up but unhealthy*.
+- `app = mcp.streamable_http_app()` — the callable Starlette app serving MCP under `/mcp`
+- `add_metrics_routes(app, "generative-fs")` — imported from `eidos_shared.mcp`, wrapped fail-soft ("metrics must never break MCP serving"); attaches the LB-03 health/metrics set
 
-### Panel endpoints
+|| Endpoint | Method | Code wiring | Test verification ||
+|---|---|---|---|---|
+| `/mcp` | POST (streamable HTTP) | `mcp.streamable_http_app()` at main.py:223; MCP tools via `@mcp.tool()`: `create_file`, `write_file`, `read_file`, `delete_file`, `list_files`, `register_template`, `list_templates`, `get_history`, `get_state` | `tests/test_http_routes.py::test_route_table_contains_metrics_and_mcp_routes` — route present; `test_create_app_returns_callable_asgi_app` — app is callable ASGI |
+| `/health` | GET | `add_metrics_routes(app, "generative-fs")` at main.py:227 | `tests/test_http_routes.py::test_health_endpoint_returns_200` — 200 `{"status": "healthy", "service": "generative-fs"}` |
+| `/metrics` | GET | same shared helper (main.py:227) | `tests/test_http_routes.py::test_metrics_endpoint_returns_200` — 200, `text/plain`, non-empty body |
+| `/ready`, `/live` | GET | same shared helper (LB-03 set attached by `add_metrics_routes`) | `tests/test_http_routes.py::test_route_table_contains_metrics_and_mcp_routes` — routes present on the app |
 
-| Endpoint | Method | Status |
-|----------|--------|--------|
-| `/mcp` | POST | ✅ MCP streamable HTTP (intended) — ❌ currently 500, see above |
-| `/health` | GET | ❌ not wired in code (no custom health route) |
-| `/metrics` | GET | ❌ not wired in code |
-| WebSocket | — | ❌ none |
+No other route registrations exist in the service.
 
-No `/health`, `/metrics`, or WebSocket endpoints exist in the current code.
-If the observation panel needs health/metrics for this service, they must be
-added (e.g. via the shared `eidos_shared.mcp.add_metrics_routes`
-composition used by sibling services).
+### WebSocket
+
+**Not implemented — out of scope for the panel.** No WebSocket route registrations exist in `services/generative-fs/src/` or `tests/`, and none are planned for this service. The observation panel should not expect a WebSocket endpoint from generative-fs.
 
 ## Tests
+
+Exact command:
 
 ```bash
 cd services/generative-fs
 ../../.venv/bin/python -m pytest tests -q
 ```
+
+- Test directory: `services/generative-fs/tests/` — `test_http_routes.py` covers the ASGI app wiring: callable app, route table (`/mcp`, `/health`, `/metrics`, `/ready`, `/live`), and 200 responses for `/health` and `/metrics`.
+- Verified result (parent task t_ecc30ae6, commit `b2f19a5`): **22 passed / 0 failed, exit code 0** (0.43 s).
+- Two non-blocking deprecation warnings only: `pytest-asyncio` `asyncio_default_fixture_loop_scope` unset, and Starlette TestClient httpx vs httpx2. Neither affects results.
+
+## Source of truth
+
+`services/generative-fs/src/generative_fs/main.py` (248 lines), `services/generative-fs/src/generative_fs/config.py` (56 lines), `services/generative-fs/tests/test_http_routes.py` (43 lines), and `services/generative-fs/.env.example` (28 lines) as of commit `b2f19a5`.
