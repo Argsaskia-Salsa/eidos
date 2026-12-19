@@ -1,12 +1,18 @@
 # Eidos — Expressive Robotics Platform
 
+> **⚠️ Outdated document.** This root README describes a legacy five-component layout (Hermes Gateway, `body_expression_bridge`, reflexd, LED Stream, Pose Stream) and predates the current Eidos service topology. It is kept for historical reference only — **do not rely on it for ports, components, or event-flow details.**
+>
+> Authoritative sources:
+> - `docs/architecture.md` — system architecture, Mermaid diagrams, service ports table (all ports verified live)
+> - `docs/services/service_catalog.md` — all 27 Eidos services: types, purposes, ports, deployment status
+
 Eidos is a modular platform for expressive robotic behaviors, combining natural language dialogue with real-time physical expression (animations, gestures, LED patterns, head movements).
 
 ## Architecture Overview
 
 ```
 ┌─────────────────┐     ┌──────────────────────┐     ┌──────────────────┐
-│   Telegram      │────▶│   Hermes Gateway     │────▶│  body_expression │
+│   Telegram      │────▶│ Hermes Agent Gateway  │────▶│  body_expression │
 │   Discord       │     │   (Admission, LLM)   │     │  _bridge Plugin  │
 │   Slack...      │     │                      │     │  (Publisher)     │
 └─────────────────┘     └──────────────────────┘     └─────────┬────────┘
@@ -30,7 +36,7 @@ Eidos is a modular platform for expressive robotic behaviors, combining natural 
 
 | Component                  | Role                                         | Ports                           |
 |----------------------------|----------------------------------------------|---------------------------------|
-| **Hermes Gateway**         | Central message broker, LLM orchestration    | WS 8765, Capture 8766, MCP 8767 |
+| **Hermes Agent Gateway**   | Central message broker, LLM orchestration    | WS 8765, Capture 8766, MCP 8767 |
 | **body_expression_bridge** | Hermes plugin, publishes dialogue events     | —                               |
 | **reflexd**                | Event processor, reflex executor, MCP server | MCP 8770, Events HTTP 8770      |
 | **LED Stream**             | Real-time LED pattern streaming              | WS 8772, HTTP 8773              |
@@ -38,7 +44,7 @@ Eidos is a modular platform for expressive robotic behaviors, combining natural 
 
 ## Event Flow
 
-1. **User sends message** → Hermes Gateway receives it
+1. **User sends message** → Hermes Agent Gateway receives it
 2. **Post-admission hook** → `body_expression_bridge` fires `user_message` event
 3. **LLM execution middleware** → Fires `thinking_start` / `thinking_end`
 4. **Post-LLM hook** → Fires `user_response` event
@@ -124,7 +130,7 @@ STACKCHAN_TOKEN=your-token
 HOST_IP=127.0.0.1
 ```
 
-### Hermes Gateway `.env`
+### Hermes Agent Gateway `.env`
 ```bash
 STACKCHAN_TOKEN=your-token-here
 HOST=0.0.0.0

@@ -121,17 +121,36 @@ sequenceDiagram
 
 ## Service Ports
 
-| Service            | Port | Protocol | Purpose                              |
-|--------------------|------|----------|--------------------------------------|
-| reflexd            | 8770 | MCP      | T2→T1 bridge, event processing       |
-| apperception       | 8780 | MCP      | 5-stage perception synthesis         |
-| predict-learn      | 8781 | MCP      | Forward model, preventive branching  |
-| identity           | 8785 | MCP      | SoulManager, dream cycle, bicameral  |
-| future-letters     | 8786 | MCP      | Teleological delivery scheduling     |
-| temporal-store     | 8782 | MCP      | SQLite event store, 6h reconcile     |
-| Eidos LLM Gateway  | 8768 | MCP      | LLM tool orchestration (MCP server)  |
-| StackChan Hardware Gateway | 8767 | MCP | StackChan hardware bridge (WS 8765, capture 8766) |
-| hindsight          | 8888 | HTTP     | Memory bank (external)               |
+| Service                 | Port                                           | Type                  | Status                              | Purpose                                                           |
+|-------------------------|------------------------------------------------|-----------------------|-------------------------------------|-------------------------------------------------------------------|
+| identity                | 8785 (MCP) / 8776 (monitor)                    | MCP Server            | ✅ Active                           | Core identity, bicameral deliberation, evolution vector           |
+| identity-monitor        | 8776                                           | HTTP Monitor          | ✅ Active                           | Debug UI, REST API for identity service                           |
+| dream-cycle             | —                                              | Oneshot (Timer)       | ✅ Timer Active                     | Nightly consciousness cycle (NREM→REM→Postmortem)                 |
+| autonomy-core-simple    | 8788 (monitor WS) / 8789 (monitor HTTP) / 9090 (metrics) | Daemon          | ✅ Active                           | Autonomy tick loop, intent queue, curiosity integration           |
+| curiosity-daemon        | 8790                                           | Daemon                | ✅ Active                           | SEEKING drive, autonomous exploration, hypothesis generation      |
+| curiosity-monitor       | 8791                                           | HTTP Monitor          | ✅ Active                           | Debug UI, MCP proxy for curiosity daemon                          |
+| Eidos LLM Gateway       | 8768                                           | MCP Server            | ✅ Active                           | Multi-provider LLM routing with circuit breakers                  |
+| future-letters          | 8786 (MCP) / 8784 (monitor)                    | MCP Server            | ✅ Active                           | Future-self letters, cron delivery, desire tracking               |
+| future-letters-monitor  | 8784                                           | HTTP Monitor          | ✅ Active                           | Debug UI, cron management for future-letters                      |
+| future-letters-cron     | —                                              | Oneshot (Timer)       | ✅ Timer Active                     | Delivers letters at 08:00 / 14:00 / 20:00 UTC                     |
+| future-letters-pre-session | —                                           | Oneshot               | Manual                              | Pre-session check via MCP tool                                    |
+| temporal-store          | 8782                                           | MCP Server            | ✅ Active                           | Temporal event store, SQLite index, dual-write sync               |
+| temporal-reconcile      | —                                              | Oneshot (Timer)       | ✅ Timer Active                     | Reconciliation every 6 hours                                      |
+| reflexd                 | 8770                                           | Daemon                | ✅ Active                           | Three-tier robot architecture, sim, reflexd (main MCP)            |
+| eidos-pose-stream       | 8774 (WS) / 8775 (HTTP)                        | Stream Server         | ✅ Active — verified 2026-12-19     | Robot pose streaming (reflexd.streams.pose, standalone systemd unit) |
+| eidos-led-stream        | 8772 (WS) / 8773 (HTTP)                        | Stream Server         | ✅ Active — verified 2026-12-19     | Robot LED streaming (reflexd.streams.led, standalone systemd unit) |
+| StackChan Hardware Gateway | 8767 (MCP) / 8765 (WS) / 8766 (capture)       | MCP Gateway           | ✅ Active                           | MCP hardware bridge to the StackChan robot                        |
+| agent-channel           | 8769                                           | SSE Server            | ✅ Active                           | Agent communication channel                                       |
+| apperception            | 8780                                           | MCP Server            | ✅ Active                           | Apperception/consciousness processing                             |
+| predict-learn           | 8781                                           | MCP Server            | ⚠️ Crash loop (auto-restarting)     | Predictive learning, hindsight integration; port configured, no stable bind |
+| prers-service           | 8795                                           | MCP Server            | ✅ Active                           | Psychometric evaluation (PRERS framework)                         |
+| prers-baseline          | —                                              | Daemon                | ✅ Active                           | PRERS psychometric baseline collector (hourly + dream cycle)      |
+| generative-fs           | 8797                                           | Daemon                | ✅ Active                           | AI-powered generative file system                                 |
+| time-service            | —                                              | Daemon                | ✅ Active                           | Internal clock, NTP sync, StateVector updates (no port by design) |
+| eidos-monitors          | —                                              | Monitor               | ⚠️ Not Running                      | Aggregated monitoring dashboard                                   |
+| jedi-club-evening       | —                                              | Oneshot (Timer)       | ✅ Timer Active                     | Daily Jedi Club scraper at 21:00                                  |
+| Hermes Agent Gateway    | —                                              | Platform Component    | ✅ Active                           | Hermes Agent messaging platform integration (not an Eidos service) |
+| hindsight               | 8888                                           | HTTP                  | External — not running at snapshot  | Memory bank (external Hermes service)                             |
 
 ### Port notes (ground truth: docs/port_audit.json, commit c0a7c53)
 
@@ -175,8 +194,7 @@ sequenceDiagram
          └───────────────────┼───────────────────┘
                              ▼
                     ┌─────────────────┐
-                    │  autonomy-core  │  (tick 30s, MCP client)
-                    │  (MCP 8770)     │
+                    │  autonomy-core  │  (tick 30s, MCP client)│
                     └────────┬────────┘
                              │
                ┌─────────────┼─────────────┐
