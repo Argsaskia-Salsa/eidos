@@ -309,16 +309,16 @@ Use a venv that also has `pytest-asyncio` and `temporal-store` (the repo root
 /home/erika/projects/eidos/.venv/bin/python -m pytest tests/test_lesson_gate.py -v
 ```
 
-`tests/test_provider.py` is a known-broken residual: it imports `FakeClient`
-and a `provider` fixture from a conftest that was never committed. Restoring
-that harness is tracked separately.
+`tests/test_provider.py` drives `HindsightMemoryProvider` through a recording
+`FakeClient` (a stand-in for the Hindsight SDK) and a `provider` fixture that
+injects it at the client-manager level; both live in `tests/conftest.py`.
 
 ### Test Structure
 
 ```
 tests/
 ├── conftest.py                 # Hermes core stubs (synthetic sys.modules entries)
-├── test_provider.py            # Provider logic (retain/recall/reflect) — BROKEN: missing FakeClient fixture
+├── test_provider.py            # Provider logic (retain/recall/reflect) via recording FakeClient
 ├── test_settings.py            # Config parsing & validation
 ├── test_dual_write.py          # Temporal-store dual-write integration
 ├── test_prediction.py          # Prediction retain/recall helpers

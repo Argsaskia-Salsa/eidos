@@ -6,7 +6,11 @@ import os
 
 from conftest import FakeClient
 
-from .. import HindsightMemoryProvider, _check_api_supports_update_mode_append
+# Absolute import of the plugin package (loaded the way Hermes' loader does — the
+# sibling tests use ``from hindsight.tools import ...`` the same way). The old
+# ``from .. import`` here was uncollectable: tests/ is not a package, so the
+# relative import had no parent to resolve against.
+from hindsight import HindsightMemoryProvider, _check_api_supports_update_mode_append, register
 
 
 def _retain_item(fake: FakeClient, index: int = 0) -> dict:
@@ -16,7 +20,9 @@ def _retain_item(fake: FakeClient, index: int = 0) -> dict:
 def _turns_of(fake: FakeClient, index: int = 0) -> list[list[str]]:
     """Message texts per turn in one retain. Content is ``"[" + ",".join(turns) + "]"``
     where each turn is itself a JSON array, so the whole payload is a list of turns."""
-    return [[m["content"] for m in turn] for turn in json.loads(_retain_item(fake, index)["content"])]
+    return [
+        [m["content"] for m in turn] for turn in json.loads(_retain_item(fake, index)["content"])
+    ]
 
 
 def test_sync_turn_retains_the_turn(provider):
@@ -55,7 +61,8 @@ def test_auto_retain_off_stores_nothing(provider):
 
 def test_recall_tool_queries_the_bank_and_formats_results(provider):
     instance, fake = provider(
-        {"bank_id": "team", "recall_budget": "high"}, client=FakeClient(recall_texts=["fact one", "fact two"])
+        {"bank_id": "team", "recall_budget": "high"},
+        client=FakeClient(recall_texts=["fact one", "fact two"]),
     )
     result = json.loads(instance.handle_tool_call("hindsight_recall", {"query": "who am I?"}))
 
@@ -85,8 +92,10 @@ def test_retain_tool_stores_content_with_per_call_tags(provider):
 
 def test_tool_call_errors_are_reported_not_raised(provider):
     instance, _ = provider({})
-    assert instance.handle_tool_call("hindsight_recall", {}).startswith("ERROR:")
-    assert instance.handle_tool_call("nope", {"query": "x"}).startswith("ERROR:")
+    # Errors come back as tool_error JSON ({"error": ...}) — the shape the real
+    # tools.registry.tool_error returns — never as a raised exception.
+    assert json.loads(instance.handle_tool_call("hindsight_recall", {}))["error"]
+    assert json.loads(instance.handle_tool_call("nope", {"query": "x"}))["error"]
     instance.shutdown()
 
 
@@ -107,6 +116,7 @@ def test_context_mode_hides_tools_tools_mode_skips_recall(provider):
     tools_only, fake = provider({"memory_mode": "tools", "recall_sync": True})
     assert [t["name"] for t in tools_only.get_tool_schemas()] == [
         "hindsight_retain",
+        "hindsight_validate_lesson",
         "hindsight_recall",
         "hindsight_reflect",
         "hindsight_apply_template",
@@ -133,7 +143,9 @@ def test_session_switch_starts_a_new_document(provider):
 
 def test_register_exposes_the_provider_to_hermes():
     registered = []
-    HindsightMemoryProvider.register(type("Ctx", (), {"register_memory_provider": lambda _self, p: registered.append(p)})())
+    # ``register`` is the module-level plugin entry point the Hermes loader invokes
+    # (``mod.register(collector)``); it was never a method on the provider class.
+    register(type("Ctx", (), {"register_memory_provider": lambda _self, p: registered.append(p)})())
     assert registered and registered[0].name == "hindsight"
 
 
@@ -163,8 +175,10 @@ def test_overwrite_mode_keeps_every_turn(provider, monkeypatch):
     cleared — only the append path drops shipped turns."""
     instance, fake = provider({})
     # An API without update_mode='append' support: the fixture pins the probe on, so
-    # turn it back off to exercise the overwrite path.
-    monkeypatch.setattr("_check_api_supports_update_mode_append", lambda *a, **k: False)
+    # turn it back off to exercise the overwrite path. The dotted target patches the
+    # plugin module attribute that client.check_update_mode_append() reads via its
+    # parent-module lookup (a bare name is not a valid monkeypatch target).
+    monkeypatch.setattr("hindsight._check_api_supports_update_mode_append", lambda *a, **k: False)
     instance.sync_turn("one", "1")
     instance.sync_turn("two", "2")
 
