@@ -26,17 +26,17 @@
 |---------|---------------------------|---------------------|------------|--------------------|--------------|---------|
 | identity | 8785 | 8785 (pid 1470121) | PASS | `active/running` | PASS | PASS |
 | identity-monitor | 8776 | 8776 (pid 146780) | PASS | `active/running (restarts=1862)` | PASS | PASS |
-| dream-cycle | — (no port) | — (none) | PASS | `inactive/dead; timer `active/waiting`` | PASS | PASS |
+| dream-cycle | — (no port) | — (none) | PASS | `inactive/dead; timer active/waiting` | PASS | PASS |
 | autonomy-core-simple | 8788/8789/9090 | 8788 (pid 1898), 8789 (pid 1898), 9090 (pid 1898) | PASS | `active/running` | PASS | PASS |
 | curiosity-daemon | 8790 | 8790 (pid 394331) | PASS | `active/running` | PASS | PASS |
 | curiosity-monitor | 8791 | 8791 (pid 988559) | PASS | `active/running` | PASS | PASS |
 | Eidos LLM Gateway | 8768 | 8768 (pid 1456118) | PASS | `active/running` | PASS | PASS |
 | future-letters | 8786 | 8786 (pid 1902) | PASS | `active/running` | PASS | PASS |
 | future-letters-monitor | 8784 | 8784 (pid 1903) | PASS | `active/running` | PASS | PASS |
-| future-letters-cron | — (no port) | — (none) | PASS | `inactive/dead; timer `active/waiting`` | PASS | PASS |
+| future-letters-cron | — (no port) | — (none) | PASS | `inactive/dead; timer active/waiting` | PASS | PASS |
 | future-letters-pre-session | — (no port) | — (none) | PASS | `inactive/dead` | FAIL | **FAIL** |
 | temporal-store | 8782 | 8782 (pid 1916) | PASS | `active/running` | PASS | PASS |
-| temporal-reconcile | — (no port) | — (none) | PASS | `inactive/dead; timer `active/waiting`` | PASS | PASS |
+| temporal-reconcile | — (no port) | — (none) | PASS | `inactive/dead; timer active/waiting` | PASS | PASS |
 | reflexd | 8770 | 8770 (pid 4492) | PASS | `active/running` | PASS | PASS |
 | eidos-pose-stream | 8774/8775 | 8774 (pid 4491), 8775 (pid 4491) | PASS | `active/running` | PASS | PASS |
 | eidos-led-stream | 8772/8773 | 8772 (pid 4490), 8773 (pid 4490) | PASS | `active/running` | PASS | PASS |
@@ -45,11 +45,11 @@
 | apperception | 8780 | 8780 (pid 1897) | PASS | `active/running` | PASS | PASS |
 | predict-learn | 8781 | — (none) | PASS | `activating/auto-restart (restarts=131764)` | PASS | PASS |
 | prers-service | 8795 | 8795 (pid 1072556) | PASS | `active/running` | PASS | PASS |
-| prers-baseline | — (no port) | — (none) | PASS | `active/running; timer `active/running`` | PASS | PASS |
+| prers-baseline | — (no port) | — (none) | PASS | `active/running; timer active/running` | PASS | PASS |
 | generative-fs | 8797 | 8797 (pid 1072557) | PASS | `active/running` | PASS | PASS |
 | time-service | — (no port) | — (none) | PASS | `active/running` | PASS | PASS |
 | eidos-monitors | — (no port) | — (none) | PASS | `inactive/dead` | PASS | PASS |
-| jedi-club-evening | — (no port) | — (none) | PASS | `inactive/dead; timer `active/waiting`` | PASS | PASS |
+| jedi-club-evening | — (no port) | — (none) | PASS | `inactive/dead; timer active/waiting` | PASS | PASS |
 | Hermes Agent Gateway | — (no port) | — (none) | PASS | `active/running` | PASS | PASS |
 
 Port-check semantics: **PASS** = every documented port is a live listener owned by the documented service (or, for services documented as down/crash-loop/timer/manual, the live state matches the documentation). Unit state = `ActiveState/SubState` from `systemctl --user show` at snapshot time.
