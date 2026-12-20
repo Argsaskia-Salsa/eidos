@@ -506,6 +506,31 @@ class PRERSBaselineCollector:
             },
         )
 
+        # 6.10.6 — detect and report PRERS changes vs previous sample.
+        changed = {
+            dim: round(delta, 4)
+            for dim, delta in deltas.items()
+            if abs(delta) > 1e-9
+        }
+        if changed:
+            self.state.stats["alerts_triggered"] = (
+                self.state.stats.get("alerts_triggered", 0) + 1
+            )
+            self.baseline_alerts.append(
+                {
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "type": "prers_changed",
+                    "session_id": sid,
+                    "deltas": changed,
+                    "mode": mode,
+                }
+            )
+            del self.baseline_alerts[:-50]
+            logger.warning(
+                "PRERS baseline CHANGED %d dimension(s): %s",
+                len(changed), changed,
+            )
+
         record: dict[str, Any] = {
             "kind": "prers_baseline",
             "timestamp": datetime.now(UTC).isoformat(),
