@@ -72,6 +72,13 @@ from autonomy_core.neuromodulator import (
     measure_actual_clarity,
     measure_actual_valence,
 )
+from autonomy_core.circuit_breaker import (
+    CircuitBreaker,
+    CircuitBreakerConfig,
+    CircuitBreakerOpenError,
+    CircuitBreakerTimeoutError,
+    CircuitState,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +153,11 @@ class GenerativeMetrics:
     # not silent):
     no_positive_affordance_cycles: int = 0
     degraded_phases: dict[str, int] = field(default_factory=dict)
+    # Circuit breaker observability (Phase 8C-1):
+    circuit_breaker_state: str = CircuitState.CLOSED.value
+    circuit_breaker_open_cycles: int = 0
+    circuit_breaker_skipped_cycles: int = 0
+    circuit_breaker_timeout_cycles: int = 0
 
 
 class GenerativeCore:
@@ -173,6 +185,7 @@ class GenerativeCore:
         min_coherence_for_action: float = 0.4,
         max_cycles: int = 0,  # 0 = infinite
         now_fn: Callable[[], float] = time.time,
+        circuit_breaker: CircuitBreaker | None = None,
     ):
         self.coupling_monitor = coupling_monitor
         self.motive_hierarchy = motive_hierarchy
@@ -193,6 +206,13 @@ class GenerativeCore:
         self.min_coherence_for_action = min_coherence_for_action
         self.max_cycles = max_cycles
         self._now = now_fn
+        self._circuit_breaker = circuit_breaker or CircuitBreaker(
+            CircuitBreakerConfig(
+                failure_threshold=3,
+                recovery_timeout=30.0,
+                timeout_seconds=10.0,
+            )
+        )
 
         # State
         self.fs: GenerativeFS | None = None
@@ -251,6 +271,11 @@ class GenerativeCore:
         Called sequentially from the tick loop (Phase 7 scope; parallel =
         follow-up phase). Synchronous and single-threaded: no race with the
         TickPipeline as long as both are driven by the same loop.
+
+        Phase 8C-1: Circuit breaker protection wraps the four-phase cycle.
+        If the breaker is OPEN, the tick is skipped (fail-closed). Each
+        phase executes under timeout protection via
+        ``self._circuit_breaker.execute()``.
         """
         if not self.running or not self.fs:
             return
@@ -263,28 +288,73 @@ class GenerativeCore:
             self.running = False
             return
 
+        # Phase 8C-1: Circuit breaker guard — skip tick if OPEN
+        cb = self._circuit_breaker
+        cb_state = cb.state
+        self.metrics.circuit_breaker_state = cb_state.value
+        if not cb.can_execute():
+            self.metrics.circuit_breaker_skipped_cycles += 1
+            logger.warning(
+                "GenerativeCore tick skipped — circuit breaker %s "
+                "(failures=%d)",
+                cb_state.value,
+                cb.failure_count,
+            )
+            return
+
         # Capture ONE immutable snapshot per tick — all four phases read it.
         self._snapshot = self._capture_snapshot(cycle_start)
 
-        # === PHASE 1: GENERATE ===
-        self._set_phase("GENERATE")
-        self._phase_generate()
+        def _run_phases() -> None:
+            # === PHASE 1: GENERATE ===
+            self._set_phase("GENERATE")
+            self._phase_generate()
 
-        # === PHASE 2: ENTAIN ===
-        self._set_phase("ENTAIN")
-        self._phase_entrain()
+            # === PHASE 2: ENTAIN ===
+            self._set_phase("ENTAIN")
+            self._phase_entrain()
 
-        # === PHASE 3: PROJECT ===
-        self._set_phase("PROJECT")
-        predictive_context = self._phase_project()
+            # === PHASE 3: PROJECT ===
+            self._set_phase("PROJECT")
+            predictive_context = self._phase_project()
 
-        # === PHASE 4: CONSOLIDATE ===
-        self._set_phase("CONSOLIDATE")
-        self._phase_consolidate(predictive_context)
+            # === PHASE 4: CONSOLIDATE ===
+            self._set_phase("CONSOLIDATE")
+            self._phase_consolidate(predictive_context)
+
+        try:
+            cb.execute(_run_phases)
+            cb.record_success()
+        except CircuitBreakerOpenError:
+            self.metrics.circuit_breaker_skipped_cycles += 1
+            logger.warning(
+                "GenerativeCore tick rejected — circuit breaker %s",
+                cb.state.value,
+            )
+            return
+        except CircuitBreakerTimeoutError:
+            self.metrics.circuit_breaker_timeout_cycles += 1
+            cb.record_failure()
+            logger.warning(
+                "GenerativeCore tick timed out — circuit breaker "
+                "failure_count=%d",
+                cb.failure_count,
+            )
+            return
+        except Exception as exc:  # noqa: BLE001 — tick never aborts the loop
+            cb.record_failure()
+            logger.warning(
+                "GenerativeCore tick failed — circuit breaker "
+                "failure_count=%d: %s",
+                cb.failure_count,
+                exc,
+            )
+            return
 
         # Cycle complete
         self._cycle_count += 1
         self.metrics.cycles_completed = self._cycle_count
+        self.metrics.circuit_breaker_state = cb.state.value
 
         # Complete FS cycle if rhythm wrapped (beat with phase near 0)
         snap = self._snapshot
