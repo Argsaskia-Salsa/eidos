@@ -35,7 +35,7 @@ def generate_patterns() -> list[list[list[int]]]:
 PATTERNS = generate_patterns()
 
 
-async def led_frame_generator() -> AsyncGenerator[str, None]:
+async def led_frame_generator() -> AsyncGenerator[str]:
     """Generate LED frames as JSON strings."""
     pattern_idx = 0
     while True:

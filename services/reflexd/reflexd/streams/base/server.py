@@ -3,6 +3,8 @@ Base StreamServer using Template Method pattern.
 Subclasses implement 6 abstract hooks (~50 lines) to get full WS + HTTP server.
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import signal
@@ -84,7 +86,7 @@ class StreamServer(ABC):
     class StreamState:
         """Server state with caching - created by _create_state()."""
 
-        def __init__(self, server: "StreamServer"):
+        def __init__(self, server: StreamServer):
             self.server = server
             config = server.config
             self.element_name = self._default_element()

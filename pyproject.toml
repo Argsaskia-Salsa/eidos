@@ -16,7 +16,7 @@ autonomy-core = { workspace = true }
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py314"
 
 [tool.pytest.ini_options]
 # Root-level integration tests use bare `async def test_*` without markers;
@@ -26,6 +26,6 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.14"
 warn_return_any = true
 warn_unused_configs = true

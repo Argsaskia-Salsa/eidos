@@ -15,6 +15,8 @@ Services checked:
 - autonomy-core (8789) - HTTP /health (monitor WebSocket port 8788 + 1)
 """
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import json
@@ -36,7 +38,7 @@ class ServiceCheck:
     timeout: float = 10.0
     description: str = ""
 
-    async def run(self, client: httpx.AsyncClient) -> "CheckResult":
+    async def run(self, client: httpx.AsyncClient) -> CheckResult:
         start = time.perf_counter()
         try:
             if self.method == "GET":
