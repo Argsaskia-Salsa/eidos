@@ -312,6 +312,7 @@ class AutonomousCore:
         # Create OutcomeLedger (singleton pattern via get_outcome_ledger)
         self.outcome_ledger = get_outcome_ledger()
         registry.register_instance("outcome_ledger", self.outcome_ledger)
+        self.effect_gateway = effect_gateway
 
         # Create TickPipeline with the registry
         bankruptcy_gate = registry.get("bankruptcy_gate")
@@ -367,7 +368,16 @@ class AutonomousCore:
                 error="config validation failed - tick skipped",
             )
 
-        # Use TickPipeline if available (Epic 7.11)
+        # Phase 8D-2: Approval Flow as Primitive - reconcile human approvals
+        # (LB-02) on every tick. Human decisions made through CLI are picked up
+        # without restart; approved actions become single-use gate-cache grants.
+        approved_plans = self.effect_gateway.process_pending_approvals()
+        if approved_plans:
+            logger.info(
+                "Phase 8D-2: %d approval(s) reconciled at tick %d",
+                len(approved_plans),
+                self._tick_count,
+            )
         if self._use_tick_pipeline and self.tick_pipeline is not None:
             return await self._run_pipeline_tick(external_input)
 
