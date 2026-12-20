@@ -374,6 +374,63 @@ class GenerativeCore:
 
         self.metrics.last_cycle_duration_s = self._now() - cycle_start
 
+    def _store_stress_history(self) -> None:
+        """Persist one per-tick stress_history row via store_stress_fn.
+
+        Fail-soft: any exception is caught and logged; the tick never
+        aborts because of a stress-write problem. The call runs under the
+        circuit breaker (cb.execute wraps _run_phases), so a hanging write
+        trips the breaker timeout and opens the circuit.
+        """
+        if self._store_stress_fn is None:
+            return
+        try:
+            snap = self._snapshot
+            if snap is None:
+                return
+            stress = snap.stress
+
+            # Per-channel levels from the stress detector (3-channel A_W/A_O/A_A)
+            detector = getattr(self.coupling_monitor, "stress_detector", None)
+            if detector is not None and hasattr(detector, "compute_channel_levels"):
+                try:
+                    levels = detector.compute_channel_levels()
+                    a_w = float(levels.get(CHANNEL_A_W, stress.level))
+                    a_o = float(levels.get(CHANNEL_A_O, stress.level))
+                    a_a = float(levels.get(CHANNEL_A_A, stress.level))
+                except Exception:  # noqa: BLE001 — degrade to aggregate level
+                    a_w = a_o = a_a = float(stress.level)
+            else:
+                a_w = a_o = a_a = float(stress.level)
+
+            # Voice attribution JSON blob
+            voice_json = json.dumps(
+                {
+                    "voice_id": stress.voice_id,
+                    "dominant": stress.source.value
+                    if stress.source is not None
+                    else None,
+                    "confidence": 1.0,
+                }
+            )
+
+            # tick_id = monotonic cycle counter (unique, increasing)
+            tick_id = self._cycle_count
+            self._store_stress_fn(
+                tick_id=int(tick_id),
+                timestamp=float(snap.now),
+                A_W=a_w,
+                A_O=a_o,
+                A_A=a_a,
+                voice_attribution_json=voice_json,
+            )
+        except Exception as exc:  # noqa: BLE001 — fail-soft, never abort tick
+            logger.warning(
+                "Stress history write failed (tick %s): %s",
+                self._cycle_count,
+                exc,
+            )
+
     # ========================================================================
     # SNAPSHOT — deterministic per-tick read (parallel-follow-up seed)
     # ========================================================================
@@ -1077,6 +1134,7 @@ def attach_generative_core(
     min_coherence_for_action: float = 0.4,
     max_cycles: int = 0,
     now_fn: Callable[[], float] = time.time,
+    store_stress_fn: Callable[[int, float, float, float, float, str], bool] | None = None,
 ) -> GenerativeCore:
     """
     Attach GenerativeCore to an existing AutonomousCore (or TickPipeline).
@@ -1122,6 +1180,7 @@ def attach_generative_core(
         min_coherence_for_action=min_coherence_for_action,
         max_cycles=max_cycles,
         now_fn=now_fn,
+        store_stress_fn=store_stress_fn,
     )
 
     # Store reference on host for access

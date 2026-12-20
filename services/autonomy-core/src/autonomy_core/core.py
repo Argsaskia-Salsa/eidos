@@ -320,6 +320,19 @@ class AutonomousCore:
             hindsight_recall_fn=hindsight_recall_fn,
             hindsight_retain_fn=hindsight_retain_fn,
             outcome_ledger=self.outcome_ledger,
+            store_stress_fn=lambda tick_id, timestamp, A_W, A_O, A_A, voice_attribution_json: (
+                asyncio.get_event_loop().create_task(
+                    self.temporal_store_client.store_stress_row(
+                        tick_id=int(tick_id),
+                        timestamp=float(timestamp),
+                        A_W=float(A_W),
+                        A_O=float(A_O),
+                        A_A=float(A_A),
+                        voice_attribution_json=str(voice_attribution_json),
+                    )
+                )
+                or True
+            ),
         )
 
         logger.info("TickPipeline, GenerativeCore, and OutcomeLedger initialized")
