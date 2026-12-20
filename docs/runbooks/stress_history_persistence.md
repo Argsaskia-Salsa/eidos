@@ -1,7 +1,10 @@
 # Stress History Persistence — Design (OP-09)
 
 Owner: Honoka (tactical_A_W)
-Status: Designed, schema proposed (awaiting Captain/Phase 8C approval)
+Status: Implemented (Phase 8C-2) — temporal_store models.py StressHistoryRow +
+TemporalStore write_stress_row / get_stress_trend / prune_stress_history;
+autonomy_core StressHistoryWriter + per-tick row at the SCAN boundary
+(tick_pipeline.py); voice-profile staleness detector (stress.py).
 Context: StressDetector emits a 3-channel stress signal (A_W, A_O, A_A) every
 tick plus a `voice_id` attribution. Today this signal is consumed in-tick and
 discarded — there is no trend store, so voice-profile staleness detection has no

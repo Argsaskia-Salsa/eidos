@@ -21,8 +21,9 @@ Port notes (eidos adaptation):
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,10 @@ class ScanResult:
 
     stress: Any  # eidos_shared.types.StressSignal
     context: Any  # system state / context handed to the detector
+    channel_levels: dict[str, float] | None = None
+    """Per-channel stress levels (A_W / A_O / A_A) when the detector can
+    compute them (CouplingStressDetector, Phase 4.6). ``None`` for legacy
+    detectors — fail-soft, used by Phase 8C-2 stress history persistence."""
     contract_check: dict[str, Any] = field(default_factory=dict)
     """Governance seam record: {"checked": bool, "passed": bool|None, "note": str}."""
 
@@ -85,9 +90,24 @@ class ScanStep:
         """
         context = self.build_context_fn() if self.build_context_fn else system_state
         stress = self.stress_detector.detect(context)
+
+        # Per-channel levels (Phase 4.6 / 8C-2): duck-typed so legacy
+        # StressDetector implementations keep working unchanged.
+        channel_levels: dict[str, float] | None = None
+        compute_levels = getattr(self.stress_detector, "compute_channel_levels", None)
+        if callable(compute_levels):
+            try:
+                channel_levels = compute_levels() or None
+            except Exception:
+                logger.warning(
+                    "ScanStep: compute_channel_levels() failed; "
+                    "channel levels unset", exc_info=True
+                )
+
         return ScanResult(
             stress=stress,
             context=context,
+            channel_levels=channel_levels,
             contract_check=self._contract_check(stress),
         )
 
@@ -126,4 +146,4 @@ class ScanStep:
         return record
 
 
-__all__ = ["ScanStep", "ScanResult"]
+__all__ = ["ScanResult", "ScanStep"]

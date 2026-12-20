@@ -473,6 +473,21 @@ class AutonomyConfig(BaseServiceSettings):
         return self.load_stress_detector_config().get("cooldown_seconds", 30)
 
     @property
+    def stress_history_retention_days(self) -> int:
+        """``stress_history`` retention window in days (Phase 8C-2).
+
+        Default 30 days: nothing older than the window is kept in the
+        temporal store (privacy + size bound). Enforced by
+        ``TemporalStore.prune_stress_history`` — typically run with the
+        daily backup at ``0 3 * * *``.
+        """
+        return int(
+            self.load_stress_detector_config().get(
+                "stress_history_retention_days", 30
+            )
+        )
+
+    @property
     def voice_profiles(self) -> dict[str, Any]:
         """Voice profile updates from stress_detector.yaml (Phase 4.6.9).
 

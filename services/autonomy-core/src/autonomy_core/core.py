@@ -300,6 +300,7 @@ class AutonomousCore:
             outcome_ledger=None,  # Will create below
             mastery_detector=None,
             soul_manager=soul_manager,
+            temporal_store_client=self.temporal_store_client,
         )
 
         # Create OutcomeLedger (singleton pattern via get_outcome_ledger)

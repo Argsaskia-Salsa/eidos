@@ -372,6 +372,37 @@ class TemporalStoreClient(BaseMCPClient):
             errors=response.get("errors", []),
         )
 
+    # ------------------------------------------------------------------
+    # Phase 8C-2 — Stress History Persistence
+    # ------------------------------------------------------------------
+
+    async def store_stress_row(
+        self,
+        tick_id: int,
+        timestamp: float,
+        A_W: float,
+        A_O: float,
+        A_A: float,
+        voice_attribution_json: str,
+    ) -> dict[str, Any]:
+        """Persist one per-tick stress_history row via the temporal store."""
+        return await self._call_tool("store_stress", {
+            "tick_id": int(tick_id),
+            "timestamp": float(timestamp),
+            "A_W": float(A_W),
+            "A_O": float(A_O),
+            "A_A": float(A_A),
+            "voice_attribution_json": str(voice_attribution_json),
+        })
+
+    async def query_stress_trend(self, hours: int = 24) -> dict[str, Any]:
+        """Query stress_history trend rows for the last ``hours``."""
+        return await self._call_tool("query_stress_trend", {"hours": int(hours)})
+
+    async def prune_stress_history(self, retention_days: int = 30) -> dict[str, Any]:
+        """Prune stress_history rows older than ``retention_days``."""
+        return await self._call_tool("prune_stress_history", {"retention_days": int(retention_days)})
+
 
 class CuriosityClient(BaseMCPClient):
     """MCP client for Curiosity service."""

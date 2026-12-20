@@ -53,6 +53,7 @@ Source behaviors intentionally not ported (documented seams for 7.11):
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -68,7 +69,9 @@ from autonomy_core.steps import (
     stress_couplings,
     stress_metadata,
     stress_source_name,
+    stress_voice_attribution,
 )
+from autonomy_core.stress import CHANNEL_A_A, CHANNEL_A_O, CHANNEL_A_W
 
 logger = logging.getLogger(__name__)
 
@@ -247,6 +250,13 @@ class TickPipeline:
         self.tick_count: int = 0
         self.last_outcome: TickOutcome | None = None
 
+        # Phase 8C-2: stress history persistence (optional component).
+        self._stress_history_writer: StressHistoryWriter | None = None
+        if self._registry.has("stress_history_writer"):
+            self._stress_history_writer = self._registry.get(
+                "stress_history_writer"
+            )
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -290,6 +300,28 @@ class TickPipeline:
                 context = scan_result.context
         if stress is None:  # a scan implementation returned no signal
             raise RuntimeError("TickPipeline: SCAN produced no stress signal")
+
+        # === 1b. STRESS HISTORY PERSISTENCE (Phase 8C-2) ===
+        # One row per tick at the SCAN boundary, before ACTIVATE.
+        # Fail-soft: a store problem never fails the tick.
+        if self._stress_history_writer is not None:
+            try:
+                await self._stress_history_writer.write_tick(
+                    tick_id=self.tick_count,
+                    stress=stress,
+                    channel_levels=(
+                        scan_result.channel_levels
+                        if scan_result is not None
+                        else None
+                    ),
+                )
+                steps_executed.append("stress_history")
+            except Exception as exc:
+                logger.warning(
+                    "StressHistoryWriter: tick %d write failed: %s",
+                    self.tick_count,
+                    exc,
+                )
 
         # Metadata pass-through: read via the adapters, copy, never mutate
         # the caller's/native signal during the tick.
@@ -539,6 +571,101 @@ class TickPipeline:
         self.goal_episodes = episodes
 
 
+class StressHistoryWriter:
+    """Persist one ``stress_history`` row per tick (Phase 8C-2).
+
+    Writes through an injected store client (duck-typed
+    ``store_stress_row(tick_id, timestamp, A_W, A_O, A_A,
+    voice_attribution_json)``). The writer raises on failure so the
+    pipeline boundary can log and continue — fail-soft: a store problem
+    never fails the tick.
+    """
+
+    def __init__(self, store_client: Any, stress_detector: Any = None) -> None:
+        self._store = store_client
+        self._detector = stress_detector
+
+    async def write_tick(
+        self,
+        tick_id: int,
+        stress: Any,
+        channel_levels: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """Write one row for this tick; return the store client response."""
+        if channel_levels is None:
+            compute_levels = getattr(
+                self._detector, "compute_channel_levels", None
+            )
+            if callable(compute_levels):
+                try:
+                    channel_levels = compute_levels() or {}
+                except Exception:
+                    channel_levels = {}
+            else:
+                channel_levels = {}
+
+        a_w, a_o, a_a = self._channel_levels(channel_levels, stress)
+        attribution = _voice_attribution_payload(stress)
+
+        return await self._store.store_stress_row(
+            tick_id=int(tick_id),
+            timestamp=_epoch_seconds(stress),
+            A_W=a_w,
+            A_O=a_o,
+            A_A=a_a,
+            voice_attribution_json=json.dumps(attribution),
+        )
+
+    @staticmethod
+    def _channel_levels(
+        channel_levels: dict[str, float], stress: Any
+    ) -> tuple[float, float, float]:
+        levels = (
+            _clamp01(float(channel_levels.get(CHANNEL_A_W, 0.0))),
+            _clamp01(float(channel_levels.get(CHANNEL_A_O, 0.0))),
+            _clamp01(float(channel_levels.get(CHANNEL_A_A, 0.0))),
+        )
+        if any(levels):
+            return levels
+        # No per-channel data: attribute the aggregate level to the
+        # dominant channel only, keep the others at 0.0.
+        level = _clamp01(float(getattr(stress, "level", 0.0) or 0.0))
+        source = stress_source_name(stress)
+        if source == CHANNEL_A_W:
+            return level, 0.0, 0.0
+        if source == CHANNEL_A_O:
+            return 0.0, level, 0.0
+        return 0.0, 0.0, level
+
+
+def _epoch_seconds(stress: Any) -> float:
+    ts = getattr(stress, "timestamp", None)
+    if isinstance(ts, datetime):
+        return ts.timestamp()
+    if ts is None:
+        return time.time()
+    return float(ts)
+
+
+def _voice_attribution_payload(stress: Any) -> dict[str, Any]:
+    """Miyuki-reviewed attribution: voice role id + dominant channel only.
+
+    Never personal data — ``voice_id`` is a role identifier
+    (tatsuya / miyuki / erika / mikihiko / pixie).
+    """
+    attribution = stress_voice_attribution(stress) or {}
+    voice_id = attribution.get("voice_id")
+    return {
+        "voice_id": str(voice_id) if voice_id else None,
+        "dominant": stress_source_name(stress),
+        "confidence": None,
+    }
+
+
+def _clamp01(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
 # ======================================================================
 # Canonical wiring factory (used by 7.11 integration)
 # ======================================================================
@@ -580,6 +707,7 @@ def build_default_registry(
     rate_limiters: Any = None,
     dream_logs_dir: Any = None,
     dream_handler: Any = None,
+    temporal_store_client: Any = None,
     config: Any = None,
 ) -> ComponentRegistry:
     """Build a :class:`ComponentRegistry` wiring all 11 steps (canonical factory).
@@ -747,6 +875,15 @@ def build_default_registry(
             config=config,
         ),
     )
+    # --- Phase 8C-2: stress history persistence (optional) ---
+    if temporal_store_client is not None:
+        registry.register_instance(
+            "stress_history_writer",
+            StressHistoryWriter(
+                store_client=temporal_store_client,
+                stress_detector=stress_detector,
+            ),
+        )
 
     return registry
 
@@ -754,6 +891,7 @@ def build_default_registry(
 __all__ = [
     "TICK_STEP_ORDER",
     "ComponentRegistry",
+    "StressHistoryWriter",
     "TickOutcome",
     "TickPipeline",
     "build_default_registry",

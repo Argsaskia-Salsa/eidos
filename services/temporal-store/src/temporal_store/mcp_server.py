@@ -5,6 +5,9 @@ Tools:
 - query_facts: Query temporal facts
 - reconcile: Run reconciliation
 - health_check: Health check endpoint
+- store_stress: Persist one per-tick stress_history row (Phase 8C-2)
+- query_stress_trend: Query stress_history trend rows (Phase 8C-2)
+- prune_stress_history: Prune stress_history rows older than retention (Phase 8C-2)
 """
 
 import logging
@@ -30,8 +33,17 @@ _config: TemporalStoreConfig | None = None
 
 # Event types for monitoring
 EVENT_TYPES = [
-    "store_fact", "query_facts", "reconcile", "health_check",
-    "fact_stored", "facts_queried", "reconciliation_complete", "reconciliation_error"
+    "store_fact",
+    "query_facts",
+    "reconcile",
+    "health_check",
+    "store_stress",
+    "query_stress_trend",
+    "prune_stress_history",
+    "fact_stored",
+    "facts_queried",
+    "reconciliation_complete",
+    "reconciliation_error",
 ]
 
 # WebSocket clients for event streaming
@@ -136,11 +148,78 @@ async def reconcile() -> dict[str, Any]:
 async def health_check() -> dict[str, str]:
     """Health check endpoint."""
     response = {"status": "healthy", "service": "temporal-store"}
-
     # Broadcast event
     await _broadcast_event("health_check", response)
-
     return response
+
+
+@mcp.tool()
+async def store_stress(
+    tick_id: int,
+    timestamp: float,
+    A_W: float,
+    A_O: float,
+    A_A: float,
+    voice_attribution_json: str,
+) -> dict[str, Any]:
+    """Persist one per-tick stress_history row (Phase 8C-2).
+
+    Fail-soft: a store problem returns ``{"stored": False}`` and never
+    propagates an exception to the caller.
+    """
+    if _store is None:
+        initialize_services()
+    assert _store is not None
+
+    stored = _store.write_stress_row(
+        tick_id=tick_id,
+        timestamp=timestamp,
+        A_W=A_W,
+        A_O=A_O,
+        A_A=A_A,
+        voice_attribution_json=voice_attribution_json,
+    )
+
+    await _broadcast_event(
+        "store_stress",
+        {"tick_id": tick_id, "stored": stored},
+    )
+    return {"stored": stored, "tick_id": tick_id}
+
+
+@mcp.tool()
+async def query_stress_trend(hours: int = 24) -> dict[str, Any]:
+    """Query stress_history trend rows for the last ``hours`` (Phase 8C-2)."""
+    if _store is None:
+        initialize_services()
+    assert _store is not None
+
+    rows = _store.get_stress_trend(hours=int(hours))
+
+    await _broadcast_event(
+        "query_stress_trend", {"hours": int(hours), "rows_count": len(rows)}
+    )
+    return {"rows": rows, "count": len(rows), "hours": int(hours)}
+
+
+@mcp.tool()
+async def prune_stress_history(retention_days: int = 30) -> dict[str, Any]:
+    """Prune stress_history rows older than ``retention_days`` (Phase 8C-2).
+
+    Runs with the daily backup (``0 3 * * *``); temporal.db is snapshotted
+    with 7-day rotation before prune.
+    """
+    if _store is None:
+        initialize_services()
+    assert _store is not None
+
+    deleted = _store.prune_stress_history(retention_days=int(retention_days))
+
+    await _broadcast_event(
+        "prune_stress_history",
+        {"retention_days": int(retention_days), "deleted": deleted},
+    )
+    return {"deleted": deleted, "retention_days": int(retention_days)}
 
 
 # WebSocket endpoint for event streaming

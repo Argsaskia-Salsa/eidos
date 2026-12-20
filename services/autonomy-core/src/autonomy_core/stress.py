@@ -1054,3 +1054,101 @@ class CouplingStressDetector(StressDetector):
         state_vector.stress_level = aggregate
         state_vector.stress_source = StressSource(dominant)
         return stress_3channel
+
+
+# ============================================================================
+# Phase 8C-2 — voice-profile staleness detection over stress_history
+# ============================================================================
+
+#: Voice role identifiers carried in stress_history attribution. Role ids
+#: only — Miyuki's ethical review on voice attribution: attribution stays
+#: minimal (which voice role drove stress at time T), operational, never
+#: personal data, never surveillance beyond the designed staleness query.
+STRESS_HISTORY_VOICES: tuple[str, ...] = (
+    "tatsuya",
+    "miyuki",
+    "erika",
+    "mikihiko",
+    "pixie",
+)
+
+
+class VoiceProfileStalenessDetector:
+    """Voice-profile staleness detection over ``stress_history`` rows.
+
+    Pure over row dicts — no database dependency. The caller fetches rows
+    (e.g. via temporal-store ``get_stress_trend`` / ``query_stress_trend``)
+    and passes them in, which keeps this class unit-testable and safe
+    across service boundaries.
+
+    A profile is **stale** when:
+
+    * no ``stress_history`` rows exist within ``staleness_window_hours`` —
+      the active voice has not been observed driving stress recently, or
+    * ``dominant_voice(window)`` differs from the active voice — the
+      active voice is no longer the dominant stress driver; recommend
+      re-calibration.
+    """
+
+    def __init__(
+        self,
+        active_voice_id: str,
+        staleness_window_hours: int = 24,
+    ) -> None:
+        self.active_voice_id = str(active_voice_id)
+        self.staleness_window_hours = int(staleness_window_hours)
+
+    def assess(
+        self,
+        rows: list[dict[str, Any]],
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Assess staleness of the active voice profile against ``rows``.
+
+        Each row may carry ``voice_attribution`` (parsed dict with
+        ``voice_id``) or a bare ``voice_id`` key. Returns a dict with
+        ``stale``, ``active_voice``, ``dominant_voice``, ``rows_in_window``
+        and a human ``reason``.
+        """
+        now = time.time() if now is None else float(now)
+        cutoff = now - self.staleness_window_hours * 3600.0
+        window = [
+            row
+            for row in rows
+            if float(row.get("timestamp", 0.0)) >= cutoff
+        ]
+
+        votes: dict[str, int] = {}
+        for row in window:
+            attribution = row.get("voice_attribution")
+            voice_id = (
+                attribution.get("voice_id")
+                if isinstance(attribution, dict)
+                else row.get("voice_id")
+            )
+            if isinstance(voice_id, str) and voice_id:
+                votes[voice_id] = votes.get(voice_id, 0) + 1
+
+        dominant: str | None = None
+        if votes:
+            dominant = max(votes, key=lambda voice_id: votes[voice_id])
+
+        fresh = bool(window) and dominant == self.active_voice_id
+        if not window:
+            reason = f"no stress_history rows in the last {self.staleness_window_hours} h"
+        elif dominant != self.active_voice_id:
+            reason = (
+                f"dominant voice {dominant} != active voice "
+                f"{self.active_voice_id}"
+            )
+        else:
+            reason = "fresh"
+
+        return {
+            "stale": not fresh,
+            "active_voice": self.active_voice_id,
+            "dominant_voice": dominant,
+            "rows_in_window": len(window),
+            "window_hours": self.staleness_window_hours,
+            "reason": reason,
+        }

@@ -40,6 +40,7 @@ Design decisions (recorded for G4/G4.5 review, per Honoka's design notes):
 from __future__ import annotations
 
 import logging
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -78,6 +79,11 @@ from autonomy_core.circuit_breaker import (
     CircuitBreakerOpenError,
     CircuitBreakerTimeoutError,
     CircuitState,
+)
+from autonomy_core.stress import (
+    CHANNEL_A_A,
+    CHANNEL_A_O,
+    CHANNEL_A_W,
 )
 
 logger = logging.getLogger(__name__)
@@ -186,6 +192,7 @@ class GenerativeCore:
         max_cycles: int = 0,  # 0 = infinite
         now_fn: Callable[[], float] = time.time,
         circuit_breaker: CircuitBreaker | None = None,
+        store_stress_fn: Callable[[int, float, float, float, float, str], bool] | None = None,
     ):
         self.coupling_monitor = coupling_monitor
         self.motive_hierarchy = motive_hierarchy
@@ -213,6 +220,7 @@ class GenerativeCore:
                 timeout_seconds=10.0,
             )
         )
+        self._store_stress_fn = store_stress_fn
 
         # State
         self.fs: GenerativeFS | None = None
@@ -321,6 +329,9 @@ class GenerativeCore:
             # === PHASE 4: CONSOLIDATE ===
             self._set_phase("CONSOLIDATE")
             self._phase_consolidate(predictive_context)
+
+            # Phase 8C-2: persist per-tick stress history row (fail-soft)
+            self._store_stress_history()
 
         try:
             cb.execute(_run_phases)
