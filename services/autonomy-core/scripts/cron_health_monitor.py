@@ -21,14 +21,17 @@ Designed to run two ways:
 Metric labels: ``job_name``, ``schedule``, ``last_run_timestamp``,
 ``last_exit_code``.
 
-Default monitored jobs (the six Phase 8A cron jobs):
+Default monitored jobs (post-cutover set, updated 2026-12-20):
 
-  1. coupling-architecture-tick        — 20 * * * *  → coupling_tick_wrapped.py
-  2. coupling-architecture-tick-action — */15 * * * * → coupling_tick_action_wrapped.py
-  3. intrinsic-desire-engine           — 0 */6 * * *  → intrinsic_desire_wrapped.py
-  4. coupling-architecture-dream       — 0 6 * * *    → dream_cron_wrapped.py
-  5. prers-baseline-collector          — systemd timer (hourly + 5min random)
-  6. prers-baseline-collector.service  — systemd service (hourly)
+  1. dream-cycle.timer                 — systemd timer (nightly 05:00 + 15m random)
+  2. curiosity-cron.timer              — systemd timer (daily 07:00 + 30m random)
+  3. prers-baseline-collector          — systemd timer (hourly + 5min random)
+  4. prers-baseline-collector.service  — systemd service (hourly)
+
+The four legacy coupling-architecture crontab jobs (tick, tick-action,
+intrinsic-desire, dream) were retired with the source-project decommission
+(2026-12-20); their eidos successors are the systemd timers listed above.
+See docs/decisions/phase8/03-coupling-architecture-decommission.md.
 """
 
 from __future__ import annotations
@@ -83,40 +86,22 @@ class JobSpec:
 
 DEFAULT_JOBS: list[JobSpec] = [
     JobSpec(
-        name="coupling-architecture-tick",
-        schedule="20 * * * *",
-        interval_seconds=20 * 60,
-        kind="crontab",
-        heartbeat="coupling-architecture-tick",
-        timeout_seconds=5 * 60,
-        note="hourly autonomous tick (coupling_tick_wrapped.py)",
-    ),
-    JobSpec(
-        name="coupling-architecture-tick-action",
-        schedule="*/15 * * * *",
-        interval_seconds=15 * 60,
-        kind="crontab",
-        heartbeat="coupling-architecture-tick-action",
-        timeout_seconds=5 * 60,
-        note="action-enabled tick every 15 min (coupling_tick_action_wrapped.py)",
-    ),
-    JobSpec(
-        name="intrinsic-desire-engine",
-        schedule="0 */6 * * *",
-        interval_seconds=6 * 3600,
-        kind="crontab",
-        heartbeat="intrinsic-desire-engine",
-        timeout_seconds=10 * 60,
-        note="intrinsic desire generation every 6 h (intrinsic_desire_wrapped.py)",
-    ),
-    JobSpec(
-        name="coupling-architecture-dream",
-        schedule="0 6 * * *",
+        name="dream-cycle",
+        schedule="05:00 (+15m random)",
         interval_seconds=24 * 3600,
-        kind="crontab",
-        heartbeat="coupling-architecture-dream",
+        kind="systemd_timer",
+        unit="dream-cycle.timer",
+        timeout_seconds=2 * 3600,
+        note="nightly dream cycle v2 (NREM -> REM -> Postmortem -> Mental Model Audit)",
+    ),
+    JobSpec(
+        name="curiosity-cron",
+        schedule="07:00 (+30m random)",
+        interval_seconds=24 * 3600,
+        kind="systemd_timer",
+        unit="curiosity-cron.timer",
         timeout_seconds=30 * 60,
-        note="nightly dream cycle at 06:00 (dream_cron_wrapped.py)",
+        note="daily curiosity research ingestion (curiosity_cron.py)",
     ),
     JobSpec(
         name="prers-baseline-collector",
