@@ -1,0 +1,91 @@
+# Python 3.14 Migration Plan — eidos
+
+**Status:** IN PROGRESS · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14
+
+## 1. Scope and current state
+
+- Shared `.venv` (all production systemd services): Python 3.11.16
+- Per-service venvs: identity / eidos-gateway / future-letters → 3.14.9 (Hermes-bundled); reflexd / stackchan-gateway → 3.11
+- System interpreters: `/usr/bin/python3.14` = 3.14.4 (OS-managed); `python3` on PATH = 3.14.9 (Hermes bundle — deliberately NOT used for the repo venv)
+- `requires-python = ">=3.11"` — 3.14 is formally compatible; probe found no code-level blockers
+- **Chosen target interpreter: `/usr/bin/python3.14` (3.14.4)** — OS-managed stable path, decoupled from Hermes toolchain updates
+
+## 2. Evidence base (probe 2026-12-20, scratch venv on 3.14.4)
+
+- Full `uv.lock` installed on 3.14.4 (7m30s): torch 2.15.0+cu132, triton 3.9.0 (cp312-abi3), numpy 2.5.5, pydantic 2.14.4, sqlalchemy 2.1.9, aiohttp 3.14.5 — all import cleanly
+- predict-learn: **246 passed / 1 skipped** on 3.14 — covers 3 of 6 `asyncio.get_event_loop()` risk sites (already-compatible `try → except RuntimeError → asyncio.run` pattern)
+- autonomy-core subset (952 tests): 945 passed / 7 failed on 3.14; **the identical 7 fail on a 3.11 control run** → zero version regressions (pre-existing: config validation / stress detector state)
+- shared: 56 passed / 1 failed — environment-dependent (`test_shared_package_installs` shells out to `pip`, which uv venvs do not bundle); fails identically anywhere
+- Risk-site classification: `core.py:332` lambda — fail-soft wrapper (worst case: silently dropped stress row, tests green on both versions); `reflexd/server.py:169` — unreachable fallback branch; `datetime.utcnow()` ×2 — deprecation warning only
+- No `distutils` / `pkg_resources` usage anywhere in the repo
+
+## 3. Known environment quirks (not version-related)
+
+- `eidos-gateway` and `eidos-reflexd-service` are **virtual** workspace members (no `[build-system]` section) → `uv sync` does not install them into site-packages. The 3.11 venv received them via a manual editable install (egg-info dated 2026-11-16). The manual step is replicated on 3.14 in Phase 1.
+- `hypothesis` (test extra used by property-invariant tests) is not part of the default sync set — installed explicitly.
+- `test_shared_package_installs` fails in any uv-created venv (no pip) — pre-existing, excluded from parity expectations.
+
+## 4. Phases and verification gates
+
+### Phase 0 — Baseline on 3.11 (in progress)
+
+Full suite per service + root tests on the current 3.11 venv, using one harness that is re-run identically after the migration. Result recorded in `migration_plans/python314_baseline_3.11_20261220.txt` (committed).
+
+### Phase 1 — Environment rebuild
+
+Pre-checks:
+- Kanban board quiet (no running workers)
+- No timer firing inside the rebuild window (hourly `prers-baseline`; future-letters cron at 08/14/20 UTC)
+- Enumerate units whose `ExecStart` references the shared `.venv` (restart list for Phase 4)
+
+Steps:
+1. `mv .venv .venv311-bak` (reversible backup)
+2. `uv venv --python /usr/bin/python3.14 .venv`
+3. `uv sync --all-packages` (locked dependency set)
+4. `uv pip install hypothesis` (test extra)
+5. `uv pip install -e services/eidos-gateway -e services/reflexd` (manual editables; fallback `--no-build-isolation` with setuptools if the virtual-member build fails)
+
+**Gate G1:** `.venv/bin/python --version` = 3.14.x; all workspace packages import (autonomy_core, predict_learn, reflexd, gateway, identity, shared, apperception, curiosity, generative_fs, temporal_store, time_service, prers_service) + torch/numpy.
+
+Note: running services keep their mapped interpreter during the window (the venv is renamed, not deleted); only newly spawned processes are affected. Window kept short; board quiet.
+
+### Phase 2 — Tooling targets
+
+- `ruff`: `target-version = "py311"` → `"py314"`
+- `mypy`: `python_version = "3.11"` → `"3.14"`
+- Run ruff + mypy after the bump; if new errors appear → fix or revert the target and document.
+
+**Gate G2:** ruff/mypy delta zero or explicitly documented.
+
+### Phase 3 — Test parity on 3.14
+
+Same harness as Phase 0, run on the new venv. **Acceptance: zero new failures versus baseline**; pre-existing failures may persist (listed in baseline file).
+
+**Gate G3:** parity achieved.
+
+### Phase 4 — Service restart + health
+
+Restart every unit whose `ExecStart` uses the shared `.venv`. Health checks: ticks advancing, metrics endpoints responding, heartbeats fresh, journal free of new errors for ≥10 minutes.
+
+**Gate G4:** all restarted units active and healthy.
+
+### Phase 5 — (Optional, separate session) Per-service venvs
+
+Migrate the reflexd and stackchan-gateway personal venvs (currently 3.11) to 3.14. Gate: reflexd suite green on its own 3.14 venv.
+
+### Phase 6 — Finalize
+
+Update this plan to COMPLETE, commit config + baseline file. Conventional commits.
+
+## 5. Rollback
+
+- Environment: `mv .venv311-bak .venv` + restart services (minutes)
+- Config: `git revert` of the config commit
+- The 3.11 backup venv is kept until Phase 3 gate passes; removal only after Captain confirmation or a 24h soak
+
+## 6. Out of scope (follow-ups)
+
+- `datetime.utcnow()` → `datetime.now(timezone.utc)` (×2; warning only — separate card)
+- `requires-python` raise (stays `>=3.11`; 3.14 satisfies it)
+- Lock re-resolution / adding `[build-system]` to virtual members (packaging hygiene card)
+- The 7 pre-existing autonomy-core failures (separate card)
