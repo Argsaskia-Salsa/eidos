@@ -6,7 +6,7 @@ After=cron-health-monitor.service
 [Service]
 Type=oneshot
 WorkingDirectory=/home/erika/projects/eidos/services/autonomy-core
-ExecStart=/home/erika/projects/eidos/services/autonomy-core/scripts/cron_health_monitor.py --check-all
+ExecStart=/home/erika/projects/eidos/.venv/bin/python /home/erika/projects/eidos/services/autonomy-core/scripts/cron_health_monitor.py --check-all
 Environment=PYTHONPATH=/home/erika/projects/eidos
 StandardOutput=journal
 StandardError=journal
