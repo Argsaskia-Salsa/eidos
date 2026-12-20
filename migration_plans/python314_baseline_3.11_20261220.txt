@@ -1,0 +1,73 @@
+=== PYTHON 3.11 BASELINE 2026-12-20T19:17:44+02:00 HEAD=4d50890 ===
+interpreter: Python 3.11.16
+--- SUITE: shared/tests
+.........................................................                [100%]
+57 passed in 5.10s
+--- SUITE: services/apperception/tests
+........................................................................ [ 94%]
+........                                                                 [100%]
+152 passed in 1.72s
+--- SUITE: services/autonomy-core/tests
+FAILED services/autonomy-core/tests/test_teleological_e2e.py::TestRestartContinuity::test_save_restart_load_continuity
+FAILED services/autonomy-core/tests/test_teleological_e2e.py::TestRestartContinuity::test_meaning_store_continuity
+23 failed, 4073 passed, 19 warnings in 87.20s (0:01:27)
+--- SUITE: services/curiosity/tests
+................                                                         [100%]
+16 passed in 0.87s
+--- SUITE: services/eidos-gateway/tests
+=========================== short test summary info ============================
+FAILED services/eidos-gateway/tests/test_llm_gateway.py::TestLLMGatewayRouting::test_select_provider_defaults_to_openrouter
+========================= 1 failed, 35 passed in 2.55s =========================
+--- SUITE: services/future-letters/tests
+.......................................................................  [100%]
+71 passed in 0.82s
+--- SUITE: services/generative-fs/tests
+/home/erika/projects/eidos/.venv/lib/python3.11/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+22 passed, 1 warning in 0.51s
+--- SUITE: services/identity/tests
+=========================== short test summary info ============================
+FAILED services/identity/tests/test_service_health.py::TestHTTPEndpoints::test_identity_monitor_api
+1 failed, 841 passed, 4 skipped in 10.38s
+--- SUITE: services/predict-learn/tests
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+247 passed, 7 warnings in 7.12s
+--- SUITE: services/prers-service/tests
+/home/erika/projects/eidos/.venv/lib/python3.11/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+474 passed, 3 warnings in 16.65s
+--- SUITE: services/reflexd/tests
+.                                                                        [100%]
+
+======================= 190 passed in 101.17s (0:01:41) ========================
+--- SUITE: services/temporal-store/tests
+............................................................             [100%]
+60 passed in 10.22s
+--- SUITE: services/time-service/tests
+.............                                                            [100%]
+13 passed in 14.25s
+--- SUITE: tests
+FAILED tests/integration/test_phase6_e2e.py::test_g7_hindsight_records_hindsight_retain_contract
+FAILED tests/unit/streams/pose/test_pose_client.py::TestPoseStreamClient::test_require_token_raises
+9 failed, 242 passed, 3 skipped, 9 warnings in 21.25s
+--- SUITE: hermes/plugins/body_expression_bridge/tests
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+178 passed, 4 warnings in 0.84s
+--- SUITE: hermes/plugins/hindsight/tests
+/home/erika/projects/eidos/.venv/lib/python3.11/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+......................................................................   [100%]
+70 passed in 1.20s
+=== DONE 2026-12-20T19:22:37+02:00 ===
