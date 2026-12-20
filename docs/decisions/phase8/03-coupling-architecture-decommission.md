@@ -54,7 +54,7 @@ Interpretation:
 
 ## 4. Retained Legacy References (intentional, frozen)
 
-- `evals/harness2/surface.py` — `PROJECT_ROOT = /home/erika/projects/coupling-architecture` + CA_SURFACE legacy component descriptions: frozen eval reference (paperbench precedent, `8b_gap_closure.md` §2). Functional while the source tree exists on disk.
+- `evals/harness2/surface.py` — `PROJECT_ROOT = /home/erika/projects/coupling-architecture` + CA_SURFACE legacy component descriptions: frozen eval reference (paperbench precedent, `8b_gap_closure.md` §2). Was functional while the source tree existed on disk; after the 2026-12-20 deletion (§5) the reference is inert — frozen eval data only.
 - `scripts/temporal-migration/temporal_reconcile.py`, `temporal_backfill.py` — historical one-shot migration scripts (live reconcile = `temporal-reconcile.timer` → `python -m temporal_store.reconcile`).
 - `~/.hermes/skills/autonomous-ai-agents/bicameral-agent/` — skill left intact; its `dream.sh` is no longer scheduled (crontab entry removed).
 - Docstring provenance mentions in manifest-managed `~/.hermes/scripts/*` (Phase 8B port notes) — documentation, not live references.
@@ -63,9 +63,9 @@ Interpretation:
 
 ## 5. Source Tree and Archive Status
 
-- Source trees frozen per Captain instruction — no modifications made.
-- Copies: main dir (installed-package layout, not a git repo) + `projects/tmp/coupling-architecture` (git repo, clean tree, branch `feat/paperbench-eval` @ `74297fe`).
-- GitLab mirror `/mnt/GitLab/Erika/coupling-architecture.git`: `master` in sync (`825f443`); `feat/paperbench-eval` one commit behind local (`74297fe` unpushed — recorded only, not pushed, per the no-changes instruction).
+- Source trees were frozen during decommission and then **deleted on 2026-12-20** per Captain order («удали ставшими не нужными папки») — after archive integrity verification (`zstd -t` OK, 4389 entries) and zero-live-dependency checks (eidos venv clean, no runtime imports, no processes). ~5.9 GB freed.
+- Copies (at deletion time): main dir (installed-package layout, not a git repo) + `projects/tmp/coupling-architecture` (git repo, clean tree, branch `feat/paperbench-eval` @ `74297fe`). Both deleted; the tar.zst archive is now the only local copy. `projects/tmp/` is empty and retained.
+- GitLab mirror `/mnt/GitLab/Erika/coupling-architecture.git`: `master` in sync (`825f443`); `feat/paperbench-eval` one commit behind (`74297fe` unpushed — recorded only, not pushed, per the no-changes instruction). After the source deletion, `74297fe` exists only inside the archive; pushing to the mirror remains optional (Captain discretion).
 - 2 stale stashes in the repo (discarded, Sep/Oct 2026) — captured in the archive via `.git`.
 - Pre-existing `coupling-architecture.7z` (2026-11-25) predates the final repo state — superseded, kept as a historical artifact.
 - **Fresh archive:** `/home/erika/projects/coupling-architecture-20261220.tar.zst` (8.2 MB, 4389 entries) — covers both copies including full git history (2705 `.git` entries); excludes `.venv`, `__pycache__`, `.pytest_cache`, `*.pyc` (reproducible). Verified by listing: zero venv/cache entries, `voices/PIXIE_SOUL.md` present.
@@ -75,7 +75,7 @@ Interpretation:
 ## 6. Remaining Recommendations (Captain discretion)
 
 1. Push `74297fe` to the GitLab mirror to complete the remote backup (not done — outside the no-changes scope).
-2. Delete the source directories after archive verification (archive ≠ delete; nothing was removed).
+2. ~~Delete the source directories after archive verification~~ ✅ Done 2026-12-20 per Captain order (both source directories deleted; archive verified beforehand; ~5.9 GB freed).
 3. Optionally extend cron-health-monitor coverage to `future-letters-cron.timer` / `temporal-reconcile.timer`.
 4. bicameral-agent skill: retire or repoint `dream.sh` if the skill is ever reused.
 
