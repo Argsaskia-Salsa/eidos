@@ -31,6 +31,7 @@ class GatewayConfig(BaseSettings):
 
     # Local LLM (Ollama)
     local_llm_url: str = "http://localhost:11434"
+    local_llm_enabled: bool = False
 
     # Provider selection: "openrouter", "litellm", "strata", "local"
     default_provider: str = "openrouter"

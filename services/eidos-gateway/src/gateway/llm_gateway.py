@@ -369,6 +369,41 @@ class LLMGateway:
                     )
                     LLM_PROVIDER_HEALTH.labels(provider="litellm").set(0)
                     self._record_breaker_state("litellm")
+                    # 8C-3: Local LLM fallback when all cloud providers fail
+                    if self.config.local_llm_enabled and not self.circuit_breakers["local"].is_open():
+                        logger.warning("Litellm failed, trying local LLM fallback: %s", e2)
+                        local_started = time.monotonic()
+                        try:
+                            content = await self.providers["local"].call(
+                                full_prompt,
+                                temperature=self.config.default_temperature,
+                                max_tokens=self.config.default_max_tokens,
+                            )
+                            await self.circuit_breakers["local"].record_success()
+                            LLM_REQUESTS.labels(
+                                provider="local", action_type=action_type, status="success"
+                            ).inc()
+                            LLM_LATENCY.labels(provider="local", action_type=action_type).observe(
+                                time.monotonic() - local_started
+                            )
+                            LLM_PROVIDER_HEALTH.labels(provider="local").set(1)
+                            self._record_breaker_state("local")
+                            return ActionResult(success=True, content=content, provider_used="local")
+                        except LLMError as e3:
+                            await self.circuit_breakers["local"].record_failure()
+                            LLM_REQUESTS.labels(
+                                provider="local", action_type=action_type, status="error"
+                            ).inc()
+                            LLM_LATENCY.labels(provider="local", action_type=action_type).observe(
+                                time.monotonic() - local_started
+                            )
+                            LLM_PROVIDER_HEALTH.labels(provider="local").set(0)
+                            self._record_breaker_state("local")
+                            return ActionResult(
+                                success=False,
+                                error=f"All providers unavailable (last error: {e3})",
+                                provider_used="none",
+                            )
                     return ActionResult(success=False, error=str(e2), provider_used="litellm")
             return ActionResult(success=False, error=str(e), provider_used=provider_name)
 
