@@ -1,0 +1,12 @@
+[Unit]
+Description=Eidos metrics snapshot scrape (one-shot -> SQLite, t_metrics_dashboard Card 2)
+Documentation=https://github.com/eidos/eidos
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/eidos
+ExecStart=%h/projects/eidos/.venv/bin/python %h/projects/eidos/platform/metrics_store/metrics_scraper.py
+Environment=PYTHONPATH=%h/projects/eidos
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=eidos-metrics-snapshot

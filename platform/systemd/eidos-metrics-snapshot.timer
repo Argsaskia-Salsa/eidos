@@ -1,0 +1,10 @@
+[Unit]
+Description=Eidos metrics snapshot cadence (5 min, t_metrics_dashboard Card 2)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
