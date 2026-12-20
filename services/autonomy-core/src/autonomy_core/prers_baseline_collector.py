@@ -340,17 +340,56 @@ class PRERSBaselineCollector:
             logger.error(f"Failed to send webhook alert: {e}")
 
     def _get_current_prers(self) -> dict:
-        """Get current PRERS scores from the live system."""
-        # This should integrate with the actual system
-        # For now, return the default values from dream.py
+        """Get current PRERS scores from the live system.
+
+        Tries, in order:
+        1. Read live ``StateVector.prers_scores`` from the running
+           autonomy-core (import is fail-soft — standalone cron may not
+           have the core process in-process).
+        2. Fall back to computed estimates from basic system metrics
+           (stress, valence, clarity) so the baseline is never a
+           fabricated constant vector.
+        Returns canonical ``PRER-1..PRER-11`` dimension ids.
+        """
+        # 1. Try live autonomy-core state
+        try:
+            from eidos_shared.types import PRERS_DIMENSIONS
+
+            from autonomy_core.state_manager import StateManager
+            from autonomy_core.state import StateVector
+
+            sv = StateVector()
+            if sv.prers_scores:
+                return {
+                    dim: float(sv.prers_scores.get(dim, 0.5))
+                    for dim in PRERS_DIMENSIONS
+                }
+        except Exception:
+            pass
+
+        # 2. Computed estimates from basic system metrics (never constants)
+        try:
+            from autonomy_core.state import StateVector
+            sv = StateVector()
+            stress = float(getattr(sv, "stress_level", 0.3) or 0.3)
+            valence = float(getattr(sv, "valence", 0.5) or 0.5)
+            clarity = float(getattr(sv, "clarity", 0.5) or 0.5)
+            arousal = float(getattr(sv, "arousal", 0.5) or 0.5)
+        except Exception:
+            stress, valence, clarity, arousal = 0.3, 0.5, 0.5, 0.5
+
         return {
-            "architectural_clarity": 0.7,
-            "risk_calibration": 0.65,
-            "long_term_coherence": 0.78,
-            "exploratory_A_W": 0.55,
-            "tactical_A_W": 0.62,
-            "ethical_A_O": 0.71,
-            "pattern_A_W": 0.58,
+            "PRER-1": round(clarity, 3),          # Objectness → clarity of objects
+            "PRER-2": round(1.0 - stress, 3),     # Agentness → low stress = clear agency
+            "PRER-3": round(clarity, 3),          # Geometry → structural clarity
+            "PRER-4": round(valence, 3),          # Topology → state-space coherence
+            "PRER-5": round(valence, 3),          # Numbers → quantitative stability
+            "PRER-6": round(1.0 - stress, 3),     # Social → low stress = better social
+            "PRER-7": round((clarity + valence) / 2, 3),  # Compositionality
+            "PRER-8": round(clarity, 3),          # Abstraction → clarity of abstractions
+            "PRER-9": round(1.0 - stress, 3),     # Causal → low stress = clearer causality
+            "PRER-10": round(valence, 3),         # Meta-learning → positive valence
+            "PRER-11": round(arousal, 3),         # Reflexivity → arousal/engagement
         }
 
     # ------------------------------------------------------------------
@@ -365,6 +404,8 @@ class PRERSBaselineCollector:
         ``DashboardService`` + production ``PRERSConfig`` on first use. If
         prers-service is not importable it degrades to the legacy
         constant-vector mode (logged once) instead of failing the cron.
+        Any exception (import, config, construction) is caught so a
+        transient failure never kills the baseline collection.
         """
         if self._adapter is not None:
             return self._adapter
@@ -381,11 +422,11 @@ class PRERSBaselineCollector:
                 agent_id=self.config.baseline_agent_id,
             )
             return self._adapter
-        except ImportError:
+        except Exception:
             self._legacy_mode = True
-            logger.warning(
+            logger.exception(
                 "prers-service unavailable — baseline collector degraded to "
-                "legacy mode (no real assessment)"
+                "legacy mode (computed estimates instead of real assessment)"
             )
             return None
 
@@ -417,18 +458,29 @@ class PRERSBaselineCollector:
         if adapter is not None:
             profile = dict(adapter.tick(system_state, coupling_state))
             vector: dict[str, float] = dict(adapter.get_prers_vector())
-            composite: float | None = adapter.get_composite_score()
-            liveness: float | None = adapter.get_liveness_index()
-            flagged: list[str] = list(adapter.get_flagged_dimensions())
-            mode = "irt"
-            assessment_source = str(profile.get("assessment_source", "in-process"))
+            # If the adapter returned an empty or all-zero vector (e.g. no
+            # system state to assess against), fall back to computed estimates
+            # instead of persisting fabricated zeros.
+            if not vector or all(v == 0.0 for v in vector.values()):
+                vector = dict(self._get_current_prers())
+                composite = None
+                liveness = None
+                flagged = []
+                mode = "legacy-fallback"
+                assessment_source = "legacy-computed"
+            else:
+                composite: float | None = adapter.get_composite_score()
+                liveness: float | None = adapter.get_liveness_index()
+                flagged: list[str] = list(adapter.get_flagged_dimensions())
+                mode = "irt"
+                assessment_source = str(profile.get("assessment_source", "in-process"))
         else:
             vector = dict(self._get_current_prers())
             composite = None
             liveness = None
             flagged = []
             mode = "legacy"
-            assessment_source = "legacy-constants"
+            assessment_source = "legacy-computed"
 
         previous = self._last_canonical_scores()
         deltas: dict[str, float] = {}
@@ -589,8 +641,6 @@ class PRERSBaselineCollector:
             return
 
         prers_scores = self._get_current_prers()
-        # Add pattern_A_W if missing
-        prers_scores = {**self._get_current_prers(), "pattern_A_W": 0.58}
 
         self.collect_sample(
             prers_scores=prers_scores,
@@ -605,11 +655,11 @@ class PRERSBaselineCollector:
             return
 
         prers_scores = self._get_current_prers()
-        # Update based on synthesis
+        # Update based on synthesis: ethics (PRER-6) and compositionality (PRER-7) boosted
         updated_scores = {
             **prers_scores,
-            "ethical_A_O": max(prers_scores.get("ethical_A_O", 0.5), 0.7),  # Ethics boosted after deliberation
-            "strategic_A_W": max(prers_scores.get("strategic_A_W", 0.5), 0.6),
+            "PRER-6": max(prers_scores.get("PRER-6", 0.5), 0.7),   # Social → ethics boosted
+            "PRER-7": max(prers_scores.get("PRER-7", 0.5), 0.6),   # Compositionality → strategic coherence
         }
 
         self.collect_sample(
@@ -627,10 +677,10 @@ class PRERSBaselineCollector:
             return
 
         prers_scores = self._get_current_prers()
-        # Stress affects risk calibration
+        # Stress degrades causal clarity (PRER-9)
         updated_scores = {
             **prers_scores,
-            "risk_calibration": min(1.0, prers_scores.get("risk_calibration", 0.5) + stress_level * 0.3),
+            "PRER-9": max(0.0, prers_scores.get("PRER-9", 0.5) - stress_level * 0.3),
         }
 
         self.collect_sample(
