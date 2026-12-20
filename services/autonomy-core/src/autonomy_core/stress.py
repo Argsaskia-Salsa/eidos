@@ -25,6 +25,7 @@ Phase 5 VoiceSafetyMonitor. StateVector contract (G1 §4):
 """
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass, field
@@ -36,6 +37,8 @@ import numpy as np
 from eidos_shared.types import CouplingType, StressSignal, StressSource, SystemState
 
 from autonomy_core.config import AutonomyConfig
+
+logger = logging.getLogger(__name__)
 
 try:  # optional dependency — standalone autonomy-core checkouts may lack identity
     from identity.soul_manager import SOULManager
@@ -1152,3 +1155,79 @@ class VoiceProfileStalenessDetector:
             "window_hours": self.staleness_window_hours,
             "reason": reason,
         }
+
+    # ------------------------------------------------------------------
+    # Phase 8D-3: Observability as Metacognition
+    # ------------------------------------------------------------------
+
+    def update_from_tick_metrics(
+        self,
+        tick_duration_seconds: float,
+        coherence: float,
+        active_goals: int,
+        voice_id: str | None = None,
+    ) -> StressSignal:
+        """Update stress detector from per-tick observability metrics.
+
+        Converts tick-level metrics (duration, coherence, active goals) into
+        3-channel stress levels (A_W/A_O/A_A) for metacognition: the system
+        monitors itself via tick metrics and adjusts its own stress state.
+
+        Args:
+            tick_duration_seconds: Duration of the last tick in seconds.
+            coherence: Kantian apperception coherence (0.0-1.0).
+            active_goals: Number of active goals in the agenda.
+            voice_id: Optional voice attribution for this tick.
+
+        Returns:
+            StressSignal with 3-channel levels derived from tick metrics.
+        """
+        now = datetime.now(UTC)
+
+        # A_W (world/tool stress): high tick duration or high goal count
+        # indicates world/operational stress.
+        tick_duration_factor = min(tick_duration_seconds / 5.0, 1.0)
+        goals_factor = min(active_goals / 50.0, 1.0)
+        a_w_level = _clamp01((tick_duration_factor + goals_factor) / 2.0)
+
+        # A_O (social stress): low coherence indicates social/apperception stress.
+        a_o_level = _clamp01(1.0 - coherence)
+
+        # A_A (identity stress): overall stress level based on aggregate.
+        a_a_level = _clamp01(max(a_w_level, a_o_level))
+
+        signal = StressSignal(
+            level=a_a_level,
+            source=StressSource.A_A,
+            coupling_type=CouplingType.INTRINSIC_A_A,
+            timestamp=now,
+            voice_id=voice_id,
+        )
+
+        # Store per-channel levels for downstream consumers
+        self._last_tick_metrics = {
+            "timestamp": now.timestamp(),
+            "tick_duration_seconds": tick_duration_seconds,
+            "coherence": coherence,
+            "active_goals": active_goals,
+            "a_w_level": a_w_level,
+            "a_o_level": a_o_level,
+            "a_a_level": a_a_level,
+            "voice_id": voice_id,
+        }
+
+        logger.debug(
+            "Tick stress metrics: A_W=%.3f A_O=%.3f A_A=%.3f (tick=%.3fs, coherence=%.3f, goals=%d)",
+            a_w_level,
+            a_o_level,
+            a_a_level,
+            tick_duration_seconds,
+            coherence,
+            active_goals,
+        )
+
+        return signal
+
+    def get_tick_metrics(self) -> dict[str, Any] | None:
+        """Get the last tick metrics recorded via update_from_tick_metrics."""
+        return getattr(self, "_last_tick_metrics", None)

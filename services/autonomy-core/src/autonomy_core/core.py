@@ -1,6 +1,7 @@
 import asyncio
 import random
 import subprocess
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -378,6 +379,10 @@ class AutonomousCore:
                 len(approved_plans),
                 self._tick_count,
             )
+
+        # Phase 8D-4: Backup/Restore as Memory Consolidation - persist state
+        # snapshot on every tick (fail-soft: never blocks the tick)
+        self._backup_state_in_tick()
         if self._use_tick_pipeline and self.tick_pipeline is not None:
             return await self._run_pipeline_tick(external_input)
 
@@ -424,6 +429,49 @@ class AutonomousCore:
                 exc,
             )
             return False
+
+    def _backup_state_in_tick(self) -> None:
+        """Persist state snapshot as memory consolidation primitive (Phase 8D-4).
+
+        Calls eidos_backup.py via subprocess (fail-soft: never blocks the tick).
+        Rate-limited: backs up at most once per 60 seconds to avoid I/O thrashing.
+        """
+        now = time.time()
+        if self._last_backup_time is not None and (now - self._last_backup_time) < 60.0:
+            return  # Rate-limited: backup already done recently
+
+        try:
+            result = subprocess.run(
+                [
+                    str(
+                        Path(__file__).resolve().parents[1]
+                        / "scripts"
+                        / "eidos_backup.py"
+                    ),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30.0,
+            )
+            if result.returncode == 0:
+                self._last_backup_time = now
+                logger.debug(
+                    "Phase 8D-4: Memory consolidation backup completed at tick %d",
+                    self._tick_count,
+                )
+            else:
+                logger.warning(
+                    "Backup script returned non-zero exit code %d on tick %d",
+                    result.returncode,
+                    self._tick_count,
+                )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            logger.warning(
+                "Backup script error on tick %d - backup skipped: %s",
+                self._tick_count,
+                exc,
+            )
 
     async def _run_pipeline_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
         """Execute tick via TickPipeline with GenerativeCore and OutcomeLedger."""
@@ -634,6 +682,24 @@ class AutonomousCore:
         except Exception as e:
             result.error = str(e)
             logger.exception(f"Tick {self._tick_count} failed: {e}")
+
+        # Phase 8D-3: Observability as Metacognition - update stress detector
+        # with tick-level metrics for self-monitoring
+        if self.coupling_monitor and hasattr(self.coupling_monitor, "stress_detector"):
+            stress_detector = self.coupling_monitor.stress_detector
+            if stress_detector is not None and hasattr(
+                stress_detector, "update_from_tick_metrics"
+            ):
+                tick_duration = result.tick_duration_s if hasattr(result, "tick_duration_s") else 0.0
+                active_goals = len(system_state.active_goals) if hasattr(system_state, "active_goals") else 0
+                coherence = system_state.coherence if hasattr(system_state, "coherence") else 0.0
+                voice_id = result.stress_signal.voice_id if result.stress_signal else None
+                stress_detector.update_from_tick_metrics(
+                    tick_duration_seconds=tick_duration,
+                    coherence=coherence,
+                    active_goals=active_goals,
+                    voice_id=voice_id,
+                )
 
         return result
 
