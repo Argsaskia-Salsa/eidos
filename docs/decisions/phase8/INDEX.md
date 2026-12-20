@@ -2,6 +2,7 @@
 
 **Location:** `/home/erika/projects/eidos/docs/decisions/phase8/INDEX.md`
 **Created:** 2026-12-18
+**Updated:** 2026-12-20 — register synced with 01-captain-decisions.md (all four DECIDED, sign-off 2026-12-18 22:20 EET); decommission record added
 **Owner:** Erika (Chiba Erika) — Navigator/Strategist
 **Protocol:** Three-Filter (Carroll → Sheckley-1 → Sheckley-2) on every decision
 
@@ -34,36 +35,38 @@ status: proposed|approved|implemented|deferred
 
 | # | Date | Decision | Phase | Chosen | Owner | Status | Link |
 |---|------|----------|-------|--------|-------|--------|------|
-| 01 | 2026-12-18 | Reward Model: Separate Service vs Embed | 8B | — | Captain | **PENDING** | `01-captain-decisions.md` |
-| 02 | 2026-12-18 | Governance: Migrate Missing Modules? | 8B | — | Captain | **PENDING** | `01-captain-decisions.md` |
-| 03 | 2026-12-18 | Launch Criteria: Minimum Viable Production | 8A | — | Captain | **PENDING** | `01-captain-decisions.md` |
-| 04 | 2026-12-18 | Phase 8 Resource Allocation | 8A | — | Captain | **PENDING** | `01-captain-decisions.md` |
+| 01 | 2026-12-18 | Reward Model: Separate Service vs Embed | 8B | B — embed in predict-learn | Captain | **DECIDED** (sign-off 2026-12-18 22:20 EET) | `01-captain-decisions.md` |
+| 02 | 2026-12-18 | Governance: Migrate Missing Modules? | 8B | migrate | Captain | **DECIDED** (sign-off 2026-12-18 22:20 EET) | `01-captain-decisions.md` |
+| 03 | 2026-12-18 | Launch Criteria: Minimum Viable Production | 8A | approve | Captain | **DECIDED** (sign-off 2026-12-18 22:20 EET) | `01-captain-decisions.md` |
+| 04 | 2026-12-18 | Phase 8 Resource Allocation | 8A | parallel | Captain | **DECIDED** (sign-off 2026-12-18 22:20 EET) | `01-captain-decisions.md` |
 
 ---
 
 ## Three-Filter Audit Trail
 
 ### Carroll Filter (Snark Reality)
-- [ ] Decision 01: Reward Model modules exist in coupling-arch (4 files) → Snark real
-- [ ] Decision 02: composition_validator.py, contract_loader.py exist in source → Snark real
-- [ ] Decision 03: Launch blockers documented with evidence → Snark real
-- [ ] Decision 04: Resource constraints real (Pixie capacity, parallel tracks) → Snark real
+- [x] Decision 01: Reward Model modules exist in coupling-arch (4 files) → Snark real
+- [x] Decision 02: composition_validator.py, contract_loader.py exist in source → Snark real
+- [x] Decision 03: Launch blockers documented with evidence → Snark real
+- [x] Decision 04: Resource constraints real (Pixie capacity, parallel tracks) → Snark real
 
 ### Sheckley-1 Filter (Watchbird Prevention)
-- [ ] Decision 01: Separate service = operational overhead; Embed = coupling risk; Defer = technical debt
-- [ ] Decision 02: If AutonomyConfig doesn't replace → contract loading unvalidated = Watchbird
-- [ ] Decision 03: Launch without config validation/approval/observability = Watchbird (blind ops)
-- [ ] Decision 04: Over-allocation = burnout; Under-allocation = stalled phases
+- [x] Decision 01: Separate service = operational overhead; Embed = coupling risk; Defer = technical debt
+- [x] Decision 02: If AutonomyConfig doesn't replace → contract loading unvalidated = Watchbird
+- [x] Decision 03: Launch without config validation/approval/observability = Watchbird (blind ops)
+- [x] Decision 04: Over-allocation = burnout; Under-allocation = stalled phases
 
 ### Sheckley-2 Filter (Synergy)
-- [ ] Decision 01: Reward signal → ActivateStep? If yes, embed in predict-learn for latency. If offline only, separate service.
-- [ ] Decision 02: ContractValidator already validates at startup. Does it cover composition rules?
-- [ ] Decision 03: Captain = driver (defines done), Agent = accelerator (implements)
-- [ ] Decision 04: Pixie=code, Honoka=verify, Erika=strategy, Platform=infra — roles clear
+- [x] Decision 01: Reward signal → ActivateStep? If yes, embed in predict-learn for latency. If offline only, separate service.
+- [x] Decision 02: ContractValidator already validates at startup. Does it cover composition rules?
+- [x] Decision 03: Captain = driver (defines done), Agent = accelerator (implements)
+- [x] Decision 04: Pixie=code, Honoka=verify, Erika=strategy, Platform=infra — roles clear
 
 ---
 
 ## Upcoming Decisions (Phase 8B+)
+
+> **Resolution note (2026-12-20):** all anticipated decisions were resolved through Phase 8B–8D execution — see `8b_gap_closure.md`, `core_modules_audit.md`, `02-governance-migration.md`, and the decommission record `03-coupling-architecture-decommission.md`. The table below is retained as a historical planning record.
 
 | Epic | Anticipated Decisions |
 |------|----------------------|
@@ -80,8 +83,11 @@ status: proposed|approved|implemented|deferred
 
 ## Navigation
 
-- **Captain Decisions (Pending):** [`01-captain-decisions.md`](01-captain-decisions.md)
-- **Core Modules Audit:** [`core_modules_audit.md`](core_modules_audit.md) *(to be created)*
+- **Captain Decisions (Decided 2026-12-18 22:20 EET):** [`01-captain-decisions.md`](01-captain-decisions.md)
+- **Core Modules Audit:** [`core_modules_audit.md`](core_modules_audit.md)
+- **Phase 8B Closure:** [`8b_gap_closure.md`](8b_gap_closure.md)
+- **Governance Migration:** [`02-governance-migration.md`](02-governance-migration.md)
+- **Decommission Record:** [`03-coupling-architecture-decommission.md`](03-coupling-architecture-decommission.md)
 - **Phase 8 Master Plan:** [`../../migration_plans/PHASE8_MASTER_PLAN.md`](../../migration_plans/PHASE8_MASTER_PLAN.md)
 - **Runbooks:** [`../../runbooks/`](../../runbooks/)
 
