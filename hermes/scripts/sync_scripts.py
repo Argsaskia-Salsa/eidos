@@ -39,6 +39,19 @@ DEFAULT_MANIFEST: tuple[tuple[str, str], ...] = (
     ("services/autonomy-core/scripts/approve_decision.py", "approve_decision.py"),
     ("services/autonomy-core/scripts/cron_health_monitor.py", "cron_health_monitor.py"),
     ("services/autonomy-core/scripts/eidos_backup.py", "eidos_backup.py"),
+    ("services/autonomy-core/scripts/subjectivity_report.py", "subjectivity_report.py"),
+    ("services/autonomy-core/scripts/validate_composition.py", "validate_composition.py"),
+    ("services/prers-service/scripts/capture_baseline.py", "capture_baseline.py"),
+    ("services/eidos-gateway/scripts/test_llm_endpoint.py", "test_llm_endpoint.py"),
+    ("services/identity/scripts/pre_session_inject.py", "pre_session_inject.py"),
+    ("services/identity/scripts/update_soul_md.py", "update_soul_md.py"),
+    ("services/identity/scripts/reread.py", "reread.py"),
+    ("services/identity/scripts/rethink.py", "rethink.py"),
+    ("services/identity/scripts/run_crystallization.py", "run_crystallization.py"),
+    ("services/identity/scripts/run_dream_cycle.py", "run_dream_cycle.py"),
+    ("services/identity/scripts/apply_counterfactual.py", "apply_counterfactual.py"),
+    ("services/prers-service/scripts/validate_psychometrics.py", "validate_psychometrics.py"),
+    ("evals/smoke/smoke_b12.py", "smoke_b12.py"),
 )
 
 
