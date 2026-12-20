@@ -1,6 +1,7 @@
 import asyncio
 import random
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -255,12 +256,22 @@ class AutonomousCore:
         self._running = False
         self._curiosity_tick_counter = 0
         self._cultural_evolution_counter = 0
+        # Phase 8D-4: backup rate-limiter (was never initialized — latent
+        # AttributeError, masked while every tick skipped at config validation;
+        # t_metrics_dashboard follow-up)
+        self._last_backup_time: float | None = None
 
         # Phase 7.11: TickPipeline + GenerativeCore + OutcomeLedger integration
         self.tick_pipeline: TickPipeline | None = None
         self.generative_core: GenerativeCore | None = None
         self.outcome_ledger: OutcomeLedger | None = None
         self._use_tick_pipeline = True  # Feature flag for migration
+        # Phase 8D-2: approval-flow target. Wired by
+        # setup_pipeline_integration()/create_core; cores built directly
+        # (legacy mode, test fixtures) have no approval queue — the tick
+        # guards on None (was AttributeError once config validation started
+        # passing; t_metrics_dashboard follow-up).
+        self.effect_gateway: Any | None = None
 
     def setup_pipeline_integration(
         self,
@@ -372,7 +383,13 @@ class AutonomousCore:
         # Phase 8D-2: Approval Flow as Primitive - reconcile human approvals
         # (LB-02) on every tick. Human decisions made through CLI are picked up
         # without restart; approved actions become single-use gate-cache grants.
-        approved_plans = self.effect_gateway.process_pending_approvals()
+        # Cores without a wired gateway (legacy/direct construction) have no
+        # approval queue — skip reconciliation instead of crashing.
+        approved_plans = (
+            self.effect_gateway.process_pending_approvals()
+            if self.effect_gateway is not None
+            else []
+        )
         if approved_plans:
             logger.info(
                 "Phase 8D-2: %d approval(s) reconciled at tick %d",
@@ -389,6 +406,29 @@ class AutonomousCore:
         # Legacy monolithic implementation (for backward compatibility with tests)
         return await self._legacy_autonomous_tick(external_input)
 
+    def _service_sibling(self, rel: str) -> Path | None:
+        """Resolve a service-tree sibling (``scripts/…``, ``config/…``).
+
+        Phase 8D-1 wired ``Path(__file__).parents[1]``, which is the package
+        ``src/`` dir in the repo layout — the sibling scripts/config live one
+        level up (``services/autonomy-core/``). Every tick then hit
+        ``OSError: src/scripts/config_validate.py`` and skipped (fail-closed),
+        so the cognitive pipeline never ran and all state gauges stayed 0.0
+        (t_metrics_dashboard finding). Candidate order: repo src layout
+        (parents[2]), flat/installed layout (parents[1]), process CWD (the
+        systemd unit sets WorkingDirectory to the service root).
+        """
+        here = Path(__file__).resolve()
+        seen: set[Path] = set()
+        for root in (here.parents[2], here.parents[1], Path.cwd()):
+            if root in seen:
+                continue
+            seen.add(root)
+            candidate = root / rel
+            if candidate.exists():
+                return candidate
+        return None
+
     def _validate_config_in_tick(self) -> bool:
         """Validate all eidos config files on every tick (Phase 8D-1).
 
@@ -398,12 +438,29 @@ class AutonomousCore:
 
         Returns True if config is valid, False otherwise.
         """
+        script = self._service_sibling("scripts/config_validate.py")
+        config_dir = self._service_sibling("config")
+        if script is None or config_dir is None:
+            CONFIG_VALIDATION_FAILURES.labels(service="autonomy-core").inc()
+            CONFIG_VALIDATION_CHECKS.labels(service="autonomy-core").inc()
+            logger.error(
+                "Config validation assets not found on tick %d - tick skipped "
+                "(scripts/config_validate.py: %s, config/: %s)",
+                self._tick_count,
+                script,
+                config_dir,
+            )
+            return False
         try:
             result = subprocess.run(
                 [
-                    str(Path(__file__).resolve().parents[1] / "scripts" / "config_validate.py"),
+                    # Via the interpreter: the script is mode 644 in the repo
+                    # (systemd ExecStartPre invokes it the same way), so a
+                    # direct exec hits Permission denied (t_metrics_dashboard).
+                    sys.executable,
+                    str(script),
                     "--config-dir",
-                    str(Path(__file__).resolve().parents[1] / "config"),
+                    str(config_dir),
                     "--gate",
                 ],
                 capture_output=True,
@@ -440,14 +497,18 @@ class AutonomousCore:
         if self._last_backup_time is not None and (now - self._last_backup_time) < 60.0:
             return  # Rate-limited: backup already done recently
 
+        backup_script = self._service_sibling("scripts/eidos_backup.py")
+        if backup_script is None:
+            logger.debug(
+                "Phase 8D-4: backup script not found - backup skipped on tick %d",
+                self._tick_count,
+            )
+            return
         try:
             result = subprocess.run(
                 [
-                    str(
-                        Path(__file__).resolve().parents[1]
-                        / "scripts"
-                        / "eidos_backup.py"
-                    ),
+                    sys.executable,
+                    str(backup_script),
                     "--json",
                 ],
                 capture_output=True,
