@@ -1,7 +1,9 @@
 import asyncio
 import random
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from eidos_shared.logging import setup_logging
@@ -45,6 +47,10 @@ from autonomy_core.mcp_client import (
     PredictLearnClient,
     ReflexdClient,
     TemporalStoreClient,
+)
+from autonomy_core.metrics import (
+    CONFIG_VALIDATION_FAILURES,
+    CONFIG_VALIDATION_CHECKS,
 )
 from autonomy_core.meaning import (
     MeaningGenerationEngine,
@@ -344,12 +350,70 @@ class AutonomousCore:
         GenerativeCore and OutcomeLedger integration. Falls back to
         legacy monolithic implementation for backward compatibility.
         """
+        # Phase 8D-1: Config Validation as Primitive - validate config on every tick
+        # (fail-closed: invalid config blocks startup AND every subsequent tick)
+        config_ok = self._validate_config_in_tick()
+        if not config_ok:
+            self._tick_count += 1
+            return TickResult(
+                tick_count=self._tick_count,
+                timestamp=datetime.now(UTC),
+                stress_signal=StressSignal(
+                    level=0.0,
+                    source="A_W",
+                    coupling_type=CouplingType.TACTICAL_A_W,
+                    timestamp=datetime.now(UTC),
+                ),
+                error="config validation failed - tick skipped",
+            )
+
         # Use TickPipeline if available (Epic 7.11)
         if self._use_tick_pipeline and self.tick_pipeline is not None:
             return await self._run_pipeline_tick(external_input)
 
         # Legacy monolithic implementation (for backward compatibility with tests)
         return await self._legacy_autonomous_tick(external_input)
+
+    def _validate_config_in_tick(self) -> bool:
+        """Validate all eidos config files on every tick (Phase 8D-1).
+
+        Runs config_validate.py as subprocess (same as systemd ExecStartPre)
+        on every tick. If config is invalid, tick is skipped (fail-closed)
+        to prevent acting on undefined behavior.
+
+        Returns True if config is valid, False otherwise.
+        """
+        try:
+            result = subprocess.run(
+                [
+                    str(Path(__file__).resolve().parents[1] / "scripts" / "config_validate.py"),
+                    "--config-dir",
+                    str(Path(__file__).resolve().parents[1] / "config"),
+                    "--gate",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+            )
+            CONFIG_VALIDATION_CHECKS.labels(service="autonomy-core").inc()
+            if result.returncode != 0:
+                CONFIG_VALIDATION_FAILURES.labels(service="autonomy-core").inc()
+                logger.warning(
+                    "Config validation failed on tick %d - tick skipped: %s",
+                    self._tick_count,
+                    result.stderr.strip()[:200] if result.stderr else result.stdout.strip()[:200],
+                )
+                return False
+            return True
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            CONFIG_VALIDATION_FAILURES.labels(service="autonomy-core").inc()
+            CONFIG_VALIDATION_CHECKS.labels(service="autonomy-core").inc()
+            logger.error(
+                "Config validation script error on tick %d - tick skipped: %s",
+                self._tick_count,
+                exc,
+            )
+            return False
 
     async def _run_pipeline_tick(self, external_input: dict[str, Any] | None = None) -> TickResult:
         """Execute tick via TickPipeline with GenerativeCore and OutcomeLedger."""

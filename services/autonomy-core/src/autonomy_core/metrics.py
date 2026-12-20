@@ -393,6 +393,21 @@ APPROVAL_PENDING = Gauge(
     registry=REGISTRY
 )
 
+# Phase 8D-1: Config Validation as Primitive - config validation failures
+CONFIG_VALIDATION_FAILURES = Counter(
+    'eidos_autonomy_config_validation_failures_total',
+    'Total number of config validation failures (tick skipped due to invalid config)',
+    ['service'],
+    registry=REGISTRY
+)
+
+CONFIG_VALIDATION_CHECKS = Counter(
+    'eidos_autonomy_config_validation_checks_total',
+    'Total number of config validation checks performed per tick',
+    ['service'],
+    registry=REGISTRY
+)
+
 EFFECT_GATEWAY_QUEUE_DEPTH = Gauge(
     'eidos_autonomy_effect_gateway_queue_depth',
     'EffectGateway internal backlog (pending approvals + pending Hindsight drains)',
