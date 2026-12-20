@@ -3,7 +3,7 @@
 # run_all_tests.sh — canonical full-suite test runner for the Eidos monorepo.
 #
 # Why this script exists (audit 2026-12-17 §6, card t_bf90eead R0-16):
-#   The repo shares one virtualenv at the root (.venv, Python 3.11). Most
+#   The repo shares one virtualenv at the root (.venv, Python 3.14). Most
 #   services are editable-installed into it (uv workspace), so their tests run
 #   from the service dir with no extra setup. BUT a few packages are NOT
 #   installed and must be put on PYTHONPATH=src explicitly, or their imports

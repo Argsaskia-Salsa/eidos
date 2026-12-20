@@ -1,6 +1,6 @@
 # Python 3.14 Migration Plan — eidos
 
-**Status:** PHASES 1–3 COMPLETE (G1b/G2/G3 PASS) · PHASE 4 AWAITING CAPTAIN APPROVAL · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14.4 (`/usr/bin/python3.14`)
+**Status:** COMPLETE — PHASES 1–5 DONE (G1b/G2/G3/G4 PASS) · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14.4 (`/usr/bin/python3.14`)
 
 ## 1. Scope and current state
 
@@ -73,7 +73,7 @@ Same harness as Phase 0, run on the new venv. **Acceptance: zero new failures ve
 
 Restart every unit whose `ExecStart` uses the shared `.venv` (20 active daemons enumerated; 5 oneshot/cron units left to their timers — they spawn on 3.14 automatically). Health checks: ticks advancing, metrics endpoints responding, heartbeats fresh, journal free of new errors for ≥10 minutes.
 
-**Status (2026-12-20):** AWAITING CAPTAIN APPROVAL — the runtime blocks `systemctl restart` in unattended turns. Running services keep the old 3.11 mapping, but the `.venv` path already moved, so lazy imports / `sys.executable` spawns may degrade with time — restart promptly after approval. stackchan-gateway stays on its personal 3.11 venv (Phase 5).
+**Execution (2026-12-20, Captain-approved):** 20 daemons restarted 19:57:42 EET; 20/20 active; interpreter spot-checks (gateway, autonomy-core, identity, predict-learn, reflexd) show `.venv/lib/python3.14` in process maps; journal 0 errors post-restart. `scripts/health_check.py`: 7/11 pass — the 4 failures are pre-existing probe issues, NOT migration regressions: future-letters + curiosity-daemon return HTTP 406 (services ALIVE — JSON-RPC error responses; the probe lacks the MCP `Accept: application/json, text/event-stream` header; uv.lock unchanged → identical MCP SDK before/after), hindsight ×2 connection-refused (no hindsight systemd unit exists; port 8888 not deployed on this host; untouched by the migration). **G4 PASS.**
 
 **Gate G4:** all restarted units active and healthy.
 
@@ -81,13 +81,15 @@ Restart every unit whose `ExecStart` uses the shared `.venv` (20 active daemons 
 
 Migrate the reflexd and stackchan-gateway personal venvs (currently 3.11) to 3.14. Gate: reflexd suite green on its own 3.14 venv.
 
+**Execution (2026-12-20, Captain-approved conditionally on dependencies):** stackchan-gateway deps do not forbid 3.14 (`requires-python >=3.11`; sole dep stackchan-mcp resolved cleanly on 3.14 in the shared venv). Personal venv rebuilt as an exact frozen replica (43 packages incl. stackchan-mcp==0.20.0, uvicorn==0.55.0, zeroconf==0.154.0 — versions deliberately kept at the old venv's, NOT the shared lock's 0.8.0) on 3.14.4; unit restarted: active, 223 python3.14 map hits / 0 python3.11, LED + Pose streams connected, MCP /mcp serving 200 OK. Backup: `services/stackchan-gateway/.venv311-bak`. reflexd personal venv (`services/reflexd/.venv`, 3.11): **orphaned** — `scripts/run_all_tests.sh` uses only the shared venv, no unit or script references it; not migrated (no operational benefit); removal proposed as a follow-up. Stale "Python 3.11" comment in run_all_tests.sh updated.
+
 ### Phase 6 — Finalize
 
 Update this plan to COMPLETE, commit config + baseline file. Conventional commits.
 
 ## 5. Rollback
 
-- Environment: `mv .venv311-bak .venv` + restart services (minutes)
+- Environment: `mv .venv311-bak .venv` + restart services (minutes); stackchan-gateway: `mv services/stackchan-gateway/.venv311-bak services/stackchan-gateway/.venv` + restart unit
 - Config: `git revert` of the config commit
 - The 3.11 backup venv is kept until the Phase 4 soak completes; removal only after Captain confirmation or a 24h soak
 - Phase-2 annotation fixes are cross-version safe (future imports + partial-alias generics verified on 3.11.16 and 3.14.4) — venv rollback alone suffices, no code revert needed
@@ -98,3 +100,7 @@ Update this plan to COMPLETE, commit config + baseline file. Conventional commit
 - `requires-python` raise (stays `>=3.11`; 3.14 satisfies it)
 - Lock re-resolution / adding `[build-system]` to virtual members (packaging hygiene card)
 - The 7 pre-existing autonomy-core failures (separate card)
+- `scripts/health_check.py` probe: MCP endpoints need `Accept: application/json, text/event-stream` (406 false-failures); hindsight API (8888) not deployed on this host — fix probe or deploy decision
+- `.python-version` pin: local-only (gitignored) — decide whether to commit it for reproducibility
+- Orphaned `services/reflexd/.venv` (3.11) — remove or migrate on Captain's word
+- 24h soak: keep `.venv311-bak` + stackchan `.venv311-bak` until ~2026-12-21 evening, then remove per Captain confirmation
