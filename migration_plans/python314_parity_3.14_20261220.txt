@@ -1,0 +1,46 @@
+Python 3.14 migration — parity test results (phase 3)
+=====================================================
+Date: 2026-12-20, HEAD d47168c (phase-2 commit)
+Harness: scratch/py_testrun.sh (identical harness to the baseline run)
+Baseline: Python 3.11.16 (.venv311-bak) — see python314_baseline_3.11_20261220.txt
+Parity run: Python 3.14.4 (rebuilt .venv), 19:31:34–19:36:05 EET
+
+Suite results (3.14 parity vs 3.11 baseline):
+  shared/tests               57 passed                      = baseline (after pip install)
+  apperception               152 passed                     = baseline
+  autonomy-core              23 failed / 4073 passed        = IDENTICAL failure set (23/23 IDs)
+  curiosity                  16 passed                      = baseline
+  eidos-gateway              1 failed / 35 passed           = IDENTICAL failure set
+  future-letters             71 passed                      = baseline
+  generative-fs              22 passed                      = baseline
+  identity                   842 passed / 4 skipped         baseline 841+1 flake; flake did not reproduce
+  predict-learn              247 passed                     = baseline (after onnx install)
+  prers-service              474 passed                     = baseline
+  reflexd                    190 passed                     = baseline
+  temporal-store             60 passed                      = baseline
+  time-service               13 passed                      = baseline
+  tests (root)               9 failed / 242 passed / 3 sk   = IDENTICAL failure set
+  body_expression_bridge     178 passed                     = baseline
+  hindsight                  70 passed                      = baseline
+
+Failure-set verification: per-test-ID diff of FAILED lines, identical harness on both
+venvs — autonomy-core (23=23), root tests (9=9), eidos-gateway (1=1), identity (0=0):
+all IDENTICAL_SETS. All 34 baseline failures are pre-existing; none version-caused.
+
+Environment parity fixes applied to the rebuilt venv (manual extras absent from uv.lock):
+  pip 26.3.1                       — required by shared test_shared_package_installs
+  onnx 1.24.0, onnx-ir 1.2.0,
+  onnxscript 0.7.2 (+protobuf)    — predict-learn reward-model export test (versions = old venv)
+  requests 2.34.2 (+charset-
+  normalizer 3.5.3)               — scripts/launch_monitors.py (version = old venv)
+Deliberately NOT installed: pytest-cov (known numpy breakage; repo workflow uses
+`coverage run -m pytest --no-cov` + `coverage report` instead).
+Unused leftovers of the old venv NOT migrated (0 import hits in repo): backports-tarfile,
+importlib-metadata, zipp (py<3.12 backports, unused on 3.14), lazy-importer, ruamel-yaml,
+ml-dtypes.
+
+New venv extras vs old (workspace members installed by uv sync, bonus): agent-channel,
+eidos-stackchan-gateway, identity-evolution, stackchan-mcp (editable).
+
+VERDICT — Gate G3 PASS: zero version regressions. 34 pre-existing failures remain
+(identical sets); no new failures; identity flake did not reproduce.
