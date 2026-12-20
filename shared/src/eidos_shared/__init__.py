@@ -2,6 +2,7 @@ from eidos_shared.config import BaseServiceSettings
 from eidos_shared.events import Event, EventType
 from eidos_shared.logging import setup_logging
 from eidos_shared.mcp import MCPClient, create_mcp_server
+from eidos_shared.tracing import TraceContext, apply_trace_headers, current_trace
 from eidos_shared.types import (
     PRER_DIMENSION_METADATA,
     PRERS_DIMENSIONS,
@@ -58,4 +59,7 @@ __all__ = [
     "VoiceContract",
     "create_mcp_server",
     "setup_logging",
+    "apply_trace_headers",
+    "current_trace",
+    "TraceContext",
 ]

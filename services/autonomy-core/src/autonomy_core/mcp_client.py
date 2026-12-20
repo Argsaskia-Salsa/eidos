@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
+from eidos_shared.tracing import TraceContext, apply_trace_headers, current_trace
 from eidos_shared.types import ApperceptionResult, PreventivePlan, ReconciliationReport
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -189,9 +190,14 @@ class BaseMCPClient:
             "params": {"name": tool_name, "arguments": arguments},
             "id": self._next_id(),
         }
-        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
+        # Phase 8C-4: propagate distributed tracing context via MCP headers
+        headers.update(apply_trace_headers(current_trace()))
 
         resp = await self._client.post(
             f"{self.base_url}/mcp",
