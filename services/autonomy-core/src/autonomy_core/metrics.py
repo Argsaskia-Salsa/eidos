@@ -455,6 +455,63 @@ SAFETY_LETTERS_TOTAL = Counter(
     registry=REGISTRY
 )
 
+# =============================================================================
+# PRERS baseline collector state export (t_metrics_dashboard Card 1 follow-up)
+# =============================================================================
+# The collector daemon (:9091) persists baseline samples to disk but used to
+# export ONLY the heartbeat gauge; every other gauge of this registry rendered
+# as 0.0 on :9091 because the collector process never sets them (they belong
+# to autonomy-core's domain). These gauges expose the collector's own
+# persisted state so the dashboard observes the latest baseline values —
+# including the assessment mode, so legacy/computed estimates can be marked
+# UNVERIFIED instead of displayed as real (no-fabricated-metrics rule).
+
+PRERS_BASELINE_SAMPLES_TOTAL = Gauge(
+    'eidos_prers_baseline_samples_total',
+    'PRERS baseline samples persisted by the collector',
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_LAST_COLLECTION_TIMESTAMP = Gauge(
+    'eidos_prers_baseline_last_collection_timestamp',
+    'Unix timestamp of the most recent persisted baseline sample (0 = none)',
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_DIMENSION_SCORE = Gauge(
+    'eidos_prers_baseline_dimension_score',
+    'Most recent persisted baseline score, one series per dimension label',
+    ['dimension'],
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_COMPOSITE = Gauge(
+    'eidos_prers_baseline_composite',
+    'Composite score of the most recent baseline sample (-1 = not available)',
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_LIVENESS = Gauge(
+    'eidos_prers_baseline_liveness',
+    'Liveness index of the most recent baseline sample (-1 = not available)',
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_ASSESSMENT_MODE = Gauge(
+    'eidos_prers_baseline_assessment_mode',
+    'Assessment mode of the most recent baseline sample (value 1; the mode '
+    'label carries the mode — irt = real assessment, legacy* / none = '
+    'computed estimates, display as UNVERIFIED)',
+    ['mode'],
+    registry=REGISTRY
+)
+
+PRERS_BASELINE_ALERTS_TRIGGERED = Gauge(
+    'eidos_prers_baseline_alerts_triggered',
+    'Alerts triggered by the baseline collector (regression/change/flagged)',
+    registry=REGISTRY
+)
+
 
 def mark_dream_cycle_success() -> None:
     """Record a dream-cycle success heartbeat (alert: DreamCycleFailure)."""

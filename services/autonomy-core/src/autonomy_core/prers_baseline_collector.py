@@ -23,7 +23,14 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from eidos_shared.types import PRERS_DIMENSIONS
 
 from autonomy_core.metrics import (
+    PRERS_BASELINE_ALERTS_TRIGGERED,
+    PRERS_BASELINE_COMPOSITE,
+    PRERS_BASELINE_DIMENSION_SCORE,
+    PRERS_BASELINE_LAST_COLLECTION_TIMESTAMP,
     PRERS_BASELINE_LAST_UPDATE_TIMESTAMP,
+    PRERS_BASELINE_LIVENESS,
+    PRERS_BASELINE_SAMPLES_TOTAL,
+    PRERS_BASELINE_ASSESSMENT_MODE,
     mark_prers_baseline_update,
     start_metrics_server,
     stop_metrics_server,
@@ -163,6 +170,8 @@ class PRERSBaselineCollector:
         self._backup_task: asyncio.Task | None = None
         self._webhook_tasks: set[asyncio.Task] = set()
         self._shutdown_event = asyncio.Event()
+        # Last assessment mode exported to Prometheus (for stale-label cleanup)
+        self._exported_mode: str | None = None
 
         # Ensure directories exist
         self.config.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -203,7 +212,67 @@ class PRERSBaselineCollector:
         tmp_file.replace(self.config.state_file)
         # LB-03: heartbeat for the PRERSBaselineFailure alert (no update in 2h)
         mark_prers_baseline_update()
+        # t_metrics_dashboard follow-up: expose persisted state on :9091 so
+        # the dashboard observes real baseline values, not registry-default 0.0
+        self._export_metrics()
         logger.debug(f"State saved: {len(self.state.samples)} samples")
+
+    def _export_metrics(self) -> None:
+        """Export the collector's persisted baseline state to the metrics registry.
+
+        Before this, the collector exported ONLY the heartbeat gauge: every
+        score gauge rendered 0.0 on :9091 because this process never sets the
+        registry gauges owned by autonomy-core. Here we publish the most
+        recent persisted sample (per-dimension scores, composite, liveness)
+        plus the assessment mode, so legacy/computed estimates are visibly
+        marked UNVERIFIED instead of masquerading as real zeros. Fail-soft:
+        an export error never breaks collection or persistence.
+        """
+        try:
+            stats = self.state.stats
+            PRERS_BASELINE_SAMPLES_TOTAL.set(len(self.state.samples))
+            PRERS_BASELINE_ALERTS_TRIGGERED.set(
+                float(stats.get("alerts_triggered", 0))
+            )
+            last_collection = stats.get("last_collection")
+            if last_collection:
+                try:
+                    PRERS_BASELINE_LAST_COLLECTION_TIMESTAMP.set(
+                        datetime.fromisoformat(str(last_collection)).timestamp()
+                    )
+                except (ValueError, TypeError):
+                    pass
+
+            if not self.state.samples:
+                return
+            sample = self.state.samples[-1]
+            context = sample.get("context") or {}
+            for dim, value in (sample.get("prers_scores") or {}).items():
+                try:
+                    PRERS_BASELINE_DIMENSION_SCORE.labels(dimension=str(dim)).set(
+                        float(value)
+                    )
+                except (TypeError, ValueError):
+                    continue
+            composite = context.get("composite")
+            PRERS_BASELINE_COMPOSITE.set(
+                float(composite) if composite is not None else -1.0
+            )
+            liveness = context.get("liveness_index")
+            PRERS_BASELINE_LIVENESS.set(
+                float(liveness) if liveness is not None else -1.0
+            )
+            mode = str(context.get("assessment_mode") or "none")
+            if mode != self._exported_mode:
+                if self._exported_mode is not None:
+                    try:
+                        PRERS_BASELINE_ASSESSMENT_MODE.remove(self._exported_mode)
+                    except KeyError:
+                        pass
+                PRERS_BASELINE_ASSESSMENT_MODE.labels(mode=mode).set(1.0)
+                self._exported_mode = mode
+        except Exception:
+            logger.exception("PRERS baseline metrics export failed (fail-soft)")
 
     def _create_backup(self) -> None:
         """Create timestamped backup of current state."""
@@ -280,6 +349,9 @@ class PRERSBaselineCollector:
 
         # Check for regression alerts
         self._check_regression_alert(prers_scores)
+
+        # t_metrics_dashboard follow-up: keep :9091 in sync with the newest sample
+        self._export_metrics()
 
         logger.info(f"Collected PRERS sample from {source}: {session_id}")
         return sample
@@ -803,6 +875,10 @@ class PRERSBaselineCollector:
         except (ValueError, TypeError) as e:
             logger.warning(f"Cannot initialize PRERS heartbeat from state: {e}")
             mark_prers_baseline_update()
+
+        # t_metrics_dashboard follow-up: export persisted state immediately so
+        # :9091 shows real baseline values from the first scrape after restart.
+        self._export_metrics()
 
         # LB-03: Prometheus /metrics endpoint for this process (alert source
         # for PRERSBaselineFailure). Fail-soft: a port collision must not
