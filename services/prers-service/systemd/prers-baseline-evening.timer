@@ -1,0 +1,12 @@
+[Unit]
+Description=Evening PRERS Baseline Collection (daily at 17:10)
+Documentation=https://github.com/eidos/eidos
+
+[Timer]
+OnCalendar=*-*-* 17:10:00
+AccuracySec=1m
+Persistent=true
+Unit=prers-baseline.service
+
+[Install]
+WantedBy=timers.target

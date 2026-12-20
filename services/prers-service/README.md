@@ -131,6 +131,9 @@ venv (`%h/projects/eidos/.venv/bin/python`):
   (`OnCalendar=hourly`, `RandomizedDelaySec=300`, `AccuracySec=1m`,
   `Persistent=true`; `WantedBy=timers.target`; note D2 below about the
   duplicated copy).
+- `prers-baseline-evening.timer` — daily evening baseline collection
+  (`OnCalendar=*-*-* 17:10:00`, `AccuracySec=1m`, `Persistent=true`; runs
+  `prers-baseline.service --once` every evening at 17:10 local time).
 
 Install:
 
