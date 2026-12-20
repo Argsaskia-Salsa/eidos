@@ -1,6 +1,6 @@
 # Python 3.14 Migration Plan — eidos
 
-**Status:** IN PROGRESS · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14
+**Status:** PHASES 1–3 COMPLETE (G1b/G2/G3 PASS) · PHASE 4 AWAITING CAPTAIN APPROVAL · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14.4 (`/usr/bin/python3.14`)
 
 ## 1. Scope and current state
 
@@ -27,7 +27,7 @@
 
 ## 4. Phases and verification gates
 
-### Phase 0 — Baseline on 3.11 (in progress)
+### Phase 0 — Baseline on 3.11 (complete: 6741 passed / 34 pre-existing failed / 7 skipped @ 4d50890)
 
 Full suite per service + root tests on the current 3.11 venv, using one harness that is re-run identically after the migration. Result recorded in `migration_plans/python314_baseline_3.11_20261220.txt` (committed).
 
@@ -47,6 +47,8 @@ Steps:
 
 **Gate G1:** `.venv/bin/python --version` = 3.14.x; all workspace packages import (autonomy_core, predict_learn, reflexd, gateway, identity, shared, apperception, curiosity, generative_fs, temporal_store, time_service, prers_service) + torch/numpy.
 
+**Execution (2026-12-20):** backup `.venv311-bak` ✓. First `uv sync` attempt silently recreated the venv on 3.11 — root cause: `.python-version` pin ("3.11"; gitignored line 11 → local-only file, never tracked). Repair (phase1b): pin → "3.14", rebuild with a HARD interpreter assert before proceeding. Result: Python 3.14.4, 145 locked packages (uv.lock untouched), test tooling (pytest 9.2.0, hypothesis, coverage 7.18.0, mypy 2.5.0, ruff 0.17.6), editables gateway/reflexd built. **G1b PASS**: all 11 workspace imports OK on 3.14.4. Note: the pin is local-only (gitignored) — committing it would need a .gitignore policy decision (Captain follow-up).
+
 Note: running services keep their mapped interpreter during the window (the venv is renamed, not deleted); only newly spawned processes are affected. Window kept short; board quiet.
 
 ### Phase 2 — Tooling targets
@@ -57,15 +59,21 @@ Note: running services keep their mapped interpreter during the window (the venv
 
 **Gate G2:** ruff/mypy delta zero or explicitly documented.
 
+**Execution (2026-12-20, commit d47168c):** ruff 2245 (py314) vs 2242 (py311 control) → +3 modernization hits (UP037 ×2, UP043 ×1), all fixed behavior-preservingly: `from __future__ import annotations` + unquote in scripts/health_check.py and reflexd streams/base/server.py (forward/outer-class refs — quotes were structurally required pre-3.14), `AsyncGenerator[str, None]` → `AsyncGenerator[str]` in led_ws_server.py (probe-verified valid on BOTH 3.11 and 3.14). Post-fix: ruff 2242 = baseline, delta zero; mypy 296 = 3.11 control, delta zero (all pre-existing no-any-return style). `reflexd.streams.base.server` imports clean on 3.14.4 AND 3.11.16.
+
 ### Phase 3 — Test parity on 3.14
 
 Same harness as Phase 0, run on the new venv. **Acceptance: zero new failures versus baseline**; pre-existing failures may persist (listed in baseline file).
 
 **Gate G3:** parity achieved.
 
+**Execution (2026-12-20, parity run @ d47168c, 19:31–19:36 EET):** all 16 suites match baseline counts after environment-parity restoration (pip 26.3.1; onnx 1.24.0 / onnx-ir 1.2.0 / onnxscript 0.7.2 + protobuf — manual extras absent from uv.lock; requests 2.34.2 for scripts/launch_monitors.py). Failure-SET diffs by test ID on both venvs: autonomy-core 23=23, root 9=9, gateway 1=1, identity 0=0 — all IDENTICAL. The identity baseline flake did not reproduce. pytest-cov deliberately NOT installed (known numpy breakage; `coverage run` workflow instead). Details: `python314_parity_3.14_20261220.txt` (commit 8998d48). **G3 PASS — zero version regressions.**
+
 ### Phase 4 — Service restart + health
 
-Restart every unit whose `ExecStart` uses the shared `.venv`. Health checks: ticks advancing, metrics endpoints responding, heartbeats fresh, journal free of new errors for ≥10 minutes.
+Restart every unit whose `ExecStart` uses the shared `.venv` (20 active daemons enumerated; 5 oneshot/cron units left to their timers — they spawn on 3.14 automatically). Health checks: ticks advancing, metrics endpoints responding, heartbeats fresh, journal free of new errors for ≥10 minutes.
+
+**Status (2026-12-20):** AWAITING CAPTAIN APPROVAL — the runtime blocks `systemctl restart` in unattended turns. Running services keep the old 3.11 mapping, but the `.venv` path already moved, so lazy imports / `sys.executable` spawns may degrade with time — restart promptly after approval. stackchan-gateway stays on its personal 3.11 venv (Phase 5).
 
 **Gate G4:** all restarted units active and healthy.
 
@@ -81,7 +89,8 @@ Update this plan to COMPLETE, commit config + baseline file. Conventional commit
 
 - Environment: `mv .venv311-bak .venv` + restart services (minutes)
 - Config: `git revert` of the config commit
-- The 3.11 backup venv is kept until Phase 3 gate passes; removal only after Captain confirmation or a 24h soak
+- The 3.11 backup venv is kept until the Phase 4 soak completes; removal only after Captain confirmation or a 24h soak
+- Phase-2 annotation fixes are cross-version safe (future imports + partial-alias generics verified on 3.11.16 and 3.14.4) — venv rollback alone suffices, no code revert needed
 
 ## 6. Out of scope (follow-ups)
 
