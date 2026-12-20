@@ -3,7 +3,7 @@ name = "time-service"
 version = "0.1.0"
 description = "Eidos Time Service - Internal clock with NTP sync"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared",
     "ntplib",

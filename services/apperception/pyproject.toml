@@ -3,7 +3,7 @@ name = "eidos-apperception"
 version = "0.1.0"
 description = "Apperception Service - 5-Stage Perception Synthesis"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared",
     "numpy>=1.26.0",

@@ -3,7 +3,7 @@ name = "predict-learn"
 version = "0.1.0"
 description = "Eidos Predict-Learn Service: Forward Model + Preventive Branching + Acceptor Comparator"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared>=0.1.0",
     "numpy>=1.26.0",

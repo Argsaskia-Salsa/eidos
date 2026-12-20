@@ -3,7 +3,7 @@ name = "prers-service"
 version = "0.1.0"
 description = "PRERS Service - Psychometric Evaluation of Recursive Reasoning Systems"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared @ file:///home/erika/projects/eidos/shared",
     "prometheus-client>=0.26.0",

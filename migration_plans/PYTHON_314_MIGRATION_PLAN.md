@@ -1,6 +1,6 @@
 # Python 3.14 Migration Plan — eidos
 
-**Status:** COMPLETE — PHASES 1–5 DONE (G1b/G2/G3/G4 PASS) · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14.4 (`/usr/bin/python3.14`)
+**Status:** COMPLETE — PHASES 1–5 DONE (G1b/G2/G3/G4 PASS) + requires-python >=3.14 raised & re-validated post-completion · **Started:** 2026-12-20 · **Owner:** Pixie (Captain directive) · **Target:** CPython 3.14.4 (`/usr/bin/python3.14`)
 
 ## 1. Scope and current state
 
@@ -97,10 +97,12 @@ Update this plan to COMPLETE, commit config + baseline file. Conventional commit
 ## 6. Out of scope (follow-ups)
 
 - `datetime.utcnow()` → `datetime.now(timezone.utc)` (×2; warning only — separate card)
-- `requires-python` raise (stays `>=3.11`; 3.14 satisfies it)
+- ~~`requires-python` raise~~ — DONE post-completion (Captain suggestion 2026-12-20): raised to `>=3.14` in all 18 member pyprojects; lock re-resolved (numpy 2.5.5 / scipy 1.18.1 consolidation, zipp backport dropped); parity re-validated 20:21–20:26 EET — zero regressions (sole deviation: pre-existing apperception timing flake, 3/5 in isolated loop)
 - Lock re-resolution / adding `[build-system]` to virtual members (packaging hygiene card)
 - The 7 pre-existing autonomy-core failures (separate card)
 - `scripts/health_check.py` probe: MCP endpoints need `Accept: application/json, text/event-stream` (406 false-failures); hindsight API (8888) not deployed on this host — fix probe or deploy decision
-- `.python-version` pin: local-only (gitignored) — decide whether to commit it for reproducibility
+- `.python-version` pin: local-only (gitignored) — superseded by `requires-python >=3.14` (floor now enforced on every clone); pin remains as the local patch-line selector
 - Orphaned `services/reflexd/.venv` (3.11) — remove or migrate on Captain's word
 - 24h soak: keep `.venv311-bak` + stackchan `.venv311-bak` until ~2026-12-21 evening, then remove per Captain confirmation
+- Formalize manual venv extras into the lock (pip, onnx/onnx-ir/onnxscript, requests, hypothesis, pytest-mock, coverage, mypy) or an install script — `uv sync --frozen` removes them (demonstrated 2026-12-20); virtual-member editables (eidos-gateway, reflexd) likewise: add `[build-system]` or re-install after every sync
+- apperception `test_full_tick_cycle_with_mock_mcp`: flaky timing assert (`elapsed < 0.07`, unseeded embedding) — seed the RNG or relax the threshold (separate card; joins test_identity_monitor_api as known flake)

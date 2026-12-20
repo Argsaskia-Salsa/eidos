@@ -3,7 +3,7 @@ name = "generative-fs"
 version = "0.1.0"
 description = "Generative FS Service - Generative File System with AI-powered file operations"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared @ file:///home/erika/projects/eidos/shared",
     "pydantic>=2.0",

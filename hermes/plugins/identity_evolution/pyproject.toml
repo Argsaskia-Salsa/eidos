@@ -3,7 +3,7 @@ name = "identity-evolution"
 version = "0.1.0"
 description = "Injects identity service evolution vector into system prompt and session context"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "httpx",
 ]

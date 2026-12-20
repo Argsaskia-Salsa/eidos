@@ -3,7 +3,7 @@ name = "temporal-store"
 version = "0.1.0"
 description = "Eidos Temporal Store - SQLite event store with reconciliation"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared",
     "prometheus-client>=0.26.0",

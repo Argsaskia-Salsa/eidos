@@ -44,3 +44,20 @@ eidos-stackchan-gateway, identity-evolution, stackchan-mcp (editable).
 
 VERDICT — Gate G3 PASS: zero version regressions. 34 pre-existing failures remain
 (identical sets); no new failures; identity flake did not reproduce.
+
+Re-validation after requires-python >=3.14 raise (2026-12-20 20:21-20:26 EET, HEAD 6712bb9):
+Lock re-resolved for >=3.14: numpy consolidated to 2.5.5 (2.4.6 variant dropped), scipy to
+1.18.1 (1.17.1 dropped; venv updated), zipp backport removed. Full harness re-run:
+  shared 57/57 · apperception 151P+1F · autonomy-core 23F/4073P (=baseline set) ·
+  curiosity 16 · gateway 1F/35P (=baseline) · future-letters 71 · generative-fs 22 ·
+  identity 842P/4S · predict-learn 247 · prers 474 · reflexd 190 · temporal-store 60 ·
+  time-service 13 · root 9F/242P/3S (=baseline) · plugins 178+70.
+SOLE deviation: apperception test_full_tick_cycle_with_mock_mcp — pre-existing FLAKY timing
+assertion (`elapsed < 0.07` on an unseeded np.random.normal embedding; isolated 5-run loop:
+3 passed / 2 failed). Not version- or scipy-caused (apperception imports neither).
+VERDICT — re-validation PASS: zero regressions from the requires-python raise.
+
+Environment lesson (recorded): `uv sync --frozen` REMOVES packages not in the lock —
+manual extras (pip, onnx trio, requests, hypothesis, pytest-mock, coverage, mypy) and the
+virtual-member editables (eidos-gateway, reflexd) must be reinstalled after any sync, or
+formalized into extras/lock (follow-up card).

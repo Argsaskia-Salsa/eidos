@@ -3,7 +3,7 @@ name = "identity"
 version = "0.1.0"
 description = "Eidos Identity Service - SoulManager + Bicameral + DreamCycle"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "eidos-shared",
     "autonomy-core",

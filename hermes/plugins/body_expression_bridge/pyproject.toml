@@ -2,7 +2,7 @@
 name = "hermes-plugin-body-expression-bridge"
 version = "0.2.0"
 description = "Outbound expression bridge: forwards Hermes dialogue lifecycle events to reflexd MCP for expressive-body reactions"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = { text = "MIT" }
 dependencies = [
     "httpx>=0.27,<1",
