@@ -878,13 +878,27 @@ _PRERS_PAGE = """<!DOCTYPE html>
                font-size: 12px; color: #8b949e; }
   .metastrip b { color: #e6edf3; }
   main { padding: 12px 20px 40px; }
-  table { width: 100%; border-collapse: collapse; }
+  /* Fixed layout: the narrow th widths are authoritative, and the trend
+     column (no width hint) takes ALL remaining space — the chart grows
+     with the window instead of competing with content widths. */
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   th { text-align: left; color: #8b949e; font-weight: normal; font-size: 11px;
        padding: 4px 8px; border-bottom: 1px solid #21262d; }
-  td { padding: 4px 8px; border-bottom: 1px solid #161b22; }
+  /* Taller rows (~2x) so the trend chart gets vertical space; adjacent
+     columns stay compact (fixed narrow widths) and the trend column takes
+     the remaining width — the SVG stretches to fill it. */
+  td { padding: 12px 8px; border-bottom: 1px solid #161b22; }
   tr.frozen td.dim { color: #8b949e; }
   tr.changed td.dim { border-left: 3px solid #d29922; color: #e3b341; }
-  td.dim { color: #79c0ff; }
+  td.dim { color: #79c0ff; font-size: 13px; }
+  th.col-dim { width: 160px; }
+  th.col-voices { width: 150px; }
+  th.col-value { width: 55px; }
+  th.col-delta { width: 55px; }
+  th.col-status { width: 88px; }
+  td.value, td.delta { font-size: 13px; }
+  td.status { font-size: 11px; color: #8b949e; white-space: nowrap; }
+  td.trend svg { display: block; }
   .dim-name { color: #8b949e; font-size: 11px; }
   .chip { display: inline-block; padding: 1px 8px; border-radius: 9px;
           font-size: 10px; margin: 1px 2px 1px 0; cursor: help; white-space: nowrap; }
@@ -946,9 +960,9 @@ _PRERS_PAGE = """<!DOCTYPE html>
 <div class="metastrip" id="metastrip"></div>
 <main>
   <table id="tbl">
-    <tr><th>dimension</th><th>voices</th><th style="text-align:right">score</th>
-    <th style="text-align:right">Δ prev</th><th>trend (48 batches)</th>
-    <th>status</th></tr>
+    <tr><th class="col-dim">dimension</th><th class="col-voices">voices</th><th class="col-value" style="text-align:right">score</th>
+    <th class="col-delta" style="text-align:right">Δ prev</th><th>trend (48 batches)</th>
+    <th class="col-status">status</th></tr>
   </table>
 </main>
 <footer>
@@ -979,15 +993,19 @@ function spark(points) {
   const ys = pts.map(p => p[1]);
   let ymin = Math.min(...ys), ymax = Math.max(...ys);
   if (ymax === ymin) { ymin -= 0.05; ymax += 0.05; }
-  const W = 140, H = 20, n = pts.length;
+  // viewBox units — width="100%" stretches the chart to the trend column;
+  // non-scaling-stroke keeps the line weight crisp under horizontal stretch.
+  const VW = 100, VH = 48, n = pts.length;
   const coords = pts.map((p, i) => {
-    const x = (i / (n - 1)) * W;
-    const y = H - ((p[1] - ymin) / (ymax - ymin)) * H;
+    const x = (i / (n - 1)) * VW;
+    const y = VH - ((p[1] - ymin) / (ymax - ymin)) * VH;
     return x.toFixed(1) + "," + y.toFixed(1);
   }).join(" ");
   const color = pts[n-1][1] >= pts[0][1] ? "#3fb950" : "#f0883e";
-  return '<svg width="' + W + '" height="' + H + '"><polyline points="'
-    + coords + '" fill="none" stroke="' + color + '" stroke-width="1.2"/></svg>';
+  return '<svg viewBox="0 0 ' + VW + ' ' + VH + '" width="100%" height="' + VH
+    + '" preserveAspectRatio="none"><polyline points="'
+    + coords + '" fill="none" stroke="' + color
+    + '" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
 }
 
 async function load() {
@@ -1068,8 +1086,8 @@ function render() {
       + '</td><td class="voices">' + chips
       + '</td><td class="value">' + fmt(d.value)
       + '</td><td class="delta">' + deltaHtml
-      + "</td><td>" + spark(d.history)
-      + "</td><td>" + status + "</td></tr>";
+      + '</td><td class="trend">' + spark(d.history)
+      + '</td><td class="status">' + status + "</td></tr>";
   }
 
   let rows;
