@@ -932,8 +932,8 @@ _PRERS_PAGE = """<!DOCTYPE html>
 <header>
   <h1>PRERS Baseline View</h1>
   <span id="mode-badge" class="badge unverified">…</span>
-  <label class="meta" title="how the dimensions are grouped visually — trial mode, decide which is more usable">grouping
-    <select id="view-mode" onchange="VIEW_MODE = this.value; render()">
+  <label class="meta" title="how the dimensions are grouped visually — choice persists across reloads">grouping
+    <select id="view-mode" onchange="VIEW_MODE = this.value; localStorage.setItem('prers_view_mode', this.value); render()">
       <option value="tint" selected>tint rows</option>
       <option value="sections">sections</option>
     </select>
@@ -958,7 +958,10 @@ _PRERS_PAGE = """<!DOCTYPE html>
 </footer>
 <script>
 let VIEW = null;
-let VIEW_MODE = "tint";  // "tint" = per-row signature tint | "sections" = grouped blocks
+// "tint" = per-row signature tint | "sections" = grouped blocks.
+// Persisted across reloads via localStorage (default: tint).
+let VIEW_MODE = localStorage.getItem("prers_view_mode") === "sections"
+  ? "sections" : "tint";
 const REFRESH_MS = 60000;
 
 function fmt(v) {
@@ -1096,6 +1099,8 @@ function render() {
   tbl.innerHTML = tbl.innerHTML.split("</tr>")[0] + "</tr>" + rows;
 }
 
+// Reflect the persisted mode in the select before the first render.
+document.getElementById("view-mode").value = VIEW_MODE;
 load();
 setInterval(load, REFRESH_MS);
 </script>
