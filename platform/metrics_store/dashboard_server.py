@@ -884,24 +884,31 @@ _PRERS_PAGE = """<!DOCTYPE html>
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   th { text-align: left; color: #8b949e; font-weight: normal; font-size: 11px;
        padding: 4px 8px; border-bottom: 1px solid #21262d; }
-  /* Taller rows (~2x) so the trend chart gets vertical space; adjacent
-     columns stay compact (fixed narrow widths) and the trend column takes
-     the remaining width — the SVG stretches to fill it. */
-  td { padding: 12px 8px; border-bottom: 1px solid #161b22; }
+  /* 48px rows so all 11 dimensions fit one screen; the trend chart keeps
+     most of the vertical space; adjacent columns keep their fixed narrow
+     widths and the trend column takes the remaining width. */
+  td { padding: 5px 8px; border-bottom: 1px solid #161b22; }
   tr.frozen td.dim { color: #8b949e; }
   tr.changed td.dim { border-left: 3px solid #d29922; color: #e3b341; }
   td.dim { color: #79c0ff; font-size: 13px; }
   th.col-dim { width: 160px; }
-  th.col-voices { width: 150px; }
+  th.col-voices { width: 160px; }
   th.col-value { width: 55px; }
   th.col-delta { width: 55px; }
   th.col-status { width: 88px; }
+  /* Explicit width so the trend column never collapses to 0 in narrow
+     windows; on wide windows the surplus space is distributed over all
+     columns, so the chart still grows. */
+  th.col-trend { width: 300px; }
   td.value, td.delta { font-size: 13px; }
+  /* Wider voices column so signature chips sit side by side without
+     overlapping; tighter padding so the widest pair fits. */
+  td.voices { padding-left: 5px; padding-right: 5px; }
   td.status { font-size: 11px; color: #8b949e; white-space: nowrap; }
   td.trend svg { display: block; }
   .dim-name { color: #8b949e; font-size: 11px; }
-  .chip { display: inline-block; padding: 1px 8px; border-radius: 9px;
-          font-size: 10px; margin: 1px 2px 1px 0; cursor: help; white-space: nowrap; }
+  .chip { display: inline-block; padding: 1px 6px; border-radius: 9px;
+          font-size: 9px; margin: 1px 2px 1px 0; cursor: help; white-space: nowrap; }
   .chip-strategic_A_W { background: rgba(88,166,255,.16); color: #58a6ff;
                         border: 1px solid rgba(88,166,255,.45); }
   .chip-ethical_A_O { background: rgba(63,185,80,.16); color: #3fb950;
@@ -934,7 +941,9 @@ _PRERS_PAGE = """<!DOCTYPE html>
   select { background: #161b22; color: #c9d1d9; border: 1px solid #30363d;
            border-radius: 4px; padding: 2px 6px; font: inherit; }
   .legend { margin: 10px 20px 0; font-size: 11px; color: #8b949e; line-height: 1.8; }
-  td.voices { white-space: nowrap; }
+  /* normal (not nowrap): signature chips wrap to a second line when the
+     column is too narrow — never overflow into the neighbouring cell. */
+  td.voices { white-space: normal; }
   td.value, td.delta { text-align: right; white-space: nowrap; }
   .up { color: #3fb950; } .down { color: #f0883e; } .flat { color: #8b949e; }
   svg { display: block; }
@@ -961,7 +970,7 @@ _PRERS_PAGE = """<!DOCTYPE html>
 <main>
   <table id="tbl">
     <tr><th class="col-dim">dimension</th><th class="col-voices">voices</th><th class="col-value" style="text-align:right">score</th>
-    <th class="col-delta" style="text-align:right">Δ prev</th><th>trend (48 batches)</th>
+    <th class="col-delta" style="text-align:right">Δ prev</th><th class="col-trend">trend (48 batches)</th>
     <th class="col-status">status</th></tr>
   </table>
 </main>
@@ -995,7 +1004,7 @@ function spark(points) {
   if (ymax === ymin) { ymin -= 0.05; ymax += 0.05; }
   // viewBox units — width="100%" stretches the chart to the trend column;
   // non-scaling-stroke keeps the line weight crisp under horizontal stretch.
-  const VW = 100, VH = 48, n = pts.length;
+  const VW = 100, VH = 37, n = pts.length;
   const coords = pts.map((p, i) => {
     const x = (i / (n - 1)) * VW;
     const y = VH - ((p[1] - ymin) / (ymax - ymin)) * VH;
@@ -1080,7 +1089,9 @@ function render() {
     const label = d.dimension + (d.name
       ? ' <span class="dim-name" title="' + d.name + '">· ' + d.name + "</span>"
       : "");
-    const chips = sigs.length ? sigs.map(chip).join("")
+    // Join with a space so chips have a wrap opportunity between them —
+    // otherwise adjacent inline-blocks never break and overflow narrow cells.
+    const chips = sigs.length ? sigs.map(chip).join(" ")
       : '<span class="meta">no signature</span>';
     return "<tr" + cls + '><td class="dim">' + label
       + '</td><td class="voices">' + chips
