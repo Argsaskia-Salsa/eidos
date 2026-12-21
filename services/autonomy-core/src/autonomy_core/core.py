@@ -579,6 +579,22 @@ class AutonomousCore:
             # Capture pipeline outcome for observability
             result.pipeline_outcome = self.tick_pipeline.last_outcome
 
+            # EIDOS-PERCEIVE-A: coherence propagation. PERCEIVE now runs
+            # through the async boundary, so the apperception result carries
+            # a measured coherence; read it from the pipeline outcome and
+            # carry it on the TickResult (it also feeds the stress-detector
+            # update below → PRERS). Degraded perceive (no raw result / no
+            # coherence attribute) leaves it None → legacy fallback.
+            perceive_result = (
+                result.pipeline_outcome.results.get("perceive")
+                if result.pipeline_outcome is not None
+                else None
+            )
+            raw_apperception = getattr(perceive_result, "result", None)
+            measured_coherence = getattr(raw_apperception, "coherence", None)
+            if measured_coherence is not None:
+                result.coherence = float(measured_coherence)
+
             # Update system state from pipeline
             system_state.stress_level = stress_signal.level
             system_state.stress_source = stress_signal.source
@@ -753,7 +769,13 @@ class AutonomousCore:
             ):
                 tick_duration = result.tick_duration_s if hasattr(result, "tick_duration_s") else 0.0
                 active_goals = len(system_state.active_goals) if hasattr(system_state, "active_goals") else 0
-                coherence = system_state.coherence if hasattr(system_state, "coherence") else 0.0
+                if result.coherence is not None:
+                    # EIDOS-PERCEIVE-A: the measured coherence from the
+                    # PERCEIVE apperception result takes precedence over the
+                    # static system-state value (which defaults to 0.0).
+                    coherence = result.coherence
+                else:
+                    coherence = system_state.coherence if hasattr(system_state, "coherence") else 0.0
                 voice_id = result.stress_signal.voice_id if result.stress_signal else None
                 stress_detector.update_from_tick_metrics(
                     tick_duration_seconds=tick_duration,

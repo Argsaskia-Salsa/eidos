@@ -198,8 +198,13 @@ class TickPipeline:
 
     All eleven step components are resolved from the :class:`ComponentRegistry`
     at construction time (fail-fast — a missing step is a wiring error, not
-    a runtime surprise). The only async boundary is ACTIVATE (the source's
-    ``await activate_step.execute(...)``); every other step is synchronous.
+    a runtime surprise). Async boundaries: ACTIVATE (the source's
+    ``await activate_step.execute(...)``) and — since EIDOS-PERCEIVE-A —
+    PERCEIVE, awaited via ``perceive_step.aexecute(...)`` when the step
+    exposes that boundary (the eidos ``ApperceptionClient`` is async, so
+    every tick gets a real thought vector + measured coherence). Steps
+    without ``aexecute`` (sync stubs/doubles) fall back to ``execute()``;
+    every other step is synchronous.
 
     Cross-tick state mirrors the source: ``active_goals``, ``goal_episodes``
     and ``_last_predict_context``. Per-tick observability lands on
@@ -349,9 +354,20 @@ class TickPipeline:
             f"{apperception_context['couplings_affected']}. "
             f"Leading: {leading_motive_id}."
         )
-        perceive_result = self._steps["perceive"].execute(
-            stress, prompt_text, apperception_context
-        )
+        perceive_step = self._steps["perceive"]
+        if hasattr(perceive_step, "aexecute"):
+            # EIDOS-PERCEIVE-A: PERCEIVE is the pipeline's second async
+            # boundary — await the apperception client so every tick gets a
+            # real thought vector and a measured coherence (the eidos
+            # ApperceptionClient is async). Sync doubles that expose only
+            # execute() keep the synchronous call below.
+            perceive_result = await perceive_step.aexecute(
+                stress, prompt_text, apperception_context
+            )
+        else:
+            perceive_result = perceive_step.execute(
+                stress, prompt_text, apperception_context
+            )
         thought_vector = getattr(perceive_result, "pending_thought", None)
         results["perceive"] = perceive_result
         steps_executed.append("perceive")

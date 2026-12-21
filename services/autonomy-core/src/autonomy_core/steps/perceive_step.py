@@ -21,16 +21,21 @@ Port notes (eidos adaptation):
   supports ``apply_evolution_modulation``, the modulation is applied
   before synthesis.
 
-Degradation policy (Epic 7.12.7, documented):
+Degradation policy (Epic 7.12.7, documented; amended by EIDOS-PERCEIVE-A):
 - **Wiring error** (the injected object exposes neither ``synthesize`` nor
   ``apperceive``) → ``TypeError`` fail-fast. This is a construction-time
   mistake, never a runtime condition.
-- **Call failure** (RPC error, signature mismatch, transport down) or
-  **async client in sync context** (the eidos ``ApperceptionClient`` is
-  async; TickPipeline's only async boundary is ACTIVATE) → the step
-  returns a ``PerceiveResult(apperception_mode="degraded")`` with no
+- **Call failure** (RPC error, signature mismatch, transport down) → the
+  step returns a ``PerceiveResult(apperception_mode="degraded")`` with no
   thought vector and logs a warning. The tick continues; PREDICT falls
-  back to its documented defaults (coherence 0.7).
+  back to its documented defaults (coherence 0.7). Identical policy on
+  both the sync and async entry points.
+- **Async client** (the eidos ``ApperceptionClient`` is async):
+  ``aexecute()`` is the async boundary — TickPipeline awaits it, so the
+  client result is awaited and a real thought vector + measured coherence
+  flow through on every tick. The sync ``execute()`` keeps the documented
+  close-and-degrade policy when it meets an awaitable (it cannot await);
+  sync step doubles (``execute()`` only) are unaffected either way.
 - The legacy ``apperceive`` fallback is signature-adaptive: objects with
   an explicit ``apperceptive_mass`` parameter (source ApperceptionLayer)
   or a bare ``**kwargs`` catch-all (mocks/adapters) get the legacy
@@ -108,12 +113,97 @@ class PerceiveStep:
         prompt_text: str = "",
         apperception_context: dict | None = None,
     ) -> PerceiveResult:
-        """Run the PERCEIVE step.
+        """Run the PERCEIVE step synchronously (behavior unchanged).
 
         Args:
             stress: StressSignal from SCAN.
             prompt_text: prompt embedding/label for the legacy path.
             apperception_context: extra context dict (merged into both paths).
+        """
+        mass, context, soul_modulation = self._prepare(stress, apperception_context)
+
+        # Degradation policy (documented above): call failure or an async
+        # client in this sync context → degraded result, tick continues.
+        result: Any = None
+        degraded = False
+        try:
+            result = self._dispatch(mass, context, prompt_text, soul_modulation)
+            if inspect.isawaitable(result):
+                # The eidos ApperceptionClient is async but this call path is
+                # synchronous — we cannot await here, so degrade instead of
+                # smuggling the coroutine through as the result. The async
+                # boundary (TickPipeline) uses aexecute() instead.
+                result = self._degrade_async_in_sync(result)
+                degraded = True
+        except Exception as exc:
+            logger.warning(
+                "Perceive: apperception call failed (%s: %s) — degrading "
+                "gracefully; tick continues",
+                type(exc).__name__,
+                exc,
+            )
+            result = None
+            degraded = True
+
+        return self._finalize(result, mass, degraded)
+
+    async def aexecute(
+        self,
+        stress: Any,
+        prompt_text: str = "",
+        apperception_context: dict | None = None,
+    ) -> PerceiveResult:
+        """Run the PERCEIVE step through the async boundary (EIDOS-PERCEIVE-A).
+
+        Mirrors :meth:`execute` exactly, except that an awaitable
+        apperception result is **awaited** instead of closed-and-degraded —
+        so the async ``ApperceptionClient`` yields a real thought vector and
+        a measured coherence on every tick. The degradation policy for call
+        failures is identical: exceptions degrade to
+        ``apperception_mode="degraded"`` with a WARNING; the tick continues.
+
+        Args:
+            stress: StressSignal from SCAN.
+            prompt_text: prompt embedding/label for the legacy path.
+            apperception_context: extra context dict (merged into both paths).
+        """
+        mass, context, soul_modulation = self._prepare(stress, apperception_context)
+
+        result: Any = None
+        degraded = False
+        try:
+            result = self._dispatch(mass, context, prompt_text, soul_modulation)
+            if inspect.isawaitable(result):
+                # Async client (eidos ApperceptionClient): this IS the async
+                # boundary — await the RPC instead of degrading.
+                result = await result
+        except Exception as exc:
+            logger.warning(
+                "Perceive: apperception call failed (%s: %s) — degrading "
+                "gracefully; tick continues",
+                type(exc).__name__,
+                exc,
+            )
+            result = None
+            degraded = True
+
+        return self._finalize(result, mass, degraded)
+
+    # ------------------------------------------------------------------
+    # Shared internals (used by both execute() and aexecute())
+    # ------------------------------------------------------------------
+
+    def _prepare(
+        self,
+        stress: Any,
+        apperception_context: dict | None,
+    ) -> tuple[dict, dict, dict]:
+        """SOUL modulation + mass build + fail-fast wiring check.
+
+        Returns ``(mass, context, soul_modulation)``. A wiring error (the
+        injected object exposes neither ``synthesize`` nor ``apperceive``)
+        raises ``TypeError`` — a construction-time mistake, never a runtime
+        condition, and deliberately NOT degraded.
         """
         context = dict(apperception_context or {})
 
@@ -131,50 +221,49 @@ class PerceiveStep:
         mass = self.build_mass_fn(stress) if self.build_mass_fn else self._default_mass(stress)
         self._mass_cache = mass
 
-        # Dispatch: synthesize preferred, legacy apperceive fallback. A wiring
-        # error (neither method present) fails fast — a construction-time
-        # mistake, never a runtime condition.
+        # Dispatch contract: synthesize preferred, legacy apperceive fallback.
+        # A wiring error (neither method present) fails fast — a
+        # construction-time mistake, never a runtime condition.
         has_synthesize = callable(getattr(self.apperception, "synthesize", None))
         has_apperceive = callable(getattr(self.apperception, "apperceive", None))
         if not (has_synthesize or has_apperceive):
             raise TypeError(
                 "apperception object exposes neither synthesize() nor apperceive()"
             )
+        return mass, context, soul_modulation
 
-        # Degradation policy (documented above): call failure or an async
-        # client in this sync context → degraded result, tick continues.
-        result: Any = None
-        degraded = False
-        try:
-            if has_synthesize:
-                result = self._synthesize(mass, context, soul_modulation)
-            else:
-                result = self.apperceive_fallback(mass, prompt_text, context)
-            if inspect.isawaitable(result):
-                # The eidos ApperceptionClient is async while PERCEIVE runs in
-                # TickPipeline's synchronous context (the only async boundary
-                # is ACTIVATE). We cannot await here — degrade instead of
-                # smuggling the coroutine through as the result.
-                close = getattr(result, "close", None)
-                if callable(close):
-                    close()  # courtesy: avoid "never awaited" RuntimeWarning
-                logger.warning(
-                    "Perceive: apperception client is async but PERCEIVE runs "
-                    "in sync context — degrading (no thought vector); PREDICT "
-                    "falls back to documented defaults"
-                )
-                result = None
-                degraded = True
-        except Exception as exc:
-            logger.warning(
-                "Perceive: apperception call failed (%s: %s) — degrading "
-                "gracefully; tick continues",
-                type(exc).__name__,
-                exc,
-            )
-            result = None
-            degraded = True
+    def _dispatch(
+        self,
+        mass: dict,
+        context: dict,
+        prompt_text: str,
+        soul_modulation: dict,
+    ) -> Any:
+        """Apperception call site: synthesize preferred, legacy fallback.
 
+        Returns the client result — possibly an awaitable when an async
+        client is injected; resolving it is the caller's job (``execute()``
+        degrades, ``aexecute()`` awaits).
+        """
+        if callable(getattr(self.apperception, "synthesize", None)):
+            return self._synthesize(mass, context, soul_modulation)
+        return self.apperceive_fallback(mass, prompt_text, context)
+
+    @staticmethod
+    def _degrade_async_in_sync(awaitable: Any) -> None:
+        """Sync-context degradation for an awaitable client result."""
+        close = getattr(awaitable, "close", None)
+        if callable(close):
+            close()  # courtesy: avoid "never awaited" RuntimeWarning
+        logger.warning(
+            "Perceive: apperception client is async but PERCEIVE runs "
+            "in sync context — degrading (no thought vector); PREDICT "
+            "falls back to documented defaults"
+        )
+        return None
+
+    def _finalize(self, result: Any, mass: dict, degraded: bool) -> PerceiveResult:
+        """Mode/thought/action extraction + PerceiveResult construction."""
         mode: Any = "degraded" if degraded else getattr(result, "mode", None)
         if mode is None and not degraded:
             mode = getattr(self.apperception, "mode", None)
