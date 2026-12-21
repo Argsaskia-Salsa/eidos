@@ -73,6 +73,9 @@ def test_prers_view_unverified_frozen_constant_vector(tmp_path):
     assert view["available"] is True
     assert view["mode"] == "legacy-fallback"
     assert view["verified"] is False
+    # human-readable dimension names (single source: motive.PRERS_DIMENSIONS)
+    names = {d["dimension"]: d["name"] for d in view["dimensions"]}
+    assert names == {"PRER-1": "Objectness", "PRER-2": "Agentness", "PRER-10": "Meta-learning"}
     # natural order: PRER-1, PRER-2, PRER-10 (not lexicographic)
     assert [d["dimension"] for d in view["dimensions"]] == ["PRER-1", "PRER-2", "PRER-10"]
     assert all(d["frozen"] for d in view["dimensions"])

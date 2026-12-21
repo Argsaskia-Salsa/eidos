@@ -342,6 +342,23 @@ PRERS_DIM_METRIC = "eidos_prers_baseline_dimension_score"
 _DIM_RE = re.compile(r"dimension=([^,]+)")
 _MODE_RE = re.compile(r"mode=([^,]+)")
 
+#: PRERS dimension names — single source: autonomy_core.motive.PRERS_DIMENSIONS
+#: (canonical 11-dim profile, PRER-1..PRER-11). Keep in sync if that list
+#: changes; the /prers page shows these as human labels.
+PRERS_DIMENSION_NAMES = {
+    "PRER-1": "Objectness",
+    "PRER-2": "Agentness",
+    "PRER-3": "Geometry",
+    "PRER-4": "Topology",
+    "PRER-5": "Numbers",
+    "PRER-6": "Social",
+    "PRER-7": "Compositionality",
+    "PRER-8": "Abstraction",
+    "PRER-9": "Causal",
+    "PRER-10": "Meta-learning",
+    "PRER-11": "Recursive self-modeling",
+}
+
 
 def _dim_sort_key(dimension: str) -> tuple[int, str]:
     """Natural order: PRER-2 before PRER-10."""
@@ -463,6 +480,7 @@ def prers_view(
             frozen = len(win_points) >= frozen_batches and len(vals) == 1
         out["dimensions"].append({
             "dimension": dim,
+            "name": PRERS_DIMENSION_NAMES.get(dim),
             "value": cur,
             "prev_value": pv,
             "delta": delta,
@@ -598,7 +616,8 @@ _PAGE = """<!DOCTYPE html>
   <label class="meta" title="show only metrics that changed vs the previous batch"><input type="checkbox" id="only-changed" onchange="render()"> changed only</label>
   <label class="meta" title="interpreter/process noise (python_*, go_*, process_*, *_created, build_info) — hidden by default"><input type="checkbox" id="show-runtime" onchange="onRuntimeToggle()"> runtime metrics</label>
   <label class="meta" title="show what each metric measures (source # HELP text)"><input type="checkbox" id="show-desc" onchange="render()"> descriptions</label>
-  <a class="meta" href="/prers" style="color:#58a6ff">PRERS view →</a>
+  <a class="meta" href="/prers" title="Open the PRERS baseline view (per-dimension scores)"
+     style="color:#58a6ff;border:1px solid #58a6ff;padding:2px 10px;border-radius:4px;text-decoration:none;white-space:nowrap">PRERS view →</a>
 </header>
 <div class="alerts-banner" id="alerts-banner" hidden></div>
 <div class="changes-panel" id="changes">change detection: loading…</div>
@@ -819,6 +838,7 @@ _PRERS_PAGE = """<!DOCTYPE html>
   tr.frozen td.dim { color: #8b949e; }
   tr.changed td.dim { border-left: 3px solid #d29922; color: #e3b341; }
   td.dim { color: #79c0ff; }
+  .dim-name { color: #8b949e; font-size: 11px; }
   td.value, td.delta { text-align: right; white-space: nowrap; }
   .up { color: #3fb950; } .down { color: #f0883e; } .flat { color: #8b949e; }
   svg { display: block; }
@@ -931,7 +951,10 @@ function render() {
       + (d.delta > 0 ? "+" : "") + fmt(d.delta) + "</span>";
     const status = d.frozen ? "❄ frozen 1h+"
       : (d.changed ? "Δ changed" : "stable");
-    return "<tr" + cls + '><td class="dim">' + d.dimension
+    const label = d.dimension + (d.name
+      ? ' <span class="dim-name" title="' + d.name + '">· ' + d.name + "</span>"
+      : "");
+    return "<tr" + cls + '><td class="dim">' + label
       + '</td><td class="value">' + fmt(d.value)
       + '</td><td class="delta">' + deltaHtml
       + "</td><td>" + spark(d.history)
