@@ -177,9 +177,14 @@ def create_app():
     # LB-03: Prometheus /metrics + health endpoints (shared registry).
     # add_metrics_routes auto-detects the Starlette app type.
     try:
-        from eidos_shared.mcp import add_metrics_routes
+        from eidos_shared.mcp import add_metrics_routes, create_starlette_metrics_middleware
 
         add_metrics_routes(app, "apperception")
+        # LB-03: count requests on the Starlette/FastMCP routes — the shared
+        # aiohttp middleware cannot attach to this app, so without this the
+        # eidos_requests_total counter stays empty forever. Mirrors the
+        # autonomy-core wiring (tick.py create_starlette_metrics_middleware).
+        app.add_middleware(create_starlette_metrics_middleware("apperception"))
     except Exception as _e:  # fail-soft: metrics must never break synthesis
         logger.warning("Could not attach metrics routes: %s", _e)
 
