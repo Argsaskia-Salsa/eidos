@@ -903,6 +903,22 @@ _PRERS_PAGE = """<!DOCTYPE html>
   tr.sig-adaptive_A_A { background: rgba(188,140,255,.055); }
   tr.sig-pattern_A_W { background: rgba(210,153,34,.055); }
   tr.sig-exploratory_A_W { background: rgba(57,197,207,.055); }
+  /* sections mode: colored header band + signature-colored left edge per row */
+  tr.sec-head td { padding: 7px 8px; font-size: 12px; border-bottom: 1px solid #21262d; }
+  tr.sec-head.sec-strategic_A_W { background: rgba(88,166,255,.14); color: #58a6ff; }
+  tr.sec-head.sec-ethical_A_O { background: rgba(63,185,80,.14); color: #3fb950; }
+  tr.sec-head.sec-adaptive_A_A { background: rgba(188,140,255,.14); color: #bc8cff; }
+  tr.sec-head.sec-pattern_A_W { background: rgba(210,153,34,.14); color: #d29922; }
+  tr.sec-head.sec-exploratory_A_W { background: rgba(57,197,207,.14); color: #39c5cf; }
+  tr.sec-head.sec-none { background: rgba(139,148,158,.10); color: #8b949e; }
+  tr.sec-strategic_A_W td:first-child { border-left: 3px solid rgba(88,166,255,.55); }
+  tr.sec-ethical_A_O td:first-child { border-left: 3px solid rgba(63,185,80,.55); }
+  tr.sec-adaptive_A_A td:first-child { border-left: 3px solid rgba(188,140,255,.55); }
+  tr.sec-pattern_A_W td:first-child { border-left: 3px solid rgba(210,153,34,.55); }
+  tr.sec-exploratory_A_W td:first-child { border-left: 3px solid rgba(57,197,207,.55); }
+  tr.sec-none td:first-child { border-left: 3px solid rgba(139,148,158,.45); }
+  select { background: #161b22; color: #c9d1d9; border: 1px solid #30363d;
+           border-radius: 4px; padding: 2px 6px; font: inherit; }
   .legend { margin: 10px 20px 0; font-size: 11px; color: #8b949e; line-height: 1.8; }
   td.voices { white-space: nowrap; }
   td.value, td.delta { text-align: right; white-space: nowrap; }
@@ -916,6 +932,12 @@ _PRERS_PAGE = """<!DOCTYPE html>
 <header>
   <h1>PRERS Baseline View</h1>
   <span id="mode-badge" class="badge unverified">…</span>
+  <label class="meta" title="how the dimensions are grouped visually — trial mode, decide which is more usable">grouping
+    <select id="view-mode" onchange="VIEW_MODE = this.value; render()">
+      <option value="tint" selected>tint rows</option>
+      <option value="sections">sections</option>
+    </select>
+  </label>
   <span class="meta" id="meta">loading…</span>
   <a href="/">← all metrics</a>
 </header>
@@ -936,6 +958,7 @@ _PRERS_PAGE = """<!DOCTYPE html>
 </footer>
 <script>
 let VIEW = null;
+let VIEW_MODE = "tint";  // "tint" = per-row signature tint | "sections" = grouped blocks
 const REFRESH_MS = 60000;
 
 function fmt(v) {
@@ -1017,10 +1040,12 @@ function render() {
   document.getElementById("legend").innerHTML =
     "dimensions feed voice signatures (hover a chip — what it is): "
     + Object.keys(SIG_INFO).map(chip).join("");
-  const rows = VIEW.dimensions.map(d => {
+
+  function rowHtml(d, opts) {
     const sigs = d.signatures || [];
     const classes = [];
-    if (sigs.length) classes.push("sig-" + sigs[0]);
+    if (opts.tint && sigs.length) classes.push("sig-" + sigs[0]);
+    if (opts.section) classes.push("sec-" + opts.section);
     if (d.frozen) classes.push("frozen");
     if (d.changed) classes.push("changed");
     const cls = classes.length ? ' class="' + classes.join(" ") + '"' : "";
@@ -1042,7 +1067,32 @@ function render() {
       + '</td><td class="delta">' + deltaHtml
       + "</td><td>" + spark(d.history)
       + "</td><td>" + status + "</td></tr>";
-  }).join("");
+  }
+
+  let rows;
+  if (VIEW_MODE === "sections") {
+    // Block mode: one colored section per voice signature; overlapping
+    // memberships repeat the dimension in each section (covering, not
+    // partition). Within a section, PRER order is preserved.
+    rows = "";
+    for (const sig of Object.keys(SIG_INFO)) {
+      const members = VIEW.dimensions.filter(d => (d.signatures || []).includes(sig));
+      if (!members.length) continue;
+      rows += '<tr class="sec-head sec-' + sig + '"><td colspan="6" title="'
+        + esc(SIG_INFO[sig]) + '"><b>' + sig + '</b> <span class="meta">— '
+        + members.length + " dimension" + (members.length > 1 ? "s" : "")
+        + " · hover for details</span></td></tr>";
+      rows += members.map(d => rowHtml(d, { section: sig })).join("");
+    }
+    const unassigned = VIEW.dimensions.filter(d => !(d.signatures || []).length);
+    if (unassigned.length) {
+      rows += '<tr class="sec-head sec-none"><td colspan="6"><b>no signature</b>'
+        + ' <span class="meta">— not fed to any voice signature</span></td></tr>';
+      rows += unassigned.map(d => rowHtml(d, { section: "none" })).join("");
+    }
+  } else {
+    rows = VIEW.dimensions.map(d => rowHtml(d, { tint: true })).join("");
+  }
   tbl.innerHTML = tbl.innerHTML.split("</tr>")[0] + "</tr>" + rows;
 }
 
