@@ -78,6 +78,17 @@ def test_prers_view_unverified_frozen_constant_vector(tmp_path):
     assert names == {"PRER-1": "Objectness", "PRER-2": "Agentness", "PRER-10": "Meta-learning"}
     # natural order: PRER-1, PRER-2, PRER-10 (not lexicographic)
     assert [d["dimension"] for d in view["dimensions"]] == ["PRER-1", "PRER-2", "PRER-10"]
+    # voice-signature groupings (single source: motive.DIM_MAP; PRER-8-style
+    # overlap covered by PRER-10 → adaptive + exploratory)
+    sigs = {d["dimension"]: d["signatures"] for d in view["dimensions"]}
+    assert sigs["PRER-1"] == ["strategic_A_W"]
+    assert sigs["PRER-2"] == ["ethical_A_O"]
+    assert sigs["PRER-10"] == ["adaptive_A_A", "exploratory_A_W"]
+    # signature hints served for the legend/tooltips
+    info = view["signature_info"]
+    assert "ethical voice signature" in info["ethical_A_O"]
+    assert "0.9" in info["ethical_A_O"]
+    assert len(info) == 5
     assert all(d["frozen"] for d in view["dimensions"])
     assert all(d["delta"] == 0.0 for d in view["dimensions"])
     assert view["meta"]["samples_total"] == 212.0
@@ -168,6 +179,10 @@ def test_prers_page_and_nav_link(server):
     status, body = _get(server + "/prers")
     assert status == 200
     assert b"PRERS Baseline View" in body
+    # voice-signature grouping UI present
+    assert b'id="legend"' in body
+    assert b"chip-ethical_A_O" in body
+    assert b"sig-strategic_A_W" in body
 
     status, body = _get(server + "/")
     assert b'href="/prers"' in body

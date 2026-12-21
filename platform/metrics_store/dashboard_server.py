@@ -359,6 +359,51 @@ PRERS_DIMENSION_NAMES = {
     "PRER-11": "Recursive self-modeling",
 }
 
+#: Voice-signature groupings — single source: autonomy_core.motive
+#: (CANONICAL_SIGNATURES / DIM_MAP / ETHICAL_WEIGHTS). A dimension can feed
+#: several signatures (PRER-8 → adaptive_A_W AND pattern_A_W), so this is a
+#: covering, not a partition.
+PRERS_SIGNATURES: dict[str, list[str]] = {
+    "strategic_A_W": ["PRER-1", "PRER-3", "PRER-4", "PRER-7"],
+    "ethical_A_O": ["PRER-2", "PRER-6"],
+    "adaptive_A_A": ["PRER-8", "PRER-9", "PRER-10", "PRER-11"],
+    "pattern_A_W": ["PRER-8"],
+    "exploratory_A_W": ["PRER-9", "PRER-10"],
+}
+
+PRERS_SIGNATURE_ORDER = [
+    "strategic_A_W", "ethical_A_O", "adaptive_A_A", "pattern_A_W", "exploratory_A_W",
+]
+
+#: What each signature is — facts from motive.py (DIM_MAP + ETHICAL_WEIGHTS).
+PRERS_SIGNATURE_INFO = {
+    "strategic_A_W": (
+        "strategic_A_W — strategic voice signature; ethical weight 0.3; "
+        "fed by Objectness, Geometry, Topology, Compositionality (PRER-1, 3, 4, 7)."
+    ),
+    "ethical_A_O": (
+        "ethical_A_O — ethical voice signature (A_O = ethical orientation); "
+        "highest ethical weight, 0.9; fed by Agentness and Social (PRER-2, 6)."
+    ),
+    "adaptive_A_A": (
+        "adaptive_A_A — adaptive voice signature; ethical weight 0.2; fed by "
+        "Abstraction, Causal, Meta-learning, Recursive self-modeling (PRER-8–11)."
+    ),
+    "pattern_A_W": (
+        "pattern_A_W — pattern voice signature; ethical weight 0.2; fed by "
+        "Abstraction (PRER-8)."
+    ),
+    "exploratory_A_W": (
+        "exploratory_A_W — exploratory voice signature; ethical weight 0.1; fed "
+        "by Causal and Meta-learning (PRER-9, 10)."
+    ),
+}
+
+
+def _signatures_of(dim: str) -> list[str]:
+    """Signature groupings a dimension feeds, in canonical order."""
+    return [s for s in PRERS_SIGNATURE_ORDER if dim in PRERS_SIGNATURES.get(s, [])]
+
 
 def _dim_sort_key(dimension: str) -> tuple[int, str]:
     """Natural order: PRER-2 before PRER-10."""
@@ -395,6 +440,7 @@ def prers_view(
         "meta": {},
         "dimensions": [],
         "note": None,
+        "signature_info": PRERS_SIGNATURE_INFO,
     }
     if latest is None:
         return out
@@ -481,6 +527,7 @@ def prers_view(
         out["dimensions"].append({
             "dimension": dim,
             "name": PRERS_DIMENSION_NAMES.get(dim),
+            "signatures": _signatures_of(dim),
             "value": cur,
             "prev_value": pv,
             "delta": delta,
@@ -839,6 +886,25 @@ _PRERS_PAGE = """<!DOCTYPE html>
   tr.changed td.dim { border-left: 3px solid #d29922; color: #e3b341; }
   td.dim { color: #79c0ff; }
   .dim-name { color: #8b949e; font-size: 11px; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 9px;
+          font-size: 10px; margin: 1px 2px 1px 0; cursor: help; white-space: nowrap; }
+  .chip-strategic_A_W { background: rgba(88,166,255,.16); color: #58a6ff;
+                        border: 1px solid rgba(88,166,255,.45); }
+  .chip-ethical_A_O { background: rgba(63,185,80,.16); color: #3fb950;
+                      border: 1px solid rgba(63,185,80,.45); }
+  .chip-adaptive_A_A { background: rgba(188,140,255,.16); color: #bc8cff;
+                       border: 1px solid rgba(188,140,255,.45); }
+  .chip-pattern_A_W { background: rgba(210,153,34,.16); color: #d29922;
+                      border: 1px solid rgba(210,153,34,.45); }
+  .chip-exploratory_A_W { background: rgba(57,197,207,.16); color: #39c5cf;
+                          border: 1px solid rgba(57,197,207,.45); }
+  tr.sig-strategic_A_W { background: rgba(88,166,255,.055); }
+  tr.sig-ethical_A_O { background: rgba(63,185,80,.055); }
+  tr.sig-adaptive_A_A { background: rgba(188,140,255,.055); }
+  tr.sig-pattern_A_W { background: rgba(210,153,34,.055); }
+  tr.sig-exploratory_A_W { background: rgba(57,197,207,.055); }
+  .legend { margin: 10px 20px 0; font-size: 11px; color: #8b949e; line-height: 1.8; }
+  td.voices { white-space: nowrap; }
   td.value, td.delta { text-align: right; white-space: nowrap; }
   .up { color: #3fb950; } .down { color: #f0883e; } .flat { color: #8b949e; }
   svg { display: block; }
@@ -854,10 +920,11 @@ _PRERS_PAGE = """<!DOCTYPE html>
   <a href="/">← all metrics</a>
 </header>
 <div id="note"></div>
+<div class="legend" id="legend"></div>
 <div class="metastrip" id="metastrip"></div>
 <main>
   <table id="tbl">
-    <tr><th>dimension</th><th style="text-align:right">score</th>
+    <tr><th>dimension</th><th>voices</th><th style="text-align:right">score</th>
     <th style="text-align:right">Δ prev</th><th>trend (48 batches)</th>
     <th>status</th></tr>
   </table>
@@ -942,8 +1009,21 @@ function render() {
   }
 
   const tbl = document.getElementById("tbl");
+  const SIG_INFO = VIEW.signature_info || {};
+  const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/"/g, "&quot;");
+  const chip = (s) => '<span class="chip chip-' + s + '" title="' + esc(SIG_INFO[s])
+    + '">' + s + "</span>";
+  document.getElementById("legend").innerHTML =
+    "dimensions feed voice signatures (hover a chip — what it is): "
+    + Object.keys(SIG_INFO).map(chip).join("");
   const rows = VIEW.dimensions.map(d => {
-    const cls = d.frozen ? ' class="frozen"' : (d.changed ? ' class="changed"' : "");
+    const sigs = d.signatures || [];
+    const classes = [];
+    if (sigs.length) classes.push("sig-" + sigs[0]);
+    if (d.frozen) classes.push("frozen");
+    if (d.changed) classes.push("changed");
+    const cls = classes.length ? ' class="' + classes.join(" ") + '"' : "";
     let deltaHtml;
     if (d.delta === null || d.delta === undefined) deltaHtml = '<span class="flat">—</span>';
     else if (d.delta === 0) deltaHtml = '<span class="flat">±0</span>';
@@ -954,7 +1034,10 @@ function render() {
     const label = d.dimension + (d.name
       ? ' <span class="dim-name" title="' + d.name + '">· ' + d.name + "</span>"
       : "");
+    const chips = sigs.length ? sigs.map(chip).join("")
+      : '<span class="meta">no signature</span>';
     return "<tr" + cls + '><td class="dim">' + label
+      + '</td><td class="voices">' + chips
       + '</td><td class="value">' + fmt(d.value)
       + '</td><td class="delta">' + deltaHtml
       + "</td><td>" + spark(d.history)
