@@ -42,6 +42,36 @@ FROZEN_WINDOW_BATCHES = 12  # 1h at the 5-min cadence
 DEFAULT_PORT = 8798
 DEFAULT_HOST = "127.0.0.1"
 
+#: Runtime/interpreter noise — hidden by default (task 2026-12-21): these
+#: report Python/Go/process internals, not eidos behavior, so they do not
+#: belong on the default view (e.g. python_gc_objects_collected_total).
+#: Toggle "runtime metrics" on the page reveals them; the API keeps serving
+#: everything with an explicit ``tier`` field.
+NOISE_PREFIXES = ("python_", "process_", "go_", "jvm_", "nodejs_")
+NOISE_SUFFIXES = ("_created",)  # series-creation timestamps: constant noise
+NOISE_EXACT = frozenset({"eidos_build_info"})  # version info, never moves
+
+
+def tier_of(metric: str) -> str:
+    """'runtime' for interpreter/process noise, 'behavior' otherwise."""
+    if metric in NOISE_EXACT or metric.endswith(NOISE_SUFFIXES):
+        return "runtime"
+    if metric.startswith(NOISE_PREFIXES):
+        return "runtime"
+    return "behavior"
+
+
+def _metric_meta(conn: sqlite3.Connection) -> dict[str, dict[str, str]]:
+    """# HELP / # TYPE metadata per metric (captured by the scraper).
+
+    Tolerates stores created before the metric_meta table existed.
+    """
+    try:
+        rows = conn.execute("SELECT metric, type, help FROM metric_meta").fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {r["metric"]: {"type": r["type"], "help": r["help"]} for r in rows}
+
 
 # ---------------------------------------------------------------------------
 # Data layer
@@ -68,8 +98,14 @@ def _batch_bounds(conn: sqlite3.Connection) -> tuple[float | None, float | None]
 
 
 def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Current values + delta vs previous batch + per-source status."""
+    """Current values + delta vs previous batch + per-source status.
+
+    Each series carries ``tier`` ('behavior' | 'runtime') and ``help``
+    (the source's # HELP text) so the page can hide interpreter noise by
+    default and show honest metric hints.
+    """
     latest, prev = _batch_bounds(conn)
+    meta = _metric_meta(conn)
     series: list[dict[str, Any]] = []
     if latest is not None:
         cur_rows = conn.execute(
@@ -103,6 +139,8 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
                 "delta": delta,
                 "changed": delta not in (None, 0.0) or pv is None,
                 "state": "new" if pv is None else ("ok" if delta == 0.0 else "changed"),
+                "tier": tier_of(r["metric"]),
+                "help": (meta.get(r["metric"]) or {}).get("help"),
             })
         # Series present in the previous batch but gone from the latest one
         # (a source stopped exporting a metric — surface it, do not hide).
@@ -117,6 +155,8 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
                     "delta": None,
                     "changed": True,
                     "state": "disappeared",
+                    "tier": tier_of(key[1]),
+                    "help": (meta.get(key[1]) or {}).get("help"),
                 })
     status_rows = conn.execute(
         """
@@ -173,6 +213,7 @@ def history(conn: sqlite3.Connection, batches: int = HISTORY_BATCHES) -> dict[st
 def changes(
     conn: sqlite3.Connection,
     frozen_batches: int = FROZEN_WINDOW_BATCHES,
+    include_runtime: bool = False,
 ) -> dict[str, Any]:
     """Change-detection summary (Card 4).
 
@@ -183,6 +224,11 @@ def changes(
       5-min cadence. Facts, not alarms: some metrics are legitimately
       constant (build_info, safety_level); the badge surfaces them so a
       PRERS-style silent flatline cannot hide again.
+
+    ``include_runtime=False`` (default) restricts counts/top/frozen to
+    behavior-tier metrics — runtime noise (python_*, go_*, *_created,
+    build_info) must not dominate the change panel; the page reveals it
+    via /api/changes?runtime=1.
     """
     latest, prev = _batch_bounds(conn)
     result: dict[str, Any] = {
@@ -215,6 +261,8 @@ def changes(
     for r in cur:
         key = (r["source"], r["metric"], r["labels"])
         seen.add(key)
+        if not include_runtime and tier_of(r["metric"]) == "runtime":
+            continue
         pv = prev_map.get(key)
         if pv is None:
             result["counts"]["new"] += 1
@@ -230,6 +278,8 @@ def changes(
                 })
     for key in prev_map:
         if key not in seen:
+            if not include_runtime and tier_of(key[1]) == "runtime":
+                continue
             result["counts"]["disappeared"] += 1
     deltas.sort(key=lambda d: abs(d["delta"]), reverse=True)
     result["top_deltas"] = deltas[:8]
@@ -253,6 +303,8 @@ def changes(
             (cutoff, frozen_batches),
         ).fetchall()
         for r in rows:
+            if not include_runtime and tier_of(r["metric"]) == "runtime":
+                continue
             result["counts"]["frozen"] += 1
             result["frozen"].append({
                 "source": r["source"],
@@ -514,6 +566,8 @@ _PAGE = """<!DOCTYPE html>
   tr.changed td { border-left: 3px solid #d29922; }
   tr.changed td.metric { color: #e3b341; }
   td.metric { color: #79c0ff; word-break: break-all; }
+  .desc { color: #8b949e; font-size: 11px; margin-top: 2px; max-width: 560px;
+          word-break: normal; font-weight: normal; }
   td.labels { color: #8b949e; font-size: 11px; max-width: 260px;
               overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td.value { text-align: right; white-space: nowrap; }
@@ -539,8 +593,11 @@ _PAGE = """<!DOCTYPE html>
 <header>
   <h1>Eidos Observability Dashboard</h1>
   <span class="meta" id="meta">loading…</span>
+  <span class="meta" id="refresh-ind" title="page reloads data automatically every 60s">↻ auto 60s</span>
   <input id="filter" type="search" placeholder="filter metrics…" oninput="render()">
-  <label class="meta"><input type="checkbox" id="only-changed" onchange="render()"> changed only</label>
+  <label class="meta" title="show only metrics that changed vs the previous batch"><input type="checkbox" id="only-changed" onchange="render()"> changed only</label>
+  <label class="meta" title="interpreter/process noise (python_*, go_*, process_*, *_created, build_info) — hidden by default"><input type="checkbox" id="show-runtime" onchange="onRuntimeToggle()"> runtime metrics</label>
+  <label class="meta" title="show what each metric measures (source # HELP text)"><input type="checkbox" id="show-desc" onchange="render()"> descriptions</label>
   <a class="meta" href="/prers" style="color:#58a6ff">PRERS view →</a>
 </header>
 <div class="alerts-banner" id="alerts-banner" hidden></div>
@@ -549,7 +606,9 @@ _PAGE = """<!DOCTYPE html>
 <footer>
   Card 2 store: metrics_snapshots.sqlite (5-min cadence) ·
   Card 3 page · Card 4 change detection (frozen 1h+) · Card 5 staleness
-  alerts (silent > 2h → Prometheus MetricsSourceSilent) · refresh 60s ·
+  alerts (silent > 2h → Prometheus MetricsSourceSilent) · Card 6 PRERS view ·
+  runtime noise hidden by default · descriptions from source # HELP ·
+  auto-refresh 60s ·
   data: /api/snapshot + /api/history + /api/changes + /api/alerts + /metrics
 </footer>
 <script>
@@ -630,6 +689,17 @@ function renderAlerts() {
   ).join("");
 }
 
+async function onRuntimeToggle() {
+  // The change panel counts depend on the tier filter — refetch it.
+  const rt = document.getElementById("show-runtime").checked;
+  try {
+    const chgRes = await fetch("/api/changes" + (rt ? "?runtime=1" : ""));
+    CHG = await chgRes.json();
+    renderChanges();
+  } catch (e) { /* keep previous CHG */ }
+  render();
+}
+
 function renderChanges() {
   if (!CHG) return;
   const c = CHG.counts;
@@ -650,8 +720,11 @@ function render() {
   if (!SNAP) return;
   const q = document.getElementById("filter").value.toLowerCase();
   const onlyChanged = document.getElementById("only-changed").checked;
+  const showRuntime = document.getElementById("show-runtime").checked;
+  const showDesc = document.getElementById("show-desc").checked;
   const bySource = new Map();
   for (const s of SNAP.series) {
+    if (!showRuntime && s.tier === "runtime") continue;
     if (onlyChanged && !s.changed) continue;
     if (q && !(s.metric.toLowerCase().includes(q)
         || s.labels.toLowerCase().includes(q)
@@ -688,7 +761,13 @@ function render() {
         ? ' <span class="frozen-badge" title="unchanged across ' + fz.batches
           + ' batches (1h+), last value ' + fmt(fz.last_value) + '">❄</span>'
         : "";
-      html += "<tr" + rowCls + '><td class="metric">' + s.metric + fzBadge
+      const hint = (s.help ? s.help + " · " : "no # HELP exported · ")
+        + "sampled every 5 min (snapshot store cadence)";
+      const desc = showDesc && s.help
+        ? '<div class="desc">' + s.help.replace(/</g, "&lt;") + "</div>"
+        : "";
+      html += "<tr" + rowCls + '><td class="metric" title="'
+        + hint.replace(/"/g, "&quot;") + '">' + s.metric + fzBadge + desc
         + '</td><td class="labels" title="' + s.labels.replace(/"/g, "&quot;")
         + '">' + (s.labels || "") + '</td><td class="value">' + fmt(s.value)
         + '</td><td class="delta">' + fmtDelta(s.delta, s.state)
@@ -916,7 +995,9 @@ def make_handler(db_path: Path):
                         elif path == "/api/history":
                             self._send_json(200, history(conn))
                         elif path == "/api/changes":
-                            self._send_json(200, changes(conn))
+                            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                            include_runtime = "runtime=1" in query
+                            self._send_json(200, changes(conn, include_runtime=include_runtime))
                         elif path == "/api/prers":
                             self._send_json(200, prers_view(conn))
                         else:

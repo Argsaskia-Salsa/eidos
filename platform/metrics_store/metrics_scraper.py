@@ -130,6 +130,28 @@ def parse_body(text: str) -> list[tuple[str, str, float | None]]:
     return samples
 
 
+def parse_meta(text: str) -> dict[str, dict[str, str]]:
+    """Extract Prometheus exposition metadata: ``# TYPE`` / ``# HELP`` lines.
+
+    Returns ``{metric_name: {"type": ..., "help": ...}}``. These are the
+    honest "what does this measure" descriptions — the dashboard shows them
+    as hints instead of guessing (t_metrics_dashboard: metric hints).
+    """
+    meta: dict[str, dict[str, str]] = {}
+    for line in text.splitlines():
+        # split(None, 3) keeps the remainder (help text with spaces) intact:
+        # ['#', 'HELP', <metric>, <help...>] / ['#', 'TYPE', <metric>, <type>]
+        if line.startswith("# TYPE "):
+            parts = line.split(None, 3)
+            if len(parts) >= 4:
+                meta.setdefault(parts[2], {})["type"] = parts[3]
+        elif line.startswith("# HELP "):
+            parts = line.split(None, 3)
+            if len(parts) >= 4:
+                meta.setdefault(parts[2], {})["help"] = parts[3]
+    return meta
+
+
 # ---------------------------------------------------------------------------
 # Scraping
 # ---------------------------------------------------------------------------
@@ -154,6 +176,7 @@ def scrape_source(
             "http_code": None,
             "latency_ms": round((time.monotonic() - started) * 1000, 2),
             "samples": [],
+            "meta": {},
             "error": f"{type(exc).__name__}: {exc}"[:300],
         }
     return {
@@ -162,6 +185,7 @@ def scrape_source(
         "http_code": http_code,
         "latency_ms": round((time.monotonic() - started) * 1000, 2),
         "samples": parse_body(body),
+        "meta": parse_meta(body),
         "error": None,
     }
 
@@ -195,6 +219,11 @@ CREATE TABLE IF NOT EXISTS source_alerts (
     state    TEXT NOT NULL,
     since_ts REAL NOT NULL,
     message  TEXT
+);
+CREATE TABLE IF NOT EXISTS metric_meta (
+    metric TEXT PRIMARY KEY,
+    type   TEXT,
+    help   TEXT
 );
 """
 
@@ -348,6 +377,16 @@ def run_once(
                 [(now, service, metric, labels, value)
                  for metric, labels, value in result["samples"]],
             )
+            if result["meta"]:
+                conn.executemany(
+                    """INSERT INTO metric_meta (metric, type, help) VALUES (?, ?, ?)
+                       ON CONFLICT(metric) DO UPDATE SET
+                           type = COALESCE(excluded.type, metric_meta.type),
+                           help = COALESCE(excluded.help, metric_meta.help)""",
+                    [(name, m.get("type"), m.get("help"))
+                     for name, m in result["meta"].items()],
+                )
+                summary["meta_captured"] = summary.get("meta_captured", 0) + len(result["meta"])
             conn.execute(
                 "INSERT INTO scrape_status "
                 "(ts, source, ok, http_code, latency_ms, n_samples, error) "

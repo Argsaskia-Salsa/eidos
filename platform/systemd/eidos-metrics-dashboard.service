@@ -5,7 +5,7 @@ Documentation=https://github.com/eidos/eidos
 [Service]
 Type=simple
 WorkingDirectory=%h/projects/eidos
-ExecStart=%h/projects/eidos/.venv/bin/python %h/projects/eidos/platform/metrics_store/dashboard_server.py --port 8798
+ExecStart=%h/projects/eidos/.venv/bin/python %h/projects/eidos/platform/metrics_store/dashboard_server.py --host 0.0.0.0 --port 8798
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
