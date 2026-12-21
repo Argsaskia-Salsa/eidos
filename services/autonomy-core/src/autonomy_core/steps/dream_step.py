@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,6 +58,10 @@ class DreamResult:
     log_path: Path | None = None
     handler_outcome: dict[str, Any] | None = None
     error: str = ""
+    #: PRERS novelty_generation (t_42ee6cb3): 1 - max cosine similarity of
+    #: this cycle's thought vector against the recent thought history;
+    #: None when no comparable history exists yet.
+    novelty: float | None = None
 
 
 class DreamStep:
@@ -82,6 +88,10 @@ class DreamStep:
         self.logs_dir = Path(logs_dir) if logs_dir is not None else None
         self.dream_handler = dream_handler
         self.logger = logging.getLogger(__name__)
+        # PRERS novelty_generation producer state (t_42ee6cb3): recent
+        # thought vectors for the novelty comparison (bounded).
+        self._thought_history: deque[list[float]] = deque(maxlen=50)
+        self.last_novelty: float | None = None
 
     def execute(
         self,
@@ -131,6 +141,13 @@ class DreamStep:
                     except (TypeError, ValueError):
                         dream_log.thought_vector = None
 
+            # PRERS novelty_generation (t_42ee6cb3): novelty of this
+            # cycle's thought vector against the recent thought history.
+            novelty = self._compute_novelty(dream_log.thought_vector)
+            if dream_log.thought_vector:
+                self._thought_history.append(list(dream_log.thought_vector))
+            self.last_novelty = novelty
+
             log_path = self._write_log(dream_log) if self.logs_dir is not None else None
             handler_outcome = self._invoke_handler(dream_log)
 
@@ -145,6 +162,7 @@ class DreamStep:
                 recorded=recorded,
                 log_path=log_path,
                 handler_outcome=handler_outcome,
+                novelty=novelty,
             )
 
         except Exception as exc:
@@ -154,6 +172,31 @@ class DreamStep:
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
+
+    def _compute_novelty(self, vector: list[float] | None) -> float | None:
+        """1 - max cosine similarity of *vector* against recent thought vectors.
+
+        None when the vector is missing/zero or no comparable history exists
+        — novelty against nothing is not measured (PRER7_03 fail-closed).
+        """
+        if not vector:
+            return None
+        if not self._thought_history:
+            return None  # novelty against nothing is not measured
+        norm = math.sqrt(sum(x * x for x in vector))
+        if norm <= 0.0:
+            return None
+        best_similarity = 0.0
+        for past in self._thought_history:
+            if not past:
+                continue
+            past_norm = math.sqrt(sum(x * x for x in past))
+            if past_norm <= 0.0:
+                continue
+            similarity = sum(a * b for a, b in zip(vector, past)) / (norm * past_norm)
+            if similarity > best_similarity:
+                best_similarity = similarity
+        return max(0.0, min(1.0, 1.0 - best_similarity))
 
     @staticmethod
     def _activation_success(activation_result: Any) -> bool:

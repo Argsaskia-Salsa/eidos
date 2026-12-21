@@ -37,8 +37,10 @@ ported (Sheckley-2: one specialized function per module).
 from __future__ import annotations
 
 import logging
+import math
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -208,6 +210,11 @@ class CouplingFactory:
         self.config = config
         self._clock = clock or time.time
         self._id_factory = id_factory
+        # PRERS producer state (t_42ee6cb3): created-coupling registry and
+        # the composition viability counters for primitive_composition.
+        self._created: deque[Coupling] = deque(maxlen=200)
+        self._composition_attempts = 0
+        self._composition_viable = 0
 
     # ------------------------------------------------------------------
     # Config resolution
@@ -330,7 +337,7 @@ class CouplingFactory:
             if not coupling_id:
                 raise ValueError("coupling_id must be a non-empty string")
 
-        return Coupling(
+        coupling = Coupling(
             coupling_id=coupling_id,
             kind=canonical,
             channel=resolved_channel,
@@ -345,6 +352,9 @@ class CouplingFactory:
                 **(metadata or {}),
             },
         )
+        # PRERS producer input (t_42ee6cb3): registry of created couplings.
+        self._created.append(coupling)
+        return coupling
 
     def create_tool(self, coupling_id: str | None = None, **overrides: Any) -> Coupling:
         """Create a ``tool`` coupling (A↔W)."""
@@ -372,6 +382,98 @@ class CouplingFactory:
             kind: self.default_config(kind).priority for kind in DEFAULT_TYPE_CONFIGS
         }
         return sorted(orders, key=lambda k: (orders[k], k))
+
+    # ------------------------------------------------------------------
+    # PRERS primitive composition (t_42ee6cb3, P2)
+    # ------------------------------------------------------------------
+
+    def compose(
+        self,
+        coupling_a: Coupling | str,
+        coupling_b: Coupling | str,
+    ) -> Coupling:
+        """Compose two primitive couplings into a validated composite (PRER7_01).
+
+        The composite merges the primitives' configs — channel and kind from
+        the first primitive, precision averaged, entropy baseline raised to
+        the max, priority lowered to the min — and is validated against the
+        factory's domains (valid channel, finite positive precision, entropy
+        in [0, 1]). The validation outcome feeds :meth:`prers_metrics`; the
+        composite is NOT added to the created registry (it is a viability
+        experiment, not a formation).
+
+        Args:
+            coupling_a: First primitive — a :class:`Coupling` or an id
+                present in the created registry.
+            coupling_b: Second primitive, same accepted forms.
+
+        Returns:
+            The composite :class:`Coupling`; ``metadata["composition_viable"]``
+            carries the validation outcome.
+
+        Raises:
+            KeyError: when an id is not in the created registry.
+            ValueError: when both primitives are the same coupling.
+        """
+        first = self._resolve_for_composition(coupling_a)
+        second = self._resolve_for_composition(coupling_b)
+        if first.coupling_id == second.coupling_id:
+            raise ValueError(
+                f"cannot compose a coupling with itself: {first.coupling_id!r}"
+            )
+        merged = Coupling(
+            coupling_id=self._generate_id("composite"),
+            kind=first.kind,
+            channel=first.channel,
+            precision=(first.precision + second.precision) / 2.0,
+            entropy_baseline=max(first.entropy_baseline, second.entropy_baseline),
+            priority=min(first.priority, second.priority),
+            description=f"composite of {first.coupling_id} + {second.coupling_id}",
+            created_at=float(self._clock()),
+            metadata={
+                "factory": "autonomy_core.coupling_factory",
+                "composed_of": [first.coupling_id, second.coupling_id],
+                "composition": True,
+            },
+        )
+        viable = (
+            merged.channel in VALID_CHANNELS
+            and math.isfinite(merged.precision)
+            and merged.precision > 0.0
+            and 0.0 <= merged.entropy_baseline <= 1.0
+        )
+        merged.metadata["composition_viable"] = viable
+        self._composition_attempts += 1
+        if viable:
+            self._composition_viable += 1
+        return merged
+
+    def _resolve_for_composition(self, ref: Coupling | str) -> Coupling:
+        """Resolve a composition argument to a :class:`Coupling`."""
+        if isinstance(ref, Coupling):
+            return ref
+        for coupling in self._created:
+            if coupling.coupling_id == ref:
+                return coupling
+        raise KeyError(f"coupling {ref!r} not in the created registry")
+
+    def prers_metrics(self) -> dict[str, dict[str, float] | None]:
+        """PRERS item-bank metrics from the coupling factory (t_42ee6cb3, P2).
+
+        ``primitive_composition`` (PRER7_01): viability rate of composed
+        primitive couplings. None until at least one composition attempt —
+        note the production tick does not wire a factory yet
+        (``core.coupling_factory`` is ``None``), so the producer stays
+        absent rather than fabricated until that wiring lands.
+        """
+        if self._composition_attempts == 0:
+            return {"primitive_composition": None}
+        return {
+            "primitive_composition": {
+                "viability_rate": self._composition_viable
+                / self._composition_attempts
+            }
+        }
 
     def _generate_id(self, kind: str) -> str:
         if self._id_factory is not None:

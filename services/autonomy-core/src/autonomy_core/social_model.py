@@ -43,6 +43,7 @@ import os
 import re
 import tempfile
 import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -371,6 +372,9 @@ class SocialModel:
         # Lazy: an intent appears here after its first observed outcome;
         # unobserved intents fall back to their prior (or 0.5).
         self.intent_success_rates: dict[IntentType, IntentStats] = {}
+        # PRERS interaction_prediction producer input (t_42ee6cb3):
+        # (predicted, actual) outcome pairs across intents, bounded.
+        self._prediction_pairs: deque[tuple[float, float]] = deque(maxlen=100)
 
         # Hindsight payload stashed by save_state() (Hermes tool system
         # consumes it via hindsight_retain — same pattern as
@@ -682,10 +686,39 @@ class SocialModel:
         stats.last_outcome = outcome
         stats.last_prediction = prediction
         stats.last_actual = float(outcome)
+        # PRERS interaction_prediction input (t_42ee6cb3): record the
+        # (predicted, actual) pair for the cross-intent accuracy measure.
+        self._prediction_pairs.append((float(prediction), float(outcome)))
         stats.last_metadata = dict(metadata) if metadata is not None else None
         stats.last_updated = time.time()
         self.intent_success_rates[intent] = stats
         return stats
+
+    def prers_metrics(self) -> dict[str, dict[str, float] | None]:
+        """PRERS item-bank metrics from the social model (t_42ee6cb3, P2).
+
+        ``interaction_prediction`` (PRER6_03): accuracy of predicted social
+        outcomes — share of observed (prediction, actual) pairs whose
+        predicted success (>= 0.5) matched the actual outcome. None below
+        three pairs.
+
+        ``agent_detection`` (PRER2_02) is ``None``: SocialModel classifies
+        intent types but carries no external-agent-intervention detector,
+        so there is nothing honest to measure — absent, never fabricated.
+        """
+        if len(self._prediction_pairs) < 3:
+            return {"interaction_prediction": None, "agent_detection": None}
+        matches = sum(
+            1
+            for predicted, actual in self._prediction_pairs
+            if (predicted >= 0.5) == (actual >= 0.5)
+        )
+        return {
+            "interaction_prediction": {
+                "accuracy": matches / len(self._prediction_pairs)
+            },
+            "agent_detection": None,
+        }
 
     def get_intent_reliability(self, intent_type: Any) -> float:
         """Confidence-weighted reliability for RealityTest gating (4.5).

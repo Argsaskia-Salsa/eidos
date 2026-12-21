@@ -304,11 +304,14 @@ class StateResponseAdapter:
     Used by :meth:`DashboardService.assess_agent` when no explicit
     ``response_provider`` is given: each item is answered from the metric
     stems its scoring constraints name, looked up in ``system_state`` first
-    and ``coupling_state`` second (also tried under the item's
-    ``metadata["metric"]`` key). Metrics absent from the state are NOT
-    fabricated — an item with no usable state returns ``None``, which the
-    scorer legitimately scores 0.0. Live interrogation should pass an
-    explicit provider (the Week 6.2 fail-closed rule against random mocks).
+    and ``coupling_state`` second.  A constraint is answered **only** by its
+    named stem key — there is no ``metadata["metric"]`` fallback, so items
+    whose stems are absent from state (e.g. PRER1_02's precision/recall)
+    are never silently substituted with an unrelated metric.  Metrics absent
+    from the state are NOT fabricated — an item with no usable state returns
+    ``None``, which the scorer legitimately scores 0.0.  Live interrogation
+    should pass an explicit provider (the Week 6.2 fail-closed rule against
+    random mocks).
     """
 
     def __init__(
@@ -319,12 +322,15 @@ class StateResponseAdapter:
         self._system: dict[str, Any] = dict(system_state or {})
         self._coupling: dict[str, Any] = dict(coupling_state or {})
 
-    def _lookup(self, stem: str, metric: str | None) -> Any:
+    def _lookup(self, stem: str) -> Any:
+        """Resolve *stem* from system_state, then coupling_state.
+
+        No ``metadata["metric"]`` fallback: a constraint is answered only by
+        its own named stem (tightened 2026-12-21, parent t_17a51a92).
+        """
         for source in (self._system, self._coupling):
             if stem in source:
                 return source[stem]
-            if metric and metric in source:
-                return source[metric]
         return None
 
     @staticmethod
@@ -337,14 +343,13 @@ class StateResponseAdapter:
 
     def __call__(self, item: PRERSItem) -> Any:
         if item.expected_response_type in ("boolean", "categorical", "ordinal"):
-            return self._lookup("response", item.metadata.get("metric"))
-        metric = item.metadata.get("metric")
+            return self._lookup("response")
         metrics: dict[str, Any] = {}
         for key in item.scoring_key:
             stem = self._stem(key)
             if stem is None:
                 continue
-            value = self._lookup(stem, metric)
+            value = self._lookup(stem)
             if value is not None:
                 metrics[stem] = value
         return metrics if metrics else None

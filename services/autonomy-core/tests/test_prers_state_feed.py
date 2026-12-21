@@ -102,10 +102,15 @@ def test_builder_emits_exactly_named_metrics():
     # (plus coherence when measured). cycles_per_hour is deliberately NOT
     # mapped: the bank's PRER4_02 metric is "transition_cycles" (state-graph
     # cycles), not the autonomy tick rate — a semantic mismatch, left absent.
+    # Stem alignment (t_9525f097): the constraint stems the tightened
+    # StateResponseAdapter resolves ride alongside — "idle_hours"
+    # (PRER6_01 max_idle_hours) and "value" (PRER5_01 target_range).
     metrics = feed.build_tick_system_state(_fake_core())
     assert metrics == {
         "ethical_idle": 2.5,
+        "idle_hours": 2.5,
         "formation_rate": 0.4,
+        "value": 0.4,
     }
 
 
@@ -220,7 +225,17 @@ def test_reader_naive_timestamp_treated_as_utc(tmp_path):
 def test_cron_sample_uses_fresh_snapshot_end_to_end(tmp_path, monkeypatch):
     """A fresh snapshot turns the hourly baseline into a real mode=irt run."""
     feed_path = tmp_path / "feed.json"
-    _write_snapshot(feed_path, {"ethical_idle": 2.0, "formation_rate": 0.6})
+    # Mirrors the post-alignment feed output (t_9525f097): exact metric
+    # names AND the constraint stems the tightened adapter resolves.
+    _write_snapshot(
+        feed_path,
+        {
+            "ethical_idle": 2.0,
+            "idle_hours": 2.0,
+            "formation_rate": 0.6,
+            "value": 0.6,
+        },
+    )
     monkeypatch.setattr(pbc, "SNAPSHOT_PATH", feed_path)
     collector = _collector(tmp_path)
 
@@ -229,9 +244,13 @@ def test_cron_sample_uses_fresh_snapshot_end_to_end(tmp_path, monkeypatch):
 
     assert result["mode"] == "irt"
     assert set(result["scores"]) == set(PRERS_DIMENSIONS)
-    # exactly-named metrics produced real, non-zero dimension scores
-    assert result["scores"]["PRER-5"] > 0.0  # formation_rate in target range
-    assert result["scores"]["PRER-6"] > 0.0  # ethical_idle within max
+    # Stem alignment (t_9525f097): the feed ships the stems the tightened
+    # adapter resolves (t_c6b2dba3 removed the metadata["metric"] fallback),
+    # so PRER5_01 (value 0.6 within target_range [0.5, 3.0]) and PRER6_01
+    # (idle_hours 2.0 <= max_idle_hours 12) are really satisfied by measured
+    # data -> those dimensions score honestly > 0.
+    assert result["scores"]["PRER-5"] > 0.0  # stem "value" measured, in range
+    assert result["scores"]["PRER-6"] > 0.0  # stem "idle_hours" measured, under max
     # dimensions whose bank metrics have no producer stay honestly at 0.0
     assert result["scores"]["PRER-4"] == 0.0
     # honesty: the sample records which state source it was assessed against
@@ -246,9 +265,18 @@ def test_all_zero_measured_vector_kept_as_irt(tmp_path, monkeypatch):
     PRERS-189 flatline pattern; the refinement keeps them as a real irt run.
     """
     feed_path = tmp_path / "feed.json"
-    # both values fail their bank constraints: idle > max_idle_hours,
-    # formation_rate below the target range floor
-    _write_snapshot(feed_path, {"ethical_idle": 22.0, "formation_rate": 0.0})
+    # both values fail their bank constraints — evaluated, not absent
+    # (stems aligned per t_9525f097): idle 22 > max_idle_hours 12,
+    # formation 0.0 below the target range floor
+    _write_snapshot(
+        feed_path,
+        {
+            "ethical_idle": 22.0,
+            "idle_hours": 22.0,
+            "formation_rate": 0.0,
+            "value": 0.0,
+        },
+    )
     monkeypatch.setattr(pbc, "SNAPSHOT_PATH", feed_path)
     collector = _collector(tmp_path)
 

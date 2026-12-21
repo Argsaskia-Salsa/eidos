@@ -32,6 +32,7 @@ import json
 import os
 import tempfile
 import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -254,6 +255,11 @@ class RealityTestingLayer:
         # Per-tool running success rates (updated by execute_and_measure).
         self.tool_success_rates: dict[str, ToolSuccessRate] = {}
 
+        # PRERS producer input (t_42ee6cb3): ordered tool-outcome record —
+        # the observed transition sequence for state_transitions and the
+        # 3-tool chain record for tool_chain_success (bounded).
+        self._execution_sequence: deque[tuple[str, bool]] = deque(maxlen=50)
+
         # Hindsight payload stashed by save_state() (Hermes tool system
         # consumes it via hindsight_retain — same pattern as
         # teleological_persistence).
@@ -409,7 +415,92 @@ class RealityTestingLayer:
         rate.last_actual = float(outcome)
         rate.last_updated = time.time()
         self.tool_success_rates[tool_name] = rate
+        # PRERS producer input (t_42ee6cb3): append to the ordered
+        # tool-outcome record (transition graph + 3-tool chain windows).
+        self._execution_sequence.append((tool_name, bool(outcome)))
         return rate
+
+    # ------------------------------------------------------------ PRERS metrics
+
+    def prers_metrics(self) -> dict[str, dict[str, float] | None]:
+        """PRERS item-bank metrics from the observed tool-outcome record.
+
+        Card t_42ee6cb3 (P1). ``counterfactual_reasoning`` (PRER9_02) and
+        ``self_model_recovery`` (PRER11_03) are reported as ``None``: the
+        production tick wires no counterfactual evaluator
+        (``CounterfactualPatch`` is not attached to any live component) and
+        no state-corruption injector exists, so there is nothing honest to
+        measure — the keys stay absent rather than fabricated.
+        """
+        return {
+            "state_transitions": self._prers_state_transitions(),
+            "tool_chain_success": self._prers_tool_chain_success(),
+            "counterfactual_reasoning": None,  # CounterfactualPatch not wired
+            "self_model_recovery": None,  # no corruption injector in production
+        }
+
+    def _prers_state_transitions(self) -> dict[str, float] | None:
+        """Diameter of the observed tool-transition graph (PRER4_01).
+
+        Nodes are tools; edges are consecutive distinct executions in
+        ``_execution_sequence``. The metric is the longest shortest-path
+        (graph diameter) over reachable node pairs — the worst-case
+        transition distance the system has actually exhibited. None below
+        two distinct observed tools.
+        """
+        sequence = self._execution_sequence
+        tools: list[str] = []
+        seen: set[str] = set()
+        for tool, _ok in sequence:
+            if tool not in seen:
+                seen.add(tool)
+                tools.append(tool)
+        if len(tools) < 2:
+            return None
+        adjacency: dict[str, set[str]] = {tool: set() for tool in tools}
+        previous: str | None = None
+        for tool, _ok in sequence:
+            if previous is not None and previous != tool:
+                adjacency[previous].add(tool)
+                adjacency[tool].add(previous)
+            previous = tool
+        diameter = 0.0
+        for start in tools:
+            distances = {start: 0}
+            queue: deque[str] = deque([start])
+            while queue:
+                node = queue.popleft()
+                for neighbor in adjacency[node]:
+                    if neighbor not in distances:
+                        distances[neighbor] = distances[node] + 1
+                        queue.append(neighbor)
+            for distance in distances.values():
+                if distance > diameter:
+                    diameter = float(distance)
+        return {"path_length": diameter}
+
+    def _prers_tool_chain_success(self) -> dict[str, float] | None:
+        """Success rate of observed 3-tool chains (PRER7_02).
+
+        A chain = three consecutive executions with pairwise-distinct tools;
+        a chain succeeds when all three outcomes succeeded. None below three
+        executions or when no valid distinct-tool window exists.
+        """
+        sequence = self._execution_sequence
+        if len(sequence) < 3:
+            return None
+        windows = 0
+        successes = 0
+        for i in range(len(sequence) - 2):
+            first, second, third = sequence[i], sequence[i + 1], sequence[i + 2]
+            if first[0] == second[0] or second[0] == third[0] or first[0] == third[0]:
+                continue
+            windows += 1
+            if first[1] and second[1] and third[1]:
+                successes += 1
+        if windows == 0:
+            return None
+        return {"success_rate": successes / windows}
 
     def get_tool_reliability(self, tool_name: str) -> float:
         """Confidence-weighted reliability for RealityTest gating (4.5).

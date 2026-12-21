@@ -41,6 +41,7 @@ hierarchy then loads with neutral baseline profiles.
 from __future__ import annotations
 
 import time
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -473,6 +474,11 @@ class MotiveHierarchy:
         self._reconfiguration_log: list[dict] = []
         # Persistent per-signature valence-trend deltas (survive refresh)
         self._trend_adjustments: dict[str, float] = {}
+        # PRERS transition_prediction producer state (t_42ee6cb3): the
+        # ranking that preceded each leading-motive shift, scored for
+        # top-3 accuracy (bounded).
+        self._last_ranking: list[str] = []
+        self._shift_predictions: deque[bool] = deque(maxlen=100)
 
         if auto_load:
             self._load_signatures()
@@ -648,8 +654,32 @@ class MotiveHierarchy:
             context = replace(context, previous_leading=self.previous_leading)
 
         result = select_leading_motive(list(self.signatures.values()), context)
+        # PRERS transition_prediction (t_42ee6cb3): score the previous
+        # ranking's top-3 against the motive this selection shifted to.
+        if result.shift_event is not None and self._last_ranking:
+            self._shift_predictions.append(result.leading in self._last_ranking[:3])
+        self._last_ranking = [
+            name
+            for name, _score in sorted(
+                result.all_scores.items(), key=lambda kv: kv[1], reverse=True
+            )
+        ]
         self.previous_leading = result.leading
         return result
+
+    def prers_metrics(self) -> dict[str, dict[str, float] | None]:
+        """PRERS item-bank metrics from the motive hierarchy (t_42ee6cb3, P1).
+
+        ``transition_prediction`` (PRER4_03): top-3 accuracy of
+        leading-motive shift prediction — when a shift occurred, was the new
+        leading motive inside the top-3 of the ranking that preceded the
+        shift? None until at least one shift has been scored.
+        """
+        total = len(self._shift_predictions)
+        if total == 0:
+            return {"transition_prediction": None}
+        hits = sum(1 for hit in self._shift_predictions if hit)
+        return {"transition_prediction": {"top3_accuracy": hits / total}}
 
     # ------------------------------------------------------ reconfiguration
 

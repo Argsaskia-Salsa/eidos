@@ -550,14 +550,15 @@ class TestStateResponseAdapterFallbacks:
             metadata=metadata,
         )
 
-    def test_metric_alias_resolves_from_coupling_state(self):
-        # Stem "objects" absent everywhere; the item's metadata metric key
-        # resolves from coupling_state (the alias lookup branch).
+    def test_no_metric_fallback_when_stem_absent(self):
+        # Tightened 2026-12-21 (t_c6b2dba3): metadata["metric"] fallback
+        # removed — a constraint is answered only by its named stem.
+        # Stem "objects" is absent from both sources → None (not fabricated).
         item = self._synthetic_item({"min_objects": 3}, metric="custom_metric")
         adapter = StateResponseAdapter(
             system_state={}, coupling_state={"custom_metric": 5}
         )
-        assert adapter(item) == {"objects": 5}
+        assert adapter(item) is None
 
     def test_non_constraint_scoring_keys_are_skipped(self):
         # "expected"/"valid_options" name no constraint stem → nothing to
