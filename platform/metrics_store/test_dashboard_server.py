@@ -289,3 +289,38 @@ def test_api_changes_endpoint(server):
     chg = json.loads(body)
     assert chg["counts"]["changed"] == 2
     assert chg["frozen_window_batches"] == 12
+
+
+# ---------------------------------------------------------------------------
+# Card 4 regression guard: the RENDERED page script must parse.
+# (A \" sequence inside the Python triple-quoted _PAGE unescapes to a bare
+# quote in the served HTML and breaks the JS string — caught live once.)
+# ---------------------------------------------------------------------------
+
+
+def test_page_script_parses_with_node():
+    import os
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+
+    from dashboard_server import _PAGE
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node not available for JS parse check")
+    match = re.search(r"<script>(.*?)</script>", _PAGE, re.S)
+    assert match, "no script block in page"
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".js", delete=False, encoding="utf-8"
+    ) as tmp:
+        tmp.write(match.group(1))
+        tmp_path = tmp.name
+    try:
+        result = subprocess.run(
+            [node, "--check", tmp_path], capture_output=True, text=True
+        )
+    finally:
+        os.unlink(tmp_path)
+    assert result.returncode == 0, f"page script does not parse: {result.stderr}"

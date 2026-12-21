@@ -400,11 +400,11 @@ function renderChanges() {
   if (!CHG) return;
   const c = CHG.counts;
   let html = "Δ vs prev batch — changed: <b>" + c.changed + "</b>"
-    + " · new: <b class=\"new\">" + c.new + "</b>"
-    + " · gone: <b class=\"gone\">" + c.disappeared + "</b>"
+    + ' · new: <b class="new">' + c.new + "</b>"
+    + ' · gone: <b class="gone">' + c.disappeared + "</b>"
     + " · frozen 1h+: <b>" + c.frozen + "</b>";
   if (CHG.top_deltas.length) {
-    html += "<br><span class=\"meta\">top Δ:</span> " + CHG.top_deltas.map(d =>
+    html += '<br><span class="meta">top Δ:</span> ' + CHG.top_deltas.map(d =>
       '<span class="chg-item" title="' + d.source + " · " + d.labels + '">'
       + d.metric + " " + (d.delta > 0 ? "+" : "") + fmt(d.delta) + "</span>"
     ).join("");
