@@ -33,6 +33,11 @@ from metrics_scraper import DB_PATH
 #: Sparkline window: batches kept per series in the history endpoint.
 HISTORY_BATCHES = 48  # 4h at the 5-min cadence
 
+#: Frozen detection window: series present in EVERY batch of the window with
+#: a single distinct value are "frozen" — the PRERS-189 flatline pattern
+#: (values stop moving) becomes visible instead of silently flatlining.
+FROZEN_WINDOW_BATCHES = 12  # 1h at the 5-min cadence
+
 DEFAULT_PORT = 8798
 DEFAULT_HOST = "127.0.0.1"
 
@@ -164,6 +169,101 @@ def history(conn: sqlite3.Connection, batches: int = HISTORY_BATCHES) -> dict[st
     return {"window_batches": batches, "series": out}
 
 
+def changes(
+    conn: sqlite3.Connection,
+    frozen_batches: int = FROZEN_WINDOW_BATCHES,
+) -> dict[str, Any]:
+    """Change-detection summary (Card 4).
+
+    - counts of changed / new / disappeared series vs the previous batch;
+    - top deltas by absolute magnitude;
+    - frozen series: present in EVERY batch of the last ``frozen_batches``
+      batches with a single distinct value — unchanged for 1h+ at the
+      5-min cadence. Facts, not alarms: some metrics are legitimately
+      constant (build_info, safety_level); the badge surfaces them so a
+      PRERS-style silent flatline cannot hide again.
+    """
+    latest, prev = _batch_bounds(conn)
+    result: dict[str, Any] = {
+        "generated_at": time.time(),
+        "latest_batch_ts": latest,
+        "frozen_window_batches": frozen_batches,
+        "counts": {"changed": 0, "new": 0, "disappeared": 0, "frozen": 0},
+        "top_deltas": [],
+        "frozen": [],
+    }
+    if latest is None:
+        return result
+
+    cur = conn.execute(
+        "SELECT source, metric, labels, value FROM samples WHERE ts = ?",
+        (latest,),
+    ).fetchall()
+    prev_map: dict[tuple[str, str, str], float | None] = {}
+    if prev is not None:
+        prev_map = {
+            (r["source"], r["metric"], r["labels"]): r["value"]
+            for r in conn.execute(
+                "SELECT source, metric, labels, value FROM samples WHERE ts = ?",
+                (prev,),
+            )
+        }
+
+    deltas: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for r in cur:
+        key = (r["source"], r["metric"], r["labels"])
+        seen.add(key)
+        pv = prev_map.get(key)
+        if pv is None:
+            result["counts"]["new"] += 1
+        elif r["value"] != pv:
+            result["counts"]["changed"] += 1
+            if r["value"] is not None and pv is not None:
+                deltas.append({
+                    "source": r["source"],
+                    "metric": r["metric"],
+                    "labels": r["labels"],
+                    "delta": round(r["value"] - pv, 10),
+                    "value": r["value"],
+                })
+    for key in prev_map:
+        if key not in seen:
+            result["counts"]["disappeared"] += 1
+    deltas.sort(key=lambda d: abs(d["delta"]), reverse=True)
+    result["top_deltas"] = deltas[:8]
+
+    # Frozen: in every batch of the window, one distinct value.
+    # COUNT(DISTINCT value) ignores NULLs — all-NULL series are not frozen
+    # (they are a data-quality issue the snapshot "disappeared/new" states
+    # cover).
+    ts_rows = conn.execute(
+        "SELECT DISTINCT ts FROM samples ORDER BY ts DESC LIMIT ?",
+        (frozen_batches,),
+    ).fetchall()
+    window = sorted(r["ts"] for r in ts_rows)
+    if len(window) == frozen_batches:
+        cutoff = window[0]
+        rows = conn.execute(
+            "SELECT source, metric, labels, COUNT(DISTINCT ts) AS n_batches, "
+            "MAX(value) AS last_value FROM samples WHERE ts >= ? "
+            "GROUP BY source, metric, labels "
+            "HAVING n_batches = ? AND COUNT(DISTINCT value) = 1",
+            (cutoff, frozen_batches),
+        ).fetchall()
+        for r in rows:
+            result["counts"]["frozen"] += 1
+            result["frozen"].append({
+                "source": r["source"],
+                "metric": r["metric"],
+                "labels": r["labels"],
+                "last_value": r["last_value"],
+                "batches": r["n_batches"],
+            })
+    result["frozen"].sort(key=lambda f: (f["source"], f["metric"], f["labels"]))
+    return result
+
+
 # ---------------------------------------------------------------------------
 # HTTP layer
 # ---------------------------------------------------------------------------
@@ -209,6 +309,11 @@ _PAGE = """<!DOCTYPE html>
   td.spark { width: 130px; }
   svg { display: block; }
   .err { color: #f85149; font-size: 11px; }
+  .changes-panel { padding: 10px 20px; border-bottom: 1px solid #21262d;
+                   background: #10141a; font-size: 12px; line-height: 1.9; }
+  .changes-panel b { color: #e6edf3; }
+  .chg-item { color: #8b949e; margin-right: 12px; white-space: nowrap; }
+  .frozen-badge { color: #58a6ff; }
   footer { padding: 10px 20px; color: #484f58; font-size: 11px;
            border-top: 1px solid #21262d; }
 </style>
@@ -218,14 +323,17 @@ _PAGE = """<!DOCTYPE html>
   <h1>Eidos Observability Dashboard</h1>
   <span class="meta" id="meta">loading…</span>
   <input id="filter" type="search" placeholder="filter metrics…" oninput="render()">
+  <label class="meta"><input type="checkbox" id="only-changed" onchange="render()"> changed only</label>
 </header>
+<div class="changes-panel" id="changes">change detection: loading…</div>
 <main id="root">nothing loaded</main>
 <footer>
   Card 2 store: metrics_snapshots.sqlite (5-min cadence) ·
-  Card 3 page · refresh 60s · data: /api/snapshot + /api/history
+  Card 3 page · Card 4 change detection (frozen 1h+) · refresh 60s ·
+  data: /api/snapshot + /api/history + /api/changes
 </footer>
 <script>
-let SNAP = null, HIST = new Map(), failed = [];
+let SNAP = null, HIST = new Map(), CHG = null, FROZEN = new Map(), failed = [];
 const REFRESH_MS = 60000;
 
 function fmt(v) {
@@ -267,29 +375,50 @@ function keyOf(s) { return s.source + "|" + s.metric + "|" + s.labels; }
 
 async function load() {
   try {
-    const [snapRes, histRes] = await Promise.all([
-      fetch("/api/snapshot"), fetch("/api/history")
+    const [snapRes, histRes, chgRes] = await Promise.all([
+      fetch("/api/snapshot"), fetch("/api/history"), fetch("/api/changes")
     ]);
     SNAP = await snapRes.json();
     HIST = new Map();
     const hist = await histRes.json();
     for (const s of hist.series) HIST.set(keyOf(s), s.points);
+    CHG = await chgRes.json();
+    FROZEN = new Map(CHG.frozen.map(f => [keyOf(f), f]));
     document.getElementById("meta").textContent =
       "batch: " + new Date(SNAP.latest_batch_ts * 1000).toLocaleTimeString()
       + " · series: " + SNAP.series.length
       + " · sources: " + SNAP.sources.length
       + " · updated " + new Date().toLocaleTimeString();
+    renderChanges();
     render();
   } catch (e) {
     document.getElementById("meta").textContent = "load failed: " + e;
   }
 }
 
+function renderChanges() {
+  if (!CHG) return;
+  const c = CHG.counts;
+  let html = "Δ vs prev batch — changed: <b>" + c.changed + "</b>"
+    + " · new: <b class=\"new\">" + c.new + "</b>"
+    + " · gone: <b class=\"gone\">" + c.disappeared + "</b>"
+    + " · frozen 1h+: <b>" + c.frozen + "</b>";
+  if (CHG.top_deltas.length) {
+    html += "<br><span class=\"meta\">top Δ:</span> " + CHG.top_deltas.map(d =>
+      '<span class="chg-item" title="' + d.source + " · " + d.labels + '">'
+      + d.metric + " " + (d.delta > 0 ? "+" : "") + fmt(d.delta) + "</span>"
+    ).join("");
+  }
+  document.getElementById("changes").innerHTML = html;
+}
+
 function render() {
   if (!SNAP) return;
   const q = document.getElementById("filter").value.toLowerCase();
+  const onlyChanged = document.getElementById("only-changed").checked;
   const bySource = new Map();
   for (const s of SNAP.series) {
+    if (onlyChanged && !s.changed) continue;
     if (q && !(s.metric.toLowerCase().includes(q)
         || s.labels.toLowerCase().includes(q)
         || s.source.toLowerCase().includes(q))) continue;
@@ -320,7 +449,12 @@ function render() {
       + "<th>trend</th></tr>";
     for (const s of items) {
       const rowCls = s.changed ? ' class="changed"' : "";
-      html += "<tr" + rowCls + '><td class="metric">' + s.metric
+      const fz = FROZEN.get(keyOf(s));
+      const fzBadge = fz
+        ? ' <span class="frozen-badge" title="unchanged across ' + fz.batches
+          + ' batches (1h+), last value ' + fmt(fz.last_value) + '">❄</span>'
+        : "";
+      html += "<tr" + rowCls + '><td class="metric">' + s.metric + fzBadge
         + '</td><td class="labels" title="' + s.labels.replace(/"/g, "&quot;")
         + '">' + (s.labels || "") + '</td><td class="value">' + fmt(s.value)
         + '</td><td class="delta">' + fmtDelta(s.delta, s.state)
@@ -361,14 +495,16 @@ def make_handler(db_path: Path):
             if path == "/":
                 self._send(200, _PAGE.encode(), "text/html; charset=utf-8")
                 return
-            if path in ("/api/snapshot", "/api/history"):
+            if path in ("/api/snapshot", "/api/history", "/api/changes"):
                 try:
                     conn = _connect(db_path)
                     try:
                         if path == "/api/snapshot":
                             self._send_json(200, snapshot(conn))
-                        else:
+                        elif path == "/api/history":
                             self._send_json(200, history(conn))
+                        else:
+                            self._send_json(200, changes(conn))
                     finally:
                         conn.close()
                 except sqlite3.Error as exc:

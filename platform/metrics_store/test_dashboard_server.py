@@ -13,7 +13,7 @@ import time
 import urllib.request
 
 import pytest
-from dashboard_server import _connect, history, serve, snapshot
+from dashboard_server import _connect, changes, history, serve, snapshot
 from metrics_scraper import open_db
 
 T0 = 1_800_000_000.0
@@ -216,3 +216,76 @@ def test_api_404(server):
         assert False, "expected HTTPError"
     except urllib.error.HTTPError as exc:
         assert exc.code == 404
+
+
+# ---------------------------------------------------------------------------
+# Card 4 — change detection
+# ---------------------------------------------------------------------------
+
+
+def test_changes_counts_and_top_deltas(tmp_path):
+    db = tmp_path / "snap.sqlite"
+    _seed(db)
+    conn = _connect(db)
+    chg = changes(conn)
+    conn.close()
+    # latest=T2 vs prev=T1: counter +2.5, stress +0.2 changed;
+    # phi flat; new_series new; gone_metric (T0-only) not counted anywhere
+    assert chg["counts"]["changed"] == 2
+    assert chg["counts"]["new"] == 1
+    assert chg["counts"]["disappeared"] == 0
+    top = chg["top_deltas"]
+    assert top[0]["metric"] == "counter_total"
+    assert top[0]["delta"] == pytest.approx(2.5)
+    assert top[1]["metric"] == "stress_level"
+
+
+def test_changes_frozen_detection(tmp_path):
+    db = tmp_path / "snap.sqlite"
+    conn = open_db(db)
+    # 12 batches: frozen (constant, every batch), moving (varies),
+    # intermittent (constant but only half the batches)
+    n = 12
+    rows = []
+    for i in range(n):
+        ts = T0 + i * BATCH
+        rows.append((ts, "svc-f", "frozen_metric", "", 5.0))
+        rows.append((ts, "svc-f", "moving_metric", "", float(i)))
+        if i % 2 == 0:
+            rows.append((ts, "svc-f", "intermittent_metric", "", 9.0))
+    conn.executemany(
+        "INSERT INTO samples (ts, source, metric, labels, value) "
+        "VALUES (?, ?, ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    conn.close()
+    query_conn = _connect(db)  # row_factory-aware read path
+    chg = changes(query_conn, frozen_batches=n)
+    query_conn.close()
+    assert chg["counts"]["frozen"] == 1
+    frozen_keys = {(f["metric"], f["labels"]) for f in chg["frozen"]}
+    assert frozen_keys == {("frozen_metric", "")}
+    entry = chg["frozen"][0]
+    assert entry["last_value"] == 5.0
+    assert entry["batches"] == n
+
+
+def test_changes_empty_store(tmp_path):
+    db = tmp_path / "snap.sqlite"
+    open_db(db).close()
+    conn = _connect(db)
+    chg = changes(conn)
+    conn.close()
+    assert chg["counts"] == {"changed": 0, "new": 0, "disappeared": 0, "frozen": 0}
+    assert chg["top_deltas"] == []
+    assert chg["frozen"] == []
+    assert chg["latest_batch_ts"] is None
+
+
+def test_api_changes_endpoint(server):
+    status, body = _get(server + "/api/changes")
+    assert status == 200
+    chg = json.loads(body)
+    assert chg["counts"]["changed"] == 2
+    assert chg["frozen_window_batches"] == 12
