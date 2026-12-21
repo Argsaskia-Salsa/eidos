@@ -47,6 +47,12 @@ RETENTION_DAYS = 7.0
 #: Hard cap on the DB file (MB). Above this, oldest 20% purged + VACUUM.
 MAX_DB_MB = 500.0
 
+#: Staleness alert threshold (hours) — t_metrics_dashboard Card 5: a metric
+#: source with no successful scrape for longer than this is "silent" and is
+#: surfaced via source_alerts + the dashboard /metrics heartbeat (Prometheus
+#: MetricsSourceSilent fires on > 2h, same pattern as PRERSBaselineFailure).
+STALENESS_ALERT_HOURS = 2.0
+
 SCRAPE_TIMEOUT = 5.0
 
 #: Live /metrics sources (verified 2026-12-20, t_metrics_dashboard Card 1 +
@@ -184,12 +190,19 @@ CREATE TABLE IF NOT EXISTS scrape_status (
     error      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_status_ts ON scrape_status(ts);
+CREATE TABLE IF NOT EXISTS source_alerts (
+    source   TEXT PRIMARY KEY,
+    state    TEXT NOT NULL,
+    since_ts REAL NOT NULL,
+    message  TEXT
+);
 """
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
     return conn
 
@@ -235,11 +248,80 @@ def purge(
     }
 
 
+def evaluate_alerts(
+    conn: sqlite3.Connection,
+    now: float,
+    staleness_hours: float = STALENESS_ALERT_HOURS,
+) -> list[dict[str, Any]]:
+    """Card 5 — staleness alert evaluation ("source silent > 2h").
+
+    For every source seen in scrape_status:
+    - last successful scrape older than ``staleness_hours`` → state
+      ``silent``;
+    - no successful scrape ever → state ``never_reported``;
+    - healthy → alert row removed (resolved).
+
+    ``source_alerts`` holds ONLY active alerts (one row per source), so the
+    dashboard banner and /api/alerts read current state without replay.
+    Returns the active alert list after evaluation.
+    """
+    cutoff = now - staleness_hours * 3600
+    rows = conn.execute(
+        """
+        SELECT s.source,
+               MAX(CASE WHEN s.ok = 1 THEN s.ts END) AS last_ok,
+               MIN(s.ts) AS first_seen
+        FROM scrape_status s
+        GROUP BY s.source
+        """
+    ).fetchall()
+    active: list[dict[str, Any]] = []
+    for r in rows:
+        source = r["source"]
+        last_ok = r["last_ok"]
+        if last_ok is None:
+            state = "never_reported"
+            since = r["first_seen"]
+            message = f"source {source} has never reported successfully"
+        elif last_ok < cutoff:
+            state = "silent"
+            since = last_ok
+            age_h = (now - last_ok) / 3600
+            message = (
+                f"source {source} silent for {age_h:.1f}h "
+                f"(> {staleness_hours:.1f}h threshold)"
+            )
+        else:
+            conn.execute("DELETE FROM source_alerts WHERE source = ?", (source,))
+            continue
+        conn.execute(
+            """
+            INSERT INTO source_alerts (source, state, since_ts, message)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(source) DO UPDATE SET
+                state = excluded.state,
+                since_ts = excluded.since_ts,
+                message = excluded.message
+            """,
+            (source, state, since, message),
+        )
+        active.append({
+            "source": source,
+            "state": state,
+            "since_ts": since,
+            "message": message,
+        })
+    conn.commit()
+    active.sort(key=lambda a: a["source"])
+    return active
+
+
 def run_once(
     db_path: Path = DB_PATH,
     endpoints: tuple[tuple[int, str], ...] = ENDPOINTS,
     retention_days: float = RETENTION_DAYS,
     max_db_mb: float = MAX_DB_MB,
+    staleness_hours: float = STALENESS_ALERT_HOURS,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Scrape all sources, persist snapshots, enforce retention."""
@@ -291,6 +373,7 @@ def run_once(
             })
         conn.commit()
         summary["purge"] = purge(conn, db_path, now, retention_days, max_db_mb)
+        summary["alerts"] = evaluate_alerts(conn, now, staleness_hours)
     finally:
         conn.close()
     return summary
@@ -306,12 +389,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, default=DB_PATH, help="SQLite path")
     parser.add_argument("--retention-days", type=float, default=RETENTION_DAYS)
     parser.add_argument("--max-db-mb", type=float, default=MAX_DB_MB)
+    parser.add_argument(
+        "--staleness-hours", type=float, default=STALENESS_ALERT_HOURS,
+        help="alert threshold: source silent longer than this (hours)",
+    )
     args = parser.parse_args(argv)
 
     summary = run_once(
         db_path=args.db,
         retention_days=args.retention_days,
         max_db_mb=args.max_db_mb,
+        staleness_hours=args.staleness_hours,
     )
     print(json.dumps(summary, ensure_ascii=False))
     return 0

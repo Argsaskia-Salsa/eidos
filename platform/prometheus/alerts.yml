@@ -95,3 +95,36 @@ groups:
             coherence (clarity), stress duration, active-goal growth and
             goal rejection counts.
           runbook: docs/runbooks/autonomy-core-runbook.md
+
+  - name: eidos-observability
+    interval: 30s
+    rules:
+      # t_metrics_dashboard Card 5: metric-source staleness. The metrics
+      # snapshot store (platform/metrics_store, 5-min scrape cadence)
+      # exposes per-source scrape heartbeats on its /metrics endpoint
+      # (port 8798). A source silent for over 2h means its metrics are
+      # stale on the dashboard AND blind to Prometheus: same heartbeat
+      # pattern as PRERSBaselineFailure (2h = the task's threshold; the
+      # scraper writes a status row every 5 min, so >2h = ~24 missed
+      # scrapes — unambiguous).
+      - alert: MetricsSourceSilent
+        expr: |
+          (time() - eidos_metrics_source_last_success_timestamp > 7200)
+          and
+          (eidos_metrics_source_last_success_timestamp > 0)
+        for: 10m
+        labels:
+          severity: warning
+          service: metrics-dashboard
+        annotations:
+          summary: "Metric source {{ $labels.source }} has not reported for over 2 hours"
+          description: >-
+            The metrics snapshot store has not seen a successful scrape from
+            {{ $labels.source }} for {{ $value | printf "%.0f" }}s (> 2h).
+            Its metrics are stale on the dashboard (http://127.0.0.1:8798)
+            and blind to Prometheus. Check the service on its port, the
+            snapshot timer (systemctl --user status
+            eidos-metrics-snapshot.timer) and
+            journalctl -u eidos-metrics-snapshot.service. Sources that never
+            reported are covered by the dashboard banner, not this rule.
+          runbook: platform/README.md

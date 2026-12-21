@@ -126,3 +126,10 @@ scrape_configs:
       - targets: ["localhost:8769"]
         labels:
           service: agent-channel
+
+  # --- metrics dashboard (snapshot store heartbeats, t_metrics_dashboard) ---
+  - job_name: metrics-dashboard
+    static_configs:
+      - targets: ["localhost:8798"]
+        labels:
+          service: metrics-dashboard

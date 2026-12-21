@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from metrics_scraper import DB_PATH
+from metrics_scraper import DB_PATH, STALENESS_ALERT_HOURS
 
 #: Sparkline window: batches kept per series in the history endpoint.
 HISTORY_BATCHES = 48  # 4h at the 5-min cadence
@@ -264,6 +264,64 @@ def changes(
     return result
 
 
+def alerts(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Card 5 — active staleness alerts (source_alerts holds only active).
+
+    Tolerates a pre-Card-5 store without the source_alerts table (returns an
+    empty list with a note) — the table appears on the next scraper run.
+    """
+    try:
+        rows = conn.execute(
+            "SELECT source, state, since_ts, message FROM source_alerts "
+            "ORDER BY source"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {
+            "generated_at": time.time(),
+            "alerts": [],
+            "note": "source_alerts table not created yet (scraper pending)",
+        }
+    return {"generated_at": time.time(), "alerts": [dict(r) for r in rows]}
+
+
+def metrics_text(conn: sqlite3.Connection, now: float | None = None) -> str:
+    """Card 5 — Prometheus exposition: per-source scrape heartbeats.
+
+    ``eidos_metrics_source_last_success_timestamp`` (0 = never) drives the
+    MetricsSourceSilent alert rule (> 2h), same heartbeat pattern as
+    PRERSBaselineFailure. ``eidos_metrics_source_silent`` is the ready-made
+    0/1 gauge for dashboards without PromQL math. ``now`` is injectable for
+    tests; production callers pass nothing (wall clock).
+    """
+    now = now if now is not None else time.time()
+    threshold = STALENESS_ALERT_HOURS * 3600
+    rows = conn.execute(
+        "SELECT source, MAX(CASE WHEN ok = 1 THEN ts END) AS last_ok "
+        "FROM scrape_status GROUP BY source ORDER BY source"
+    ).fetchall()
+    lines = [
+        "# HELP eidos_metrics_source_last_success_timestamp "
+        "Unix time of the last successful scrape per metric source "
+        "(0 = never).",
+        "# TYPE eidos_metrics_source_last_success_timestamp gauge",
+    ]
+    silent = [
+        "# HELP eidos_metrics_source_silent "
+        "1 if the source had no successful scrape for over the staleness "
+        "threshold (2h), 0 otherwise.",
+        "# TYPE eidos_metrics_source_silent gauge",
+    ]
+    for r in rows:
+        last_ok = r["last_ok"] or 0.0
+        lines.append(
+            f'eidos_metrics_source_last_success_timestamp'
+            f'{{source="{r["source"]}"}} {last_ok:.6f}'
+        )
+        flag = 1 if (last_ok == 0.0 or now - last_ok > threshold) else 0
+        silent.append(f'eidos_metrics_source_silent{{source="{r["source"]}"}} {flag}')
+    return "\n".join(lines + silent) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # HTTP layer
 # ---------------------------------------------------------------------------
@@ -314,6 +372,9 @@ _PAGE = """<!DOCTYPE html>
   .changes-panel b { color: #e6edf3; }
   .chg-item { color: #8b949e; margin-right: 12px; white-space: nowrap; }
   .frozen-badge { color: #58a6ff; }
+  .alerts-banner { background: #3d1a1a; color: #f85149; padding: 8px 20px;
+                   font-size: 12px; border-bottom: 1px solid #f85149; }
+  .alerts-banner .chg-item { color: #ffa198; }
   footer { padding: 10px 20px; color: #484f58; font-size: 11px;
            border-top: 1px solid #21262d; }
 </style>
@@ -325,15 +386,17 @@ _PAGE = """<!DOCTYPE html>
   <input id="filter" type="search" placeholder="filter metrics…" oninput="render()">
   <label class="meta"><input type="checkbox" id="only-changed" onchange="render()"> changed only</label>
 </header>
+<div class="alerts-banner" id="alerts-banner" hidden></div>
 <div class="changes-panel" id="changes">change detection: loading…</div>
 <main id="root">nothing loaded</main>
 <footer>
   Card 2 store: metrics_snapshots.sqlite (5-min cadence) ·
-  Card 3 page · Card 4 change detection (frozen 1h+) · refresh 60s ·
-  data: /api/snapshot + /api/history + /api/changes
+  Card 3 page · Card 4 change detection (frozen 1h+) · Card 5 staleness
+  alerts (silent > 2h → Prometheus MetricsSourceSilent) · refresh 60s ·
+  data: /api/snapshot + /api/history + /api/changes + /api/alerts + /metrics
 </footer>
 <script>
-let SNAP = null, HIST = new Map(), CHG = null, FROZEN = new Map(), failed = [];
+let SNAP = null, HIST = new Map(), CHG = null, FROZEN = new Map(), ALERTS = null, failed = [];
 const REFRESH_MS = 60000;
 
 function fmt(v) {
@@ -375,8 +438,9 @@ function keyOf(s) { return s.source + "|" + s.metric + "|" + s.labels; }
 
 async function load() {
   try {
-    const [snapRes, histRes, chgRes] = await Promise.all([
-      fetch("/api/snapshot"), fetch("/api/history"), fetch("/api/changes")
+    const [snapRes, histRes, chgRes, alertRes] = await Promise.all([
+      fetch("/api/snapshot"), fetch("/api/history"),
+      fetch("/api/changes"), fetch("/api/alerts")
     ]);
     SNAP = await snapRes.json();
     HIST = new Map();
@@ -384,16 +448,29 @@ async function load() {
     for (const s of hist.series) HIST.set(keyOf(s), s.points);
     CHG = await chgRes.json();
     FROZEN = new Map(CHG.frozen.map(f => [keyOf(f), f]));
+    ALERTS = await alertRes.json();
     document.getElementById("meta").textContent =
       "batch: " + new Date(SNAP.latest_batch_ts * 1000).toLocaleTimeString()
       + " · series: " + SNAP.series.length
       + " · sources: " + SNAP.sources.length
       + " · updated " + new Date().toLocaleTimeString();
+    renderAlerts();
     renderChanges();
     render();
   } catch (e) {
     document.getElementById("meta").textContent = "load failed: " + e;
   }
+}
+
+function renderAlerts() {
+  const el = document.getElementById("alerts-banner");
+  const list = (ALERTS && ALERTS.alerts) || [];
+  if (!list.length) { el.hidden = true; el.innerHTML = ""; return; }
+  el.hidden = false;
+  el.innerHTML = "⚠ metric source alerts (" + list.length + "): " + list.map(a =>
+    '<span class="chg-item" title="' + (a.message || "").replace(/"/g, "&quot;")
+    + '">' + a.source + " · " + a.state + "</span>"
+  ).join("");
 }
 
 function renderChanges() {
@@ -495,7 +572,21 @@ def make_handler(db_path: Path):
             if path == "/":
                 self._send(200, _PAGE.encode(), "text/html; charset=utf-8")
                 return
-            if path in ("/api/snapshot", "/api/history", "/api/changes"):
+            if path == "/metrics":
+                try:
+                    conn = _connect(db_path)
+                    try:
+                        body = metrics_text(conn)
+                    finally:
+                        conn.close()
+                except sqlite3.Error as exc:
+                    self._send_json(503, {"error": f"store unavailable: {exc}"})
+                    return
+                self._send(
+                    200, body.encode(), "text/plain; version=0.0.4; charset=utf-8"
+                )
+                return
+            if path in ("/api/snapshot", "/api/history", "/api/changes", "/api/alerts"):
                 try:
                     conn = _connect(db_path)
                     try:
@@ -503,8 +594,10 @@ def make_handler(db_path: Path):
                             self._send_json(200, snapshot(conn))
                         elif path == "/api/history":
                             self._send_json(200, history(conn))
-                        else:
+                        elif path == "/api/changes":
                             self._send_json(200, changes(conn))
+                        else:
+                            self._send_json(200, alerts(conn))
                     finally:
                         conn.close()
                 except sqlite3.Error as exc:
