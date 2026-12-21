@@ -298,29 +298,33 @@ def test_api_changes_endpoint(server):
 # ---------------------------------------------------------------------------
 
 
-def test_page_script_parses_with_node():
+def test_page_scripts_parse_with_node():
     import os
     import re
     import shutil
     import subprocess
     import tempfile
 
-    from dashboard_server import _PAGE
+    import dashboard_server
 
     node = shutil.which("node")
     if node is None:
         pytest.skip("node not available for JS parse check")
-    match = re.search(r"<script>(.*?)</script>", _PAGE, re.S)
-    assert match, "no script block in page"
-    with tempfile.NamedTemporaryFile(
-        "w", suffix=".js", delete=False, encoding="utf-8"
-    ) as tmp:
-        tmp.write(match.group(1))
-        tmp_path = tmp.name
-    try:
-        result = subprocess.run(
-            [node, "--check", tmp_path], capture_output=True, text=True
+    for page_name in ("_PAGE", "_PRERS_PAGE"):
+        page = getattr(dashboard_server, page_name)
+        match = re.search(r"<script>(.*?)</script>", page, re.S)
+        assert match, f"no script block in {page_name}"
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".js", delete=False, encoding="utf-8"
+        ) as tmp:
+            tmp.write(match.group(1))
+            tmp_path = tmp.name
+        try:
+            result = subprocess.run(
+                [node, "--check", tmp_path], capture_output=True, text=True
+            )
+        finally:
+            os.unlink(tmp_path)
+        assert result.returncode == 0, (
+            f"{page_name} script does not parse: {result.stderr}"
         )
-    finally:
-        os.unlink(tmp_path)
-    assert result.returncode == 0, f"page script does not parse: {result.stderr}"

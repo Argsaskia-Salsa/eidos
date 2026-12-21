@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -284,6 +285,161 @@ def alerts(conn: sqlite3.Connection) -> dict[str, Any]:
     return {"generated_at": time.time(), "alerts": [dict(r) for r in rows]}
 
 
+PRERS_SOURCE = "prers-baseline-collector"
+PRERS_DIM_METRIC = "eidos_prers_baseline_dimension_score"
+_DIM_RE = re.compile(r"dimension=([^,]+)")
+_MODE_RE = re.compile(r"mode=([^,]+)")
+
+
+def _dim_sort_key(dimension: str) -> tuple[int, str]:
+    """Natural order: PRER-2 before PRER-10."""
+    suffix = dimension.rsplit("-", 1)[-1]
+    return (int(suffix) if suffix.isdigit() else 0, dimension)
+
+
+def _dim_of(labels: str | None) -> str:
+    m = _DIM_RE.search(labels or "")
+    return m.group(1) if m else "?"
+
+
+def prers_view(
+    conn: sqlite3.Connection,
+    batches: int = HISTORY_BATCHES,
+    frozen_batches: int = FROZEN_WINDOW_BATCHES,
+) -> dict[str, Any]:
+    """Card 6 — PRERS-specific view: baseline samples with per-dimension
+    deltas, from the snapshot store (source prers-baseline-collector).
+
+    Honesty rule (TASK.md "no fabricated metrics"): the gauge docs define
+    ``mode=irt`` as the only real assessment; ``legacy*``/``none`` are
+    computed estimates and the view marks them UNVERIFIED. When every
+    dimension is frozen across the window under a non-irt mode, the note
+    says so explicitly — the PRERS-189 constant-vector pattern.
+    """
+    latest, prev = _batch_bounds(conn)
+    out: dict[str, Any] = {
+        "generated_at": time.time(),
+        "latest_batch_ts": latest,
+        "available": False,
+        "mode": None,
+        "verified": False,
+        "meta": {},
+        "dimensions": [],
+        "note": None,
+    }
+    if latest is None:
+        return out
+
+    # --- meta gauges -------------------------------------------------------
+    for name in (
+        "samples_total",
+        "last_collection_timestamp",
+        "last_update_timestamp",
+        "composite",
+        "liveness",
+        "alerts_triggered",
+    ):
+        row = conn.execute(
+            "SELECT value FROM samples WHERE source = ? AND metric = ? AND ts = ?",
+            (PRERS_SOURCE, f"eidos_prers_baseline_{name}", latest),
+        ).fetchone()
+        out["meta"][name] = row["value"] if row else None
+
+    # --- assessment mode ---------------------------------------------------
+    mode_rows = conn.execute(
+        "SELECT labels, value FROM samples WHERE source = ? "
+        "AND metric = 'eidos_prers_baseline_assessment_mode' AND ts = ?",
+        (PRERS_SOURCE, latest),
+    ).fetchall()
+    mode = None
+    for r in mode_rows:
+        if r["value"]:  # the active mode carries value 1.0
+            m = _MODE_RE.search(r["labels"] or "")
+            if m:
+                mode = m.group(1)
+    out["mode"] = mode
+    out["verified"] = mode == "irt"
+
+    # --- dimension scores: current + prev + history + frozen ---------------
+    cur_rows = conn.execute(
+        "SELECT labels, value FROM samples WHERE source = ? AND metric = ? AND ts = ?",
+        (PRERS_SOURCE, PRERS_DIM_METRIC, latest),
+    ).fetchall()
+    if not cur_rows:
+        out["note"] = "no PRERS baseline dimension scores in the store yet"
+        return out
+    out["available"] = True
+
+    prev_map: dict[str, float | None] = {}
+    if prev is not None:
+        prev_map = {
+            _dim_of(r["labels"]): r["value"]
+            for r in conn.execute(
+                "SELECT labels, value FROM samples WHERE source = ? "
+                "AND metric = ? AND ts = ?",
+                (PRERS_SOURCE, PRERS_DIM_METRIC, prev),
+            )
+        }
+
+    ts_rows = conn.execute(
+        "SELECT DISTINCT ts FROM samples WHERE source = ? AND metric = ? "
+        "ORDER BY ts DESC LIMIT ?",
+        (PRERS_SOURCE, PRERS_DIM_METRIC, batches),
+    ).fetchall()
+    window = sorted(r["ts"] for r in ts_rows)
+    cutoff = window[0] if window else latest
+    hist_rows = conn.execute(
+        "SELECT labels, ts, value FROM samples WHERE source = ? AND metric = ? "
+        "AND ts >= ? ORDER BY ts",
+        (PRERS_SOURCE, PRERS_DIM_METRIC, cutoff),
+    ).fetchall()
+    grouped: dict[str, list[list[Any]]] = {}
+    for r in hist_rows:
+        grouped.setdefault(_dim_of(r["labels"]), []).append([r["ts"], r["value"]])
+
+    frozen_cutoff_ts = window[-frozen_batches] if len(window) >= frozen_batches else None
+    for r in cur_rows:
+        dim = _dim_of(r["labels"])
+        cur = r["value"]
+        pv = prev_map.get(dim)
+        delta = round(cur - pv, 10) if (cur is not None and pv is not None) else None
+        points = grouped.get(dim, [])
+        frozen = False
+        if frozen_cutoff_ts is not None:
+            win_points = [p for p in points if p[0] >= frozen_cutoff_ts]
+            vals = {p[1] for p in win_points if p[1] is not None}
+            frozen = len(win_points) >= frozen_batches and len(vals) == 1
+        out["dimensions"].append({
+            "dimension": dim,
+            "value": cur,
+            "prev_value": pv,
+            "delta": delta,
+            "changed": delta not in (None, 0.0),
+            "frozen": frozen,
+            "history": points,
+        })
+    out["dimensions"].sort(key=lambda d: _dim_sort_key(d["dimension"]))
+
+    # --- honesty note -------------------------------------------------------
+    n_dims = len(out["dimensions"])
+    n_frozen = sum(1 for d in out["dimensions"] if d["frozen"])
+    if not out["verified"]:
+        if n_dims and n_frozen == n_dims:
+            out["note"] = (
+                f"UNVERIFIED: all {n_dims} dimensions are unchanged across "
+                f"{frozen_batches}+ batches under mode '{mode}' — a constant "
+                "computed vector, not real assessments (PRERS-189 pattern). "
+                "Real IRT assessments require the system_state feed "
+                "(Card 1 finding #1)."
+            )
+        else:
+            out["note"] = (
+                f"UNVERIFIED: mode '{mode}' is a computed estimate, not a "
+                "real IRT assessment."
+            )
+    return out
+
+
 def metrics_text(conn: sqlite3.Connection, now: float | None = None) -> str:
     """Card 5 — Prometheus exposition: per-source scrape heartbeats.
 
@@ -385,6 +541,7 @@ _PAGE = """<!DOCTYPE html>
   <span class="meta" id="meta">loading…</span>
   <input id="filter" type="search" placeholder="filter metrics…" oninput="render()">
   <label class="meta"><input type="checkbox" id="only-changed" onchange="render()"> changed only</label>
+  <a class="meta" href="/prers" style="color:#58a6ff">PRERS view →</a>
 </header>
 <div class="alerts-banner" id="alerts-banner" hidden></div>
 <div class="changes-panel" id="changes">change detection: loading…</div>
@@ -551,6 +708,167 @@ setInterval(load, REFRESH_MS);
 """
 
 
+_PRERS_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Eidos — PRERS Baseline View</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d1117; color: #c9d1d9;
+         font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  header { padding: 14px 20px; border-bottom: 1px solid #21262d;
+           display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; color: #58a6ff; }
+  header a { color: #58a6ff; text-decoration: none; font-size: 12px; }
+  .meta { color: #8b949e; font-size: 12px; }
+  .badge { padding: 1px 10px; border-radius: 10px; font-size: 11px; }
+  .badge.unverified { background: #3a2f1a; color: #d29922; }
+  .badge.verified { background: #1a3a2a; color: #3fb950; }
+  .note { margin: 12px 20px 0; padding: 10px 14px; border-radius: 6px;
+          background: #3a2f1a; border: 1px solid #d29922; color: #e3b341;
+          font-size: 12px; line-height: 1.6; }
+  .metastrip { margin: 12px 20px 0; display: flex; gap: 22px; flex-wrap: wrap;
+               font-size: 12px; color: #8b949e; }
+  .metastrip b { color: #e6edf3; }
+  main { padding: 12px 20px 40px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: #8b949e; font-weight: normal; font-size: 11px;
+       padding: 4px 8px; border-bottom: 1px solid #21262d; }
+  td { padding: 4px 8px; border-bottom: 1px solid #161b22; }
+  tr.frozen td.dim { color: #8b949e; }
+  tr.changed td.dim { border-left: 3px solid #d29922; color: #e3b341; }
+  td.dim { color: #79c0ff; }
+  td.value, td.delta { text-align: right; white-space: nowrap; }
+  .up { color: #3fb950; } .down { color: #f0883e; } .flat { color: #8b949e; }
+  svg { display: block; }
+  footer { padding: 10px 20px; color: #484f58; font-size: 11px;
+           border-top: 1px solid #21262d; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PRERS Baseline View</h1>
+  <span id="mode-badge" class="badge unverified">…</span>
+  <span class="meta" id="meta">loading…</span>
+  <a href="/">← all metrics</a>
+</header>
+<div id="note"></div>
+<div class="metastrip" id="metastrip"></div>
+<main>
+  <table id="tbl">
+    <tr><th>dimension</th><th style="text-align:right">score</th>
+    <th style="text-align:right">Δ prev</th><th>trend (48 batches)</th>
+    <th>status</th></tr>
+  </table>
+</main>
+<footer>
+  Card 6 · source: metrics_snapshots.sqlite (prers-baseline-collector) ·
+  mode irt = real assessment; legacy*/none = computed, shown UNVERIFIED ·
+  refresh 60s
+</footer>
+<script>
+let VIEW = null;
+const REFRESH_MS = 60000;
+
+function fmt(v) {
+  if (v === null || v === undefined) return "—";
+  const a = Math.abs(v);
+  if (a === 0) return "0";
+  if (a >= 1e6 || a < 1e-4) return v.toExponential(2);
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 1) return v.toFixed(2);
+  return v.toFixed(4);
+}
+function spark(points) {
+  const pts = (points || []).filter(p => p[1] !== null && p[1] !== undefined);
+  if (pts.length < 2) return "";
+  const ys = pts.map(p => p[1]);
+  let ymin = Math.min(...ys), ymax = Math.max(...ys);
+  if (ymax === ymin) { ymin -= 0.05; ymax += 0.05; }
+  const W = 140, H = 20, n = pts.length;
+  const coords = pts.map((p, i) => {
+    const x = (i / (n - 1)) * W;
+    const y = H - ((p[1] - ymin) / (ymax - ymin)) * H;
+    return x.toFixed(1) + "," + y.toFixed(1);
+  }).join(" ");
+  const color = pts[n-1][1] >= pts[0][1] ? "#3fb950" : "#f0883e";
+  return '<svg width="' + W + '" height="' + H + '"><polyline points="'
+    + coords + '" fill="none" stroke="' + color + '" stroke-width="1.2"/></svg>';
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/prers");
+    VIEW = await res.json();
+    render();
+  } catch (e) {
+    document.getElementById("meta").textContent = "load failed: " + e;
+  }
+}
+
+function render() {
+  if (!VIEW) return;
+  const badge = document.getElementById("mode-badge");
+  if (VIEW.verified) {
+    badge.className = "badge verified";
+    badge.textContent = "VERIFIED · mode " + VIEW.mode;
+  } else {
+    badge.className = "badge unverified";
+    badge.textContent = "UNVERIFIED · mode " + (VIEW.mode || "unknown");
+  }
+  document.getElementById("meta").textContent =
+    "batch: " + (VIEW.latest_batch_ts
+      ? new Date(VIEW.latest_batch_ts * 1000).toLocaleTimeString() : "—")
+    + " · updated " + new Date().toLocaleTimeString();
+
+  const noteEl = document.getElementById("note");
+  noteEl.innerHTML = VIEW.note
+    ? '<div class="note">' + VIEW.note + "</div>" : "";
+
+  const m = VIEW.meta || {};
+  const strip = document.getElementById("metastrip");
+  if (VIEW.available) {
+    strip.innerHTML =
+      "<span>samples: <b>" + fmt(m.samples_total) + "</b></span>"
+      + "<span>last collection: <b>" + (m.last_collection_timestamp
+        ? new Date(m.last_collection_timestamp * 1000).toLocaleString() : "—")
+        + "</b></span>"
+      + "<span>composite: <b>" + fmt(m.composite) + "</b></span>"
+      + "<span>liveness: <b>" + fmt(m.liveness) + "</b></span>"
+      + "<span>alerts triggered: <b>" + fmt(m.alerts_triggered) + "</b></span>";
+  } else {
+    strip.innerHTML = "";
+  }
+
+  const tbl = document.getElementById("tbl");
+  const rows = VIEW.dimensions.map(d => {
+    const cls = d.frozen ? ' class="frozen"' : (d.changed ? ' class="changed"' : "");
+    let deltaHtml;
+    if (d.delta === null || d.delta === undefined) deltaHtml = '<span class="flat">—</span>';
+    else if (d.delta === 0) deltaHtml = '<span class="flat">±0</span>';
+    else deltaHtml = '<span class="' + (d.delta > 0 ? "up" : "down") + '">'
+      + (d.delta > 0 ? "+" : "") + fmt(d.delta) + "</span>";
+    const status = d.frozen ? "❄ frozen 1h+"
+      : (d.changed ? "Δ changed" : "stable");
+    return "<tr" + cls + '><td class="dim">' + d.dimension
+      + '</td><td class="value">' + fmt(d.value)
+      + '</td><td class="delta">' + deltaHtml
+      + "</td><td>" + spark(d.history)
+      + "</td><td>" + status + "</td></tr>";
+  }).join("");
+  tbl.innerHTML = tbl.innerHTML.split("</tr>")[0] + "</tr>" + rows;
+}
+
+load();
+setInterval(load, REFRESH_MS);
+</script>
+</body>
+</html>
+"""
+
+
 def make_handler(db_path: Path):
     class DashboardHandler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str) -> None:
@@ -572,6 +890,9 @@ def make_handler(db_path: Path):
             if path == "/":
                 self._send(200, _PAGE.encode(), "text/html; charset=utf-8")
                 return
+            if path == "/prers":
+                self._send(200, _PRERS_PAGE.encode(), "text/html; charset=utf-8")
+                return
             if path == "/metrics":
                 try:
                     conn = _connect(db_path)
@@ -586,7 +907,7 @@ def make_handler(db_path: Path):
                     200, body.encode(), "text/plain; version=0.0.4; charset=utf-8"
                 )
                 return
-            if path in ("/api/snapshot", "/api/history", "/api/changes", "/api/alerts"):
+            if path in ("/api/snapshot", "/api/history", "/api/changes", "/api/alerts", "/api/prers"):
                 try:
                     conn = _connect(db_path)
                     try:
@@ -596,6 +917,8 @@ def make_handler(db_path: Path):
                             self._send_json(200, history(conn))
                         elif path == "/api/changes":
                             self._send_json(200, changes(conn))
+                        elif path == "/api/prers":
+                            self._send_json(200, prers_view(conn))
                         else:
                             self._send_json(200, alerts(conn))
                     finally:
