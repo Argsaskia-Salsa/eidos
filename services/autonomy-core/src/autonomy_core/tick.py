@@ -385,6 +385,19 @@ async def _tick_loop(core, config, stop_event):
             TICK_COHERENCE.labels(service='autonomy-core').set(coherence_val)
             ACTIVE_GOALS.labels(service='autonomy-core').set(len(core.agenda.active_goals) if hasattr(core.agenda, 'active_goals') else 0)
 
+            # PRERS system_state feed (variant B, Card 1 finding #1): push the
+            # live tick state so the hourly baseline collector assesses against
+            # real metrics instead of falling back to the legacy constant vector.
+            # coherence is passed through as-is: None (degraded pipeline PERCEIVE)
+            # omits the key — a missing measurement is never reported as 0.0.
+            # Fail-soft: the feed must never break a tick.
+            try:
+                from autonomy_core.prers_state_feed import write_snapshot
+
+                write_snapshot(core, coherence=result.coherence)
+            except Exception as exc:
+                logger.debug("prers_state_feed hook error (fail-soft): %s", exc)
+
             if result.desire_cycle_run:
                 DESIRE_CYCLE_COUNT.labels(service='autonomy-core').inc()
 

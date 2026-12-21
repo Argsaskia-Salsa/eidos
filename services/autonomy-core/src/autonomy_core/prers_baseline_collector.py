@@ -36,8 +36,14 @@ from autonomy_core.metrics import (
     stop_metrics_server,
 )
 from autonomy_core.prers_validation import PRERSSample, PRERSValidator
+from autonomy_core.prers_state_feed import SNAPSHOT_PATH
 
 logger = logging.getLogger(__name__)
+
+# Variant B system_state feed (Card 1 finding #1): the tick pipeline pushes a
+# snapshot to SNAPSHOT_PATH every tick; this window keeps the collector from
+# assessing against a stale state (matches the MetricsSourceSilent window).
+SYSTEM_STATE_MAX_AGE_HOURS = 2.0
 
 
 @dataclass
@@ -516,6 +522,7 @@ class PRERSBaselineCollector:
         coupling_state: dict[str, Any] | None = None,
         source: str = "cron_hourly",
         session_id: str | None = None,
+        system_state_source: str | None = None,
     ) -> dict[str, Any]:
         """Run one real baseline collection and fan out the results.
 
@@ -530,10 +537,17 @@ class PRERSBaselineCollector:
         if adapter is not None:
             profile = dict(adapter.tick(system_state, coupling_state))
             vector: dict[str, float] = dict(adapter.get_prers_vector())
-            # If the adapter returned an empty or all-zero vector (e.g. no
-            # system state to assess against), fall back to computed estimates
-            # instead of persisting fabricated zeros.
-            if not vector or all(v == 0.0 for v in vector.values()):
+            # Distinguish WHY the vector is empty/all-zero: with no state to
+            # assess against, zeros are meaningless (no data) — fall back to
+            # computed estimates instead of persisting fabricated zeros. When
+            # state WAS provided, an all-zero vector is a MEASURED result
+            # (every item scored below its constraints) — keep it as a real
+            # irt assessment; replacing it with the legacy constant would
+            # re-hide the PRERS-189 flatline pattern.
+            has_assessment_state = bool(system_state) or bool(coupling_state)
+            if not vector or (
+                all(v == 0.0 for v in vector.values()) and not has_assessment_state
+            ):
                 vector = dict(self._get_current_prers())
                 composite = None
                 liveness = None
@@ -571,6 +585,11 @@ class PRERSBaselineCollector:
                 "collection_type": "scheduled_hourly",
                 "assessment_mode": mode,
                 "assessment_source": assessment_source,
+                # Variant B feed honesty: which state source this sample was
+                # assessed against (tick_snapshot / explicit / absent / stale /
+                # malformed / never_reported-before-feed).
+                "system_state_source": system_state_source
+                or ("explicit" if system_state is not None else "absent"),
                 "deltas": dict(deltas),
                 "composite": composite,
                 "liveness_index": liveness,
@@ -718,18 +737,68 @@ class PRERSBaselineCollector:
         self.hindsight_outbox.clear()
         return drained
 
+    def _read_system_state_snapshot(
+        self, path: Path | None = None, now: datetime | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """Read the tick-pipeline ``system_state`` snapshot (variant B feed).
+
+        Returns ``(metrics, source_label)``:
+        - fresh snapshot -> ``(metrics, "tick_snapshot")``
+        - missing / stale / malformed -> ``(None, <reason>)``
+
+        Fail-soft: never raises — the caller falls back to the legacy
+        computed vector and the reason is recorded in the sample context.
+        ``path`` resolves at call time so tests can redirect the feed.
+        """
+        path = SNAPSHOT_PATH if path is None else path
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None, "absent"
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+            logger.warning("system_state snapshot unreadable (%s): %s", path, exc)
+            return None, "malformed"
+        if not isinstance(raw, dict):
+            return None, "malformed"
+        metrics = raw.get("metrics")
+        built_at_raw = raw.get("built_at")
+        if not isinstance(metrics, dict) or not metrics or not built_at_raw:
+            return None, "malformed"
+        try:
+            built_at = datetime.fromisoformat(str(built_at_raw))
+            if built_at.tzinfo is None:
+                built_at = built_at.replace(tzinfo=UTC)
+        except (ValueError, TypeError):
+            return None, "malformed"
+        reference = now or datetime.now(UTC)
+        age_hours = (reference - built_at).total_seconds() / 3600.0
+        if age_hours > SYSTEM_STATE_MAX_AGE_HOURS:
+            return None, "stale"
+        return metrics, "tick_snapshot"
+
     async def collect_cron_sample(
         self,
         system_state: dict[str, Any] | None = None,
         coupling_state: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Collect an hourly cron baseline (6.10 real assessment path)."""
+        """Collect an hourly baseline (6.10 real assessment path).
+
+        Variant B (Card 1 finding #1): when the caller passes no state, the
+        tick-pipeline snapshot is used — assessing against ``None`` always
+        returned an empty vector and degraded to the legacy constant {0.5,
+        0.7} (the PRERS-189 flatline pattern).
+        """
         if not self.config.enable_cron_collection:
             return None
+        if system_state is not None:
+            state_source = "explicit"
+        else:
+            system_state, state_source = self._read_system_state_snapshot()
         return self.collect_baseline(
             system_state=system_state,
             coupling_state=coupling_state,
             source="cron_hourly",
+            system_state_source=state_source,
         )
 
     async def collect_dream_cycle_sample(self, dream_cycle_count: int, context: dict = None) -> None:
