@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -9,6 +10,8 @@ from eidos_shared.config import DEFAULT_CIRCUIT_BREAKER_CONFIG
 from eidos_shared.tracing import current_trace, get_trace_headers
 from eidos_shared.types import ApperceptionResult, PreventivePlan, ReconciliationReport
 from tenacity import retry, stop_after_attempt, wait_exponential
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -204,6 +207,31 @@ class BaseMCPClient:
             json=payload,
             headers=headers,
         )
+        if resp.status_code == 404 and self._session_id:
+            # The server restarted and dropped our session (Streamable HTTP
+            # answers 404 for an unknown Mcp-Session-Id). Re-initialize and
+            # retry once inline instead of failing the tick — otherwise the
+            # stale session poisons every later call until this service
+            # itself restarts.
+            logger.info(
+                "MCP session stale (HTTP 404 from %s) — re-initializing",
+                self.base_url,
+            )
+            self._initialized = False
+            self._session_id = None
+            await self._ensure_initialized()
+            headers = {
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            }
+            if self._session_id:
+                headers["Mcp-Session-Id"] = self._session_id
+            headers.update(get_trace_headers(current_trace()))
+            resp = await self._client.post(
+                f"{self.base_url}/mcp",
+                json=payload,
+                headers=headers,
+            )
         resp.raise_for_status()
 
         # Handle SSE response
