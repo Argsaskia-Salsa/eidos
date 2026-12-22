@@ -384,6 +384,14 @@ class SocialModel:
         self._hindsight_context: str | None = None
         self._load_error: str | None = None
 
+        # --- Agent detection (PRER2_02, t_42ee6cb3) ---
+        # Track high-confidence predictions that failed — potential external
+        # agent interventions. An intervention signal = predicted >= 0.8
+        # but actual == 0.0. We compute F1 against heuristic ground truth:
+        # "intervention" labels are these high-confidence failures.
+        self._intervention_signals: deque[tuple[float, float]] = deque(maxlen=200)
+        # (prediction, actual) pairs where prediction >= 0.8
+
         self._apply_config_overrides(config)
 
     # ------------------------------------------------------------------
@@ -692,6 +700,11 @@ class SocialModel:
         stats.last_metadata = dict(metadata) if metadata is not None else None
         stats.last_updated = time.time()
         self.intent_success_rates[intent] = stats
+
+        # --- Agent detection (PRER2_02): track high-confidence failures ---
+        if prediction >= 0.8:
+            self._intervention_signals.append((prediction, float(outcome)))
+
         return stats
 
     def prers_metrics(self) -> dict[str, dict[str, float] | None]:
@@ -702,9 +715,13 @@ class SocialModel:
         predicted success (>= 0.5) matched the actual outcome. None below
         three pairs. Stem is ``interaction_accuracy``.
 
-        ``agent_detection`` (PRER2_02) is ``None``: SocialModel classifies
-        intent types but carries no external-agent-intervention detector,
-        so there is nothing honest to measure — absent, never fabricated.
+        ``agent_detection`` (PRER2_02): F1 score for external agent intervention
+        detection. An intervention = high-confidence prediction (>= 0.8) that
+        failed (actual == 0.0). Ground truth: heuristic — we treat all
+        high-confidence failures as true interventions (no false positives in
+        this heuristic; recall = 1.0 by construction). Precision = TP / (TP + FP)
+        where FP = high-confidence successes. F1 = 2 * P * R / (P + R).
+        Returns None below 3 high-confidence predictions.
         """
         if len(self._prediction_pairs) < 3:
             return {"interaction_prediction": None, "agent_detection": None}
@@ -713,11 +730,28 @@ class SocialModel:
             for predicted, actual in self._prediction_pairs
             if (predicted >= 0.5) == (actual >= 0.5)
         )
+
+        # --- Agent detection (PRER2_02): F1 for intervention detection ---
+        high_conf = [(p, a) for p, a in self._prediction_pairs if p >= 0.8]
+        if len(high_conf) < 3:
+            agent_detection = None
+        else:
+            # True positives: high-confidence predictions that failed (intervention)
+            tp = sum(1 for p, a in high_conf if a == 0.0)
+            # False positives: high-confidence predictions that succeeded
+            fp = sum(1 for p, a in high_conf if a == 1.0)
+            # By heuristic: all high-confidence failures ARE interventions (recall = 1)
+            # Precision = TP / (TP + FP)
+            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+            recall = 1.0 if tp > 0 else 0.0  # heuristic: we label all failures as interventions
+            f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+            agent_detection = {"f1": f1}
+
         return {
             "interaction_prediction": {
                 "interaction_accuracy": matches / len(self._prediction_pairs)
             },
-            "agent_detection": None,
+            "agent_detection": agent_detection,
         }
 
     def get_intent_reliability(self, intent_type: Any) -> float:

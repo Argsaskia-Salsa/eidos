@@ -149,6 +149,28 @@ def compute_valence_stats(gradients: Any) -> dict[str, float] | None:
     return stats
 
 
+#: CUSUM parameters for shift detection on prediction_error_rate.
+#: k = reference value (half the shift magnitude we want to detect)
+#: h = decision threshold (controls false alarm rate)
+_CUSUM_K = 0.05
+_CUSUM_H = 0.2
+
+#: CUSUM state (upper and lower one-sided statistics)
+#: Uses baseline mean μ0 (initialized from first samples)
+_cusum_upper: float = 0.0
+_cusum_lower: float = 0.0
+_cusum_mu0: float | None = None
+_cusum_initialized: bool = False
+
+
+def _reset_cusum() -> None:
+    global _cusum_upper, _cusum_lower, _cusum_mu0, _cusum_initialized
+    _cusum_upper = 0.0
+    _cusum_lower = 0.0
+    _cusum_mu0 = None
+    _cusum_initialized = False
+
+
 def compute_error_rate_trend(current: Any) -> dict[str, float] | None:
     """PRER5_03 ``error_rate_trend`` — ``StateVector.prediction_error_rate``
     over a short rolling window (:data:`ERROR_RATE_WINDOW_SIZE` samples).
@@ -156,10 +178,14 @@ def compute_error_rate_trend(current: Any) -> dict[str, float] | None:
     Emits the current rate, the window mean (the window includes the current
     sample) and ``shift`` — the current rate minus the mean of the PRIOR
     samples, a single-step CUSUM-style shift indicator (absent until a
-    second sample exists). The item's ``detection_rate`` / ``false_alarms``
-    constraints need ground truth about significant shifts and stay
-    unmeasured until a real detector produces them (never fabricated —
-    PRER5_03 scores fail-closed 0.0 meanwhile).
+    second sample exists).
+
+    Also runs a CUSUM detector and emits ``shift_detected`` (boolean) when
+    either the upper or lower CUSUM statistic exceeds the decision threshold.
+    The item's ``detection_rate`` / ``false_alarms`` constraints need ground
+    truth about significant shifts and stay unmeasured until a real labelled
+    evaluation harness exists (never fabricated — PRER5_03 scores fail-closed
+    0.0 meanwhile).
 
     Appends *current* to the rolling window. Returns ``None`` — key omitted
     — when the current value is not a finite float.
@@ -167,16 +193,39 @@ def compute_error_rate_trend(current: Any) -> dict[str, float] | None:
     rate = _finite_float(current)
     if rate is None:
         return None
+
+    global _cusum_upper, _cusum_lower, _cusum_mu0, _cusum_initialized
+
     _error_rate_window.append(rate)
     window = list(_error_rate_window)
+
     trend: dict[str, float] = {
         "error_rate": rate,
         "window_mean": math.fsum(window) / len(window),
         "window_size": len(window),
     }
+
     if len(window) >= 2:
         prior = window[:-1]
         trend["shift"] = rate - math.fsum(prior) / len(prior)
+
+    # --- CUSUM shift detection (PRER5_03 boolean response) ---
+    if not _cusum_initialized:
+        # Initialize baseline μ0 from the first few samples
+        if len(window) >= 5:
+            _cusum_mu0 = math.fsum(window) / len(window)
+            _cusum_upper = 0.0
+            _cusum_lower = 0.0
+            _cusum_initialized = True
+    else:
+        # One-sided CUSUM for upward and downward shifts from baseline μ0
+        assert _cusum_mu0 is not None
+        _cusum_upper = max(0.0, _cusum_upper + rate - _cusum_mu0 - _CUSUM_K)
+        _cusum_lower = min(0.0, _cusum_lower + rate - _cusum_mu0 + _CUSUM_K)
+
+    shift_detected = (_cusum_upper > _CUSUM_H) or (_cusum_lower < -_CUSUM_H)
+    trend["shift_detected"] = shift_detected
+
     return trend
 
 

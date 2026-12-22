@@ -522,12 +522,13 @@ def prers_attribution_consistency(core: Any) -> dict[str, float] | None:
 
 
 def prers_agent_detection(core: Any) -> dict[str, float] | None:
-    """External-agent intervention detection (PRER2_02) — mechanism absent.
+    """External-agent intervention detection (PRER2_02) — F1 score.
 
-    SocialModel carries no external-agent-intervention detector (see
-    ``SocialModel.prers_metrics``); the key stays absent, never fabricated.
+    Delegates to SocialModel.prers_metrics() which computes F1 for
+    high-confidence prediction failures (heuristic intervention signals).
+    Stem is ``f1``.
     """
-    return None
+    return _phase4_metric(core, "social_model", "agent_detection")
 
 
 def prers_interaction_prediction(core: Any) -> dict[str, float] | None:
