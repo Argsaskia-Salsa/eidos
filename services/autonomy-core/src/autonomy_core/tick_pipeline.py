@@ -197,9 +197,9 @@ class TickOutcome:
 
 
 class TickPipeline:
-    """Executes the autonomous tick: eleven steps in sequence (Epic 7.3.1).
+    """Executes the autonomous tick: twelve steps in sequence (Epic 7.3.1 + 8C-2).
 
-    All eleven step components are resolved from the :class:`ComponentRegistry`
+    All twelve step components are resolved from the :class:`ComponentRegistry`
     at construction time (fail-fast — a missing step is a wiring error, not
     a runtime surprise). Async boundaries: ACTIVATE (the source's
     ``await activate_step.execute(...)``) and — since EIDOS-PERCEIVE-A —
@@ -226,7 +226,7 @@ class TickPipeline:
     ) -> None:
         """
         Args:
-            registry: DI container holding all eleven step components under
+            registry: DI container holding all twelve step components under
                 their :data:`TICK_STEP_ORDER` names, plus the optional
                 ``"bankruptcy_gate"`` support component.
             config: optional duck-typed thresholds config, forwarded to a
@@ -258,13 +258,6 @@ class TickPipeline:
         self.tick_count: int = 0
         self.last_outcome: TickOutcome | None = None
 
-        # Phase 8C-2: stress history persistence (optional component).
-        self._stress_history_writer: StressHistoryWriter | None = None
-        if self._registry.has("stress_history_writer"):
-            self._stress_history_writer = self._registry.get(
-                "stress_history_writer"
-            )
-
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -276,10 +269,10 @@ class TickPipeline:
 
         Args:
             stress: optional pre-computed ``StressSignal``. When ``None``
-                (default), the pipeline runs SCAN itself (step 1 of 11) and
+                (default), the pipeline runs SCAN itself (step 1 of 12) and
                 uses the detected signal; when provided, SCAN is treated as
                 already performed upstream (source parity: "SCAN already
-                done, stress received") and the remaining ten steps run.
+                done, stress received") and the remaining eleven steps run.
             context: optional system-state object forwarded to the steps
                 that consume it (MOTIVE/GOAL/REALITY_TEST/ACTIVATE/LEARN/
                 DREAM). When ``None`` and SCAN ran, the scan's detection
@@ -309,27 +302,16 @@ class TickPipeline:
         if stress is None:  # a scan implementation returned no signal
             raise RuntimeError("TickPipeline: SCAN produced no stress signal")
 
-        # === 1b. STRESS HISTORY PERSISTENCE (Phase 8C-2) ===
-        # One row per tick at the SCAN boundary, before ACTIVATE.
-        # Fail-soft: a store problem never fails the tick.
-        if self._stress_history_writer is not None:
-            try:
-                await self._stress_history_writer.write_tick(
-                    tick_id=self.tick_count,
-                    stress=stress,
-                    channel_levels=(
-                        scan_result.channel_levels
-                        if scan_result is not None
-                        else None
-                    ),
-                )
-                steps_executed.append("stress_history")
-            except Exception as exc:
-                logger.warning(
-                    "StressHistoryWriter: tick %d write failed: %s",
-                    self.tick_count,
-                    exc,
-                )
+        # === 1b. STRESS_HISTORY (Phase 8C-2) ===
+        # One row per tick at the SCAN boundary, before MOTIVE.
+        # Fail-soft: the step handles errors internally.
+        stress_history_result = await self._steps["stress_history"].execute(
+            tick_id=self.tick_count,
+            stress=stress,
+            channel_levels=scan_result.channel_levels if scan_result is not None else None,
+        )
+        steps_executed.append("stress_history")
+        results["stress_history"] = stress_history_result
 
         # Metadata pass-through: read via the adapters, copy, never mutate
         # the caller's/native signal during the tick.
@@ -752,6 +734,7 @@ def build_default_registry(
         PrioritizeStep,
         RealityTestStep,
         ScanStep,
+        StressHistoryStep,
         VoiceStep,
     )
 
@@ -788,6 +771,19 @@ def build_default_registry(
             coupling_monitor=coupling_monitor,
             contract_validator=contract_validator,
         ),
+    )
+
+    # --- 1b. STRESS_HISTORY (Phase 8C-2) ---
+    # Always registered; no-op when temporal_store_client is not provided.
+    stress_history_writer = None
+    if temporal_store_client is not None:
+        stress_history_writer = StressHistoryWriter(
+            store_client=temporal_store_client,
+            stress_detector=stress_detector,
+        )
+    registry.register(
+        "stress_history",
+        lambda: StressHistoryStep(stress_history_writer=stress_history_writer),
     )
 
     # --- 2. MOTIVE ---
@@ -894,15 +890,6 @@ def build_default_registry(
             config=config,
         ),
     )
-    # --- Phase 8C-2: stress history persistence (optional) ---
-    if temporal_store_client is not None:
-        registry.register_instance(
-            "stress_history_writer",
-            StressHistoryWriter(
-                store_client=temporal_store_client,
-                stress_detector=stress_detector,
-            ),
-        )
 
     return registry
 

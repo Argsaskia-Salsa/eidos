@@ -57,6 +57,7 @@ from .predict_step import PlanContext, PredictStep, PredictiveContext, Precision
 from .prioritize_step import PrioritizeResult, PrioritizeStep
 from .reality_test_step import RealityTestResult, RealityTestStep
 from .scan_step import ScanResult, ScanStep
+from .stress_history_step import StressHistoryResult, StressHistoryStep
 from .voice_step import VoiceResult, VoiceStep
 
 __all__ = [
@@ -85,6 +86,8 @@ __all__ = [
     "RealityTestStep",
     "ScanResult",
     "ScanStep",
+    "StressHistoryResult",
+    "StressHistoryStep",
     "VoiceResult",
     "VoiceStep",
     # Support

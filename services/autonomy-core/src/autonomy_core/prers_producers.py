@@ -44,6 +44,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 #: Identity SOUL snapshot written by the identity service's SOULManager
@@ -212,8 +214,24 @@ def _spearman(xs: list[float], ys: list[float]) -> float | None:
 
 
 def prers_identity_tracking(core: Any) -> dict[str, float] | None:
-    """Identity continuity across the formation window (PRER1_03)."""
-    return _component_metric(core, "coupling_monitor", "identity_tracking")
+    """Identity continuity across the formation window (PRER1_03).
+
+    Primary source: CouplingMonitor.prers_metrics() (authoritative).
+    Fallback: AutonomousCore's cached apperception metrics (OP-05, 60s TTL).
+    Returns stem: ``continuity`` from monitor, ``identity_tracking`` from apperception.
+    """
+    # Try authoritative CouplingMonitor first
+    monitor_result = _component_metric(core, "coupling_monitor", "identity_tracking")
+    if monitor_result is not None:
+        return monitor_result
+    # Fallback to apperception cache (local proxy)
+    metrics = core.get_cached_apparition_metrics()
+    if metrics is None:
+        return None
+    id_track = metrics.get("identity_tracking")
+    if not id_track or not isinstance(id_track, dict):
+        return None
+    return {"identity_tracking": float(id_track.get("identity_tracking", 0.0))}
 
 
 def prers_transition_cycles(core: Any) -> dict[str, float] | None:
@@ -433,21 +451,53 @@ def prers_hypothesis_validation(core: Any) -> dict[str, float] | None:
 
 
 # ---------------------------------------------------------------------------
-# P2 — apperception (object_stability)
+# P2 — apperception (object_stability, precision, recall)
 # ---------------------------------------------------------------------------
 
 
 def prers_object_stability(core: Any) -> dict[str, float] | None:
-    """Object count/stability from apperception (PRER1_01) — absent, documented.
+    """Object count/stability from apperception (PRER1_01).
 
-    The apperception service exposes a synthesized thought vector
-    (direction/magnitude/persistence/ground_alignment) — it carries no
-    object registry, and the production tick cannot await the service's
-    async RPC from the synchronous feed. Object extraction is a pending
-    apperception-side mechanism; until it exposes object data, the keys
-    stay absent rather than fabricated from the thought vector.
+    Reads ApperceptionClient.get_prers_metrics() cache for validated
+    crystallization count and thought coherence.
+    None when the client is not wired or the cache is empty.
     """
-    return None
+    client = getattr(core, "apperception_client", None)
+    if client is None:
+        return None
+    try:
+        metrics = client.get_prers_metrics()
+        obj_stab = metrics.get("object_stability")
+        if not obj_stab or not isinstance(obj_stab, dict):
+            return None
+        return {
+            "object_count": float(obj_stab.get("object_count", 0.0)),
+            "stability": float(obj_stab.get("stability", 0.0)),
+        }
+    except Exception:
+        return None
+
+
+def prers_apperception_precision_recall(core: Any) -> dict[str, float] | None:
+    """Precision/recall from apperception filter (PRER1_02).
+
+    Reads ApperceptionClient.get_prers_metrics() cache for precision and recall.
+    None when the client is not wired or the cache is empty.
+    """
+    client = getattr(core, "apperception_client", None)
+    if client is None:
+        return None
+    try:
+        metrics = client.get_prers_metrics()
+        pr = metrics.get("precision_recall")
+        if not pr or not isinstance(pr, dict):
+            return None
+        return {
+            "precision": float(pr.get("precision", 0.0)),
+            "recall": float(pr.get("recall", 0.0)),
+        }
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -829,6 +879,83 @@ def prers_error_rate_trend(core: Any) -> dict[str, float] | None:
 
 
 # ---------------------------------------------------------------------------
+# P2 — SOULManager (self_model_coherence)
+# ---------------------------------------------------------------------------
+
+
+def prers_self_model_coherence(core: Any) -> dict[str, float] | None:
+    """Self-model coherence from SOULManager snapshot (PRER11_01).
+
+    Reads the identity service's SOULManager snapshot file and computes
+    coherence from the evolution history and signature drift stability.
+    This avoids a direct dependency on the identity package.
+    None when the snapshot file is absent or carries no evolution history.
+    """
+    try:
+        file_path = SOUL_SNAPSHOT_PATH
+        if not file_path.exists():
+            return None
+        data = json.loads(file_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        soul = data.get("soul") or {}
+        evolution_history = soul.get("evolution_history") or []
+        history = soul.get("history") or []
+        if not evolution_history:
+            return None
+
+        # Compute directional consistency from recent evolution steps
+        recent = [h for h in evolution_history[-10:] if h.get("delta_vector")]
+        if not recent:
+            return None
+
+        # Get the overall evolution direction from the snapshot
+        evo_vec = data.get("evolution_vector") or []
+        if not evo_vec:
+            return None
+        evo_vec_np = np.array(evo_vec, dtype=np.float64)
+        evo_magnitude = float(np.linalg.norm(evo_vec_np))
+        if evo_magnitude < 1e-10:
+            return None
+        evo_direction = evo_vec_np / evo_magnitude
+
+        # Cosine similarity of recent deltas with overall direction
+        cosines = []
+        for h in recent:
+            delta = np.array(h["delta_vector"], dtype=np.float64)
+            norm = float(np.linalg.norm(delta))
+            if norm > 1e-10:
+                cosines.append(float(np.dot(delta / norm, evo_direction)))
+
+        if not cosines:
+            return None
+
+        directional_consistency = float(np.clip(np.mean(cosines), 0.0, 1.0))
+
+        # Signature drift stability (inverse of recent drift variance)
+        recent_drifts = [h.get("drift_after", 0.0) for h in history[-10:] if "drift_after" in h]
+        drift_stability = 1.0
+        if len(recent_drifts) >= 2:
+            drift_mean = float(np.mean(recent_drifts))
+            drift_var = float(np.var(recent_drifts))
+            drift_stability = float(np.clip(1.0 - drift_var / (drift_mean + 1e-8), 0.0, 1.0))
+
+        # Confidence from evolution magnitude and history length
+        n = len(evolution_history)
+        confidence = float(np.clip(0.3 + 0.4 * min(1.0, n / 10.0) + 0.3 * directional_consistency, 0.0, 1.0))
+
+        # Combined coherence
+        coherence = float(np.clip(
+            0.6 * directional_consistency + 0.4 * drift_stability * confidence,
+            0.0, 1.0
+        ))
+
+        return {"self_model_coherence": coherence}
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
 # collection + stem merge
 # ---------------------------------------------------------------------------
 
@@ -851,6 +978,7 @@ PRODUCERS: tuple[tuple[str, Callable[[Any], dict[str, float] | None]], ...] = (
     ("pattern_coherence", prers_pattern_coherence),
     ("hypothesis_validation", prers_hypothesis_validation),
     ("object_stability", prers_object_stability),
+    ("apperception_precision_recall", prers_apperception_precision_recall),
     ("voice_attribution_accuracy", prers_voice_attribution_accuracy),
     ("attribution_consistency", prers_attribution_consistency),
     ("agent_detection", prers_agent_detection),
@@ -863,6 +991,7 @@ PRODUCERS: tuple[tuple[str, Callable[[Any], dict[str, float] | None]], ...] = (
     ("structural_evolution", prers_structural_evolution),
     ("causal_trace", prers_causal_trace),
     ("error_rate_trend", prers_error_rate_trend),
+    ("self_model_coherence", prers_self_model_coherence),
 )
 
 

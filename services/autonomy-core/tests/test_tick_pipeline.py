@@ -140,6 +140,21 @@ class ScanStub(RecordingStep):
         return self._result
 
 
+class StressHistoryStub(RecordingStep):
+    name = "stress_history"
+
+    def __init__(self, log):
+        from autonomy_core.steps import StressHistoryResult
+        super().__init__(
+            log,
+            StressHistoryResult(written=False, tick_id=0, reason="no_writer"),
+        )
+
+    async def execute(self, tick_id, stress, channel_levels=None) -> "StressHistoryResult":  # exact step signature
+        self._record(tick_id, stress, channel_levels)
+        return self._result
+
+
 class MotiveStub(RecordingStep):
     name = "motive"
 
@@ -377,10 +392,11 @@ def build_stub_registry(
     should_activate: bool = True,
     priority_coupling: str = "ethical_A_O",
 ) -> ComponentRegistry:
-    """Registry with all 11 recording stubs (exact 7.2 signatures)."""
+    """Registry with all 12 recording stubs (exact 7.2 signatures + 8C-2)."""
     stress = stress if stress is not None else make_stress()
     registry = ComponentRegistry()
     registry.register_instance("scan", ScanStub(log, stress, context=context))
+    registry.register_instance("stress_history", StressHistoryStub(log))
     registry.register_instance("motive", MotiveStub(log))
     registry.register_instance("perceive", PerceiveStub(log))
     registry.register_instance("predict", PredictStub(log))
@@ -498,13 +514,13 @@ class TestTickPipelineConstruction:
         with pytest.raises(KeyError, match="goal"):
             TickPipeline(registry)
 
-    def test_all_eleven_steps_resolved(self):
+    def test_all_twelve_steps_resolved(self):
         pipeline = TickPipeline(build_stub_registry([]))
         assert set(pipeline._steps) == set(TICK_STEP_ORDER)
 
     def test_step_order_constant(self):
         assert TICK_STEP_ORDER == (
-            "scan", "motive", "perceive", "predict",
+            "scan", "stress_history", "motive", "perceive", "predict",
             "goal", "prioritize", "reality_test", "activate",
             "learn", "dream", "voice",
         )
@@ -528,14 +544,14 @@ class TestTickPipelineConstruction:
 
 class TestTickPipelineStepOrder:
     @pytest.mark.asyncio
-    async def test_full_tick_executes_all_11_steps_in_order(self):
+    async def test_full_tick_executes_all_12_steps_in_order(self):
         log: list = []
         stress = make_stress(level=0.4)
         pipeline = TickPipeline(build_stub_registry(log, stress=stress))
 
         returned = await pipeline.execute_tick()
 
-        # AC 7.3.1: all 11 steps in order
+        # AC 7.3.1 + 8C-2: all 12 steps in order
         assert step_names(log) == list(TICK_STEP_ORDER)
         # AC 7.3.1: returns the final StressSignal (the SCAN result)
         assert returned is stress
@@ -548,7 +564,7 @@ class TestTickPipelineStepOrder:
         assert pipeline.tick_count == 1
 
     @pytest.mark.asyncio
-    async def test_injected_stress_skips_scan_and_runs_ten_steps(self):
+    async def test_injected_stress_skips_scan_and_runs_eleven_steps(self):
         log: list = []
         stress = make_stress(level=0.7)
         state = SimpleNamespace(valence=0.3)

@@ -25,7 +25,7 @@ EVENT_TYPES = [
     "apperceive", "health_check", "get_status", "reset_layer",
     "rumination_detected", "rumination_intervention", "crystallization",
     "synthesis_step", "self_awareness_check", "mode_change",
-    "get_apperception_vector"
+    "get_apperception_vector", "prers_metrics"
 ]
 
 # WebSocket clients for event streaming
@@ -141,6 +141,19 @@ async def get_apperception_vector() -> dict[str, Any]:
     response = {"status": "ok", **vector}
     await _broadcast_event("get_apperception_vector", response)
     return response
+
+
+@mcp.tool()
+async def prers_metrics() -> dict[str, Any]:
+    """PRERS metric stems from the apperception layer (PRER1_01, PRER1_02, PRER8_01).
+
+    Returns a dict mapping metric names to their constraint stems.
+    Keys: object_stability, precision, recall, identity_tracking, pattern_coherence.
+    Each value is a dict of stem -> float. Missing metrics are omitted.
+    """
+    metrics = _layer.prers_metrics()
+    await _broadcast_event("prers_metrics", metrics)
+    return metrics
 
 
 # WebSocket endpoint for event streaming

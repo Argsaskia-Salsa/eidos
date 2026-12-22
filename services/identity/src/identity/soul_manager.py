@@ -1424,6 +1424,63 @@ class SOULManager:
             "metadata": {"source": "soul_manager", "type": "state_snapshot"},
         }
 
+    def prers_metrics(self) -> dict[str, float]:
+        """PRERS item-bank metrics from the SOULManager (t_42ee6cb3, P0).
+
+        Returns self_model_coherence for PRER11_01:
+        - Consistency of self-model predictions across recent episodes
+        - Measured via evolution vector directional consistency and signature drift stability
+
+        Returns empty dict when no evolution history exists.
+        """
+        with self._lock:
+            if not self.evolution_history:
+                return {}
+
+            # Compute directional consistency from recent evolution steps
+            recent = [h for h in self.evolution_history[-10:] if np.linalg.norm(h["delta_vector"]) > 1e-10]
+            if not recent:
+                return {}
+
+            # Get the overall evolution direction
+            evo_vec = self.evolution_vector.copy()
+            evo_magnitude = float(np.linalg.norm(evo_vec))
+            if evo_magnitude < 1e-10:
+                return {}
+
+            evo_direction = evo_vec / evo_magnitude
+
+            # Cosine similarity of recent deltas with overall direction
+            cosines = []
+            for h in recent:
+                delta = np.asarray(h["delta_vector"], dtype=np.float64)
+                norm = np.linalg.norm(delta)
+                if norm > 1e-10:
+                    cosines.append(float(np.dot(delta / norm, evo_direction)))
+
+            if not cosines:
+                return {}
+
+            directional_consistency = float(np.clip(np.mean(cosines), 0.0, 1.0))
+
+            # Signature drift stability (inverse of recent drift variance)
+            recent_drifts = [h.get("drift_after", 0.0) for h in self.history[-10:] if "drift_after" in h]
+            drift_stability = 1.0
+            if len(recent_drifts) >= 2:
+                drift_mean = float(np.mean(recent_drifts))
+                drift_var = float(np.var(recent_drifts))
+                drift_stability = float(np.clip(1.0 - drift_var / (drift_mean + 1e-8), 0.0, 1.0))
+
+            # Combined coherence: directional consistency weighted by evolution confidence
+            # and drift stability
+            confidence = self._evolution_confidence(evo_direction, self.evolution_history[-10:])
+            coherence = float(np.clip(
+                0.6 * directional_consistency + 0.4 * drift_stability * confidence,
+                0.0, 1.0
+            ))
+
+            return {"self_model_coherence": coherence}
+
 
 def create_soul_manager(
     config: Any | None = None,

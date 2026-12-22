@@ -397,6 +397,14 @@ async def _tick_loop(core, config, stop_event):
             try:
                 from autonomy_core.prers_state_feed import write_snapshot
 
+                # Refresh ApperceptionClient PRERS metrics cache before snapshot
+                apperception_client = getattr(core, "apperception_client", None)
+                if apperception_client is not None and hasattr(apperception_client, "refresh_prers_metrics"):
+                    try:
+                        await apperception_client.refresh_prers_metrics()
+                    except Exception:
+                        pass  # fail-soft: cache refresh must not break the tick
+
                 write_snapshot(core, coherence=result.coherence)
             except Exception as exc:
                 logger.debug("prers_state_feed hook error (fail-soft): %s", exc)
@@ -568,8 +576,30 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
         except NotImplementedError:
             pass
 
+    # Background task: fetch apperception PRERS metrics every 60s (OP-05)
+    async def _apperception_metrics_fetch_loop():
+        """Background fetch for apperception PRERS metrics with 60s TTL cache."""
+        fetch_interval = 60.0  # seconds
+        # Initial fetch
+        try:
+            await core.fetch_apparition_metrics()
+        except Exception:
+            pass  # fail-soft: initial fetch failure is ok
+        while not stop_event.is_set():
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=fetch_interval)
+            except TimeoutError:
+                pass
+            if stop_event.is_set():
+                break
+            try:
+                await core.fetch_apparition_metrics()
+            except Exception as exc:
+                logger.debug("apperception metrics background fetch error (fail-soft): %s", exc)
+
     # Run tick loop
     tick_task = asyncio.create_task(_tick_loop(core, config, stop_event))
+    apperception_fetch_task = asyncio.create_task(_apperception_metrics_fetch_loop())
 
     try:
         # Run WebSocket server, HTTP server, and tick loop concurrently
@@ -588,11 +618,16 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
 
         # Cancel tasks
         tick_task.cancel()
+        apperception_fetch_task.cancel()
         http_task.cancel()
         ws_server.close()
         await ws_server.wait_closed()
         try:
             await tick_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await apperception_fetch_task
         except asyncio.CancelledError:
             pass
         try:

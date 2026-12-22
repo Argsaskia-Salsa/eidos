@@ -1199,6 +1199,113 @@ class ApperceptionLayer:
             "self_awareness_observations": self.self_awareness.observations,
         }
 
+    def prers_metrics(self) -> dict[str, dict[str, float]]:
+        """PRERS metric stems for the apperception service (PRER1_01, PRER1_02, PRER8_01).
+
+        Returns a dict mapping metric names to their constraint stems. Each stem
+        is a float in [0, 1]. Missing/insufficient data returns None for that
+        metric (key omitted by the caller). Fail-soft: never raises.
+
+        Metrics:
+        - ``object_stability`` (PRER1_01): count + stability of crystallized objects.
+          Stems: ``count``, ``stability`` (cosine consistency of recent events).
+        - ``precision`` (PRER1_02): filter precision proxy from self-awareness coherence.
+          Stems: ``precision``.
+        - ``recall`` (PRER1_02): crystallization rate (validated / attempted).
+          Stems: ``recall``.
+        - ``identity_tracking`` (PRER1_03): identity continuity across formation window.
+          Delegated to CouplingMonitor in autonomy-core; here we return the
+          self-awareness directional coherence as a local proxy.
+          Stems: ``identity_tracking``.
+        - ``pattern_coherence`` (PRER8_01): mean cosine similarity between
+          consecutive thought vectors in the filter history.
+          Stems: ``pattern_coherence``.
+        """
+        metrics: dict[str, dict[str, float]] = {}
+
+        # --- object_stability (PRER1_01) ---
+        events = self.crystallization_events
+        if events:
+            count = float(len(events))
+            # Stability: cosine consistency of the last up to 10 event directions
+            recent = [e.thought.direction for e in events[-10:]]
+            if len(recent) >= 2:
+                cosines = []
+                for i in range(len(recent)):
+                    for j in range(i + 1, len(recent)):
+                        a = np.asarray(recent[i], dtype=np.float64)
+                        b = np.asarray(recent[j], dtype=np.float64)
+                        na = float(np.linalg.norm(a))
+                        nb = float(np.linalg.norm(b))
+                        if na > 1e-8 and nb > 1e-8:
+                            cos = float(np.dot(a, b) / (na * nb))
+                            cosines.append(float(np.clip(cos, 0.0, 1.0)))
+                stability = float(np.mean(cosines)) if cosines else 0.0
+            else:
+                stability = 1.0  # single event is perfectly self-consistent
+            metrics["object_stability"] = {"count": count, "stability": stability}
+
+        # --- precision (PRER1_02) ---
+        # Self-awareness coherence_score is a graded signal in [0,1] that
+        # reflects how parallel the recent thought directions are — a precision
+        # proxy for the apperceptive synthesis.
+        sa_report = self.self_awareness.evaluate()
+        if sa_report.coherence_score > 0.0 or sa_report.n_observed > 0:
+            metrics["precision"] = {"precision": float(np.clip(sa_report.coherence_score, 0.0, 1.0))}
+
+        # --- recall (PRER1_02) ---
+        # Crystallization rate: validated crystallizations / total synthesis steps
+        # that reached crystallization attempt. The filter tracks crystallization_count
+        # and we can approximate attempts from synthesis steps.
+        total_crystallizations = self.filter._crystallization_count
+        if total_crystallizations > 0:
+            # validated events / total crystallizations (including unvalidated)
+            validated = sum(1 for e in events if e.validated)
+            recall_val = float(validated) / float(total_crystallizations)
+            metrics["recall"] = {"recall": float(np.clip(recall_val, 0.0, 1.0))}
+
+        # --- identity_tracking (PRER1_03) ---
+        # Local proxy: self-awareness directional coherence over the window.
+        # The authoritative producer is CouplingMonitor in autonomy-core;
+        # this is a fallback when the monitor is not wired.
+        sa_report = self.self_awareness.evaluate()
+        if sa_report.n_observed >= 2:
+            # directional_coherence is (1 + mean_cosine) / 2
+            directions = np.stack([d for d, _, _ in self.self_awareness._history])
+            if len(directions) >= 2:
+                cosines = []
+                for i in range(len(directions)):
+                    for j in range(i + 1, len(directions)):
+                        a = directions[i]
+                        b = directions[j]
+                        na = float(np.linalg.norm(a))
+                        nb = float(np.linalg.norm(b))
+                        if na > 1e-8 and nb > 1e-8:
+                            cos = float(np.dot(a, b) / (na * nb))
+                            cosines.append(float(np.clip(cos, 0.0, 1.0)))
+                if cosines:
+                    mean_cosine = float(np.mean(cosines))
+                    identity_val = float(np.clip((1.0 + mean_cosine) / 2.0, 0.0, 1.0))
+                    metrics["identity_tracking"] = {"identity_tracking": identity_val}
+
+        # --- pattern_coherence (PRER8_01) ---
+        # Mean cosine similarity between consecutive filter history states.
+        if len(self.filter._history) >= 2:
+            states = np.stack(list(self.filter._history))
+            cosines = []
+            for i in range(len(states) - 1):
+                a = states[i]
+                b = states[i + 1]
+                na = float(np.linalg.norm(a))
+                nb = float(np.linalg.norm(b))
+                if na > 1e-8 and nb > 1e-8:
+                    cos = float(np.dot(a, b) / (na * nb))
+                    cosines.append(float(np.clip(cos, 0.0, 1.0)))
+            if cosines:
+                metrics["pattern_coherence"] = {"pattern_coherence": float(np.mean(cosines))}
+
+        return metrics
+
     @property
     def last_coherence(self) -> float:
         """Last coherence value for SystemState clarity measurement."""

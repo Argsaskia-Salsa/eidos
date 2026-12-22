@@ -71,6 +71,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 #: Well-known handoff path (both services run as the same user).
@@ -229,6 +231,158 @@ def compute_error_rate_trend(current: Any) -> dict[str, float] | None:
     return trend
 
 
+# ---------------------------------------------------------------------------
+# Labelled Shift Detector for PRER5_03 (detection_rate / false_alarms)
+# ---------------------------------------------------------------------------
+#
+# Ground truth for "significant shift" comes from the OutcomeLedger:
+# a shift is labelled TRUE when a ledger comparison shows a prediction
+# error (|predicted - measured|) exceeding a threshold that persists
+# across multiple consecutive comparisons.
+#
+# This detector maintains a parallel CUSUM on the labelled ground truth
+# stream and computes detection_rate (TP / (TP + FN)) and false_alarms
+# (FP / (FP + TN)) over a rolling evaluation window.
+
+#: Threshold for labelling a comparison as a "true shift" (absolute error)
+_LABEL_SHIFT_THRESHOLD = 0.3
+#: Minimum consecutive comparisons to confirm a true shift
+_LABEL_MIN_CONSECUTIVE = 2
+#: Rolling window for detection rate / false alarm computation
+_LABEL_EVAL_WINDOW = 50
+
+_labelled_cusum_upper: float = 0.0
+_labelled_cusum_lower: float = 0.0
+_labelled_cusum_mu0: float | None = None
+_labelled_cusum_initialized: bool = False
+# Ground truth labels: 1.0 = shift, 0.0 = no shift
+_labelled_ground_truth: deque[float] = deque(maxlen=_LABEL_EVAL_WINDOW)
+# Detector decisions: 1.0 = shift detected, 0.0 = no shift
+_labelled_decisions: deque[float] = deque(maxlen=_LABEL_EVAL_WINDOW)
+
+
+def _reset_labelled_cusum() -> None:
+    global _labelled_cusum_upper, _labelled_cusum_lower, _labelled_cusum_mu0, _labelled_cusum_initialized
+    _labelled_cusum_upper = 0.0
+    _labelled_cusum_lower = 0.0
+    _labelled_cusum_mu0 = None
+    _labelled_cusum_initialized = False
+
+
+def _compute_ground_truth_label(core: Any) -> float | None:
+    """Compute ground truth shift label from OutcomeLedger comparisons.
+
+    Returns 1.0 if a significant shift is confirmed, 0.0 if stable,
+    None if insufficient data.
+    """
+    ledger = getattr(core, "outcome_ledger", None)
+    if ledger is None:
+        return None
+    try:
+        comparisons = ledger.get_comparisons(limit=_LABEL_MIN_CONSECUTIVE + 5)
+    except Exception:
+        return None
+    if len(comparisons) < _LABEL_MIN_CONSECUTIVE:
+        return None
+
+    # Check recent comparisons for persistent large errors
+    recent = comparisons[-_LABEL_MIN_CONSECUTIVE:]
+    large_errors = 0
+    for comp in recent:
+        prediction = getattr(comp, "prediction", None)
+        measurement = getattr(comp, "measurement", None)
+        if prediction is None or measurement is None:
+            continue
+        for pred_attr, meas_attr in (
+            ("predicted_valence", "measured_valence"),
+            ("predicted_arousal", "measured_arousal"),
+            ("predicted_clarity", "measured_clarity"),
+        ):
+            predicted = getattr(prediction, pred_attr, None)
+            measured = getattr(measurement, meas_attr, None)
+            if predicted is not None and measured is not None:
+                if abs(float(predicted) - float(measured)) > _LABEL_SHIFT_THRESHOLD:
+                    large_errors += 1
+                    break  # One dimension exceeding threshold is enough
+
+    if large_errors >= _LABEL_MIN_CONSECUTIVE:
+        return 1.0  # True shift
+    return 0.0  # No shift
+
+
+def compute_labelled_shift_metrics(core: Any) -> dict[str, float] | None:
+    """PRER5_03 labelled shift detector metrics: detection_rate, false_alarms.
+
+    Runs a CUSUM detector on prediction_error_rate and evaluates its
+    decisions against ground truth labels derived from OutcomeLedger
+    comparisons. Returns detection_rate (TPR) and false_alarms (FPR)
+    over the rolling evaluation window.
+
+    Returns None when insufficient ground truth labels have accumulated
+    (minimum 10 labels for stable estimates).
+    """
+    global _labelled_cusum_upper, _labelled_cusum_lower, _labelled_cusum_mu0, _labelled_cusum_initialized
+
+    # Get current prediction error rate from state
+    state = getattr(core, "state", None)
+    if state is None:
+        return None
+    rate = _finite_float(getattr(state, "prediction_error_rate", None))
+    if rate is None:
+        return None
+
+    # Get ground truth label for this tick
+    label = _compute_ground_truth_label(core)
+    if label is None:
+        return None  # Wait for enough comparisons to establish ground truth
+
+    _labelled_ground_truth.append(label)
+
+    # Run CUSUM on the error rate (same parameters as primary detector)
+    if not _labelled_cusum_initialized:
+        if len(_labelled_ground_truth) >= 5:
+            _labelled_cusum_mu0 = float(np.mean(list(_labelled_ground_truth)))
+            _labelled_cusum_upper = 0.0
+            _labelled_cusum_lower = 0.0
+            _labelled_cusum_initialized = True
+    else:
+        assert _labelled_cusum_mu0 is not None
+        # CUSUM on the error rate, not the label
+        _labelled_cusum_upper = max(0.0, _labelled_cusum_upper + rate - _labelled_cusum_mu0 - _CUSUM_K)
+        _labelled_cusum_lower = min(0.0, _labelled_cusum_lower + rate - _labelled_cusum_mu0 + _CUSUM_K)
+
+    shift_detected = (_labelled_cusum_upper > _CUSUM_H) or (_labelled_cusum_lower < -_CUSUM_H)
+    _labelled_decisions.append(1.0 if shift_detected else 0.0)
+
+    # Need minimum labels for stable rate estimates
+    if len(_labelled_ground_truth) < 10:
+        return None
+
+    # Compute detection rate (TPR = TP / (TP + FN)) and false alarm rate (FPR = FP / (FP + TN))
+    # over the evaluation window
+    labels = list(_labelled_ground_truth)
+    decisions = list(_labelled_decisions)
+    n = min(len(labels), len(decisions))
+    if n == 0:
+        return None
+
+    labels = labels[-n:]
+    decisions = decisions[-n:]
+
+    tp = sum(1 for l, d in zip(labels, decisions) if l == 1.0 and d == 1.0)
+    fn = sum(1 for l, d in zip(labels, decisions) if l == 1.0 and d == 0.0)
+    fp = sum(1 for l, d in zip(labels, decisions) if l == 0.0 and d == 1.0)
+    tn = sum(1 for l, d in zip(labels, decisions) if l == 0.0 and d == 0.0)
+
+    detection_rate = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    false_alarms = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+
+    return {
+        "detection_rate": float(detection_rate),
+        "false_alarms": float(false_alarms),
+    }
+
+
 def compute_semantic_richness(meaning_stats: Any) -> dict[str, float] | None:
     """PRER8_02 ``semantic_richness`` — derived from ``StateVector.meaning_stats``
     (mirrored from ``MeaningGenerationEngine.get_meaning_stats()``).
@@ -330,6 +484,15 @@ def build_tick_system_state(
     )
     if error_rate_trend is not None:
         metrics["error_rate_trend"] = error_rate_trend
+
+    # labelled shift metrics — detection_rate/false_alarms for PRER5_03
+    # from the labelled CUSUM detector with OutcomeLedger ground truth.
+    labelled_shift = compute_labelled_shift_metrics(core)
+    if labelled_shift is not None:
+        metrics["labelled_shift"] = labelled_shift
+        # Emit constraint stems directly for the scorer
+        metrics["detection_rate"] = labelled_shift["detection_rate"]
+        metrics["false_alarms"] = labelled_shift["false_alarms"]
 
     # semantic_richness — meaning extraction productivity mirrored from
     # the meaning engine. Feeds PRER8_02 (metric "semantic_richness",

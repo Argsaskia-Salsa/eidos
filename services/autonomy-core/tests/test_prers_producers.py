@@ -39,9 +39,13 @@ from autonomy_core.prers_producers import (
     prers_formation_entropy,
     prers_hierarchy_structure,
     prers_hypothesis_validation,
+    prers_identity_tracking,
     prers_nesting_depth,
     prers_novelty_generation,
     prers_object_stability,
+    prers_pattern_coherence,
+    prers_precision,
+    prers_recall,
     prers_prediction_correlation,
     prers_self_model_recovery,
     prers_structural_evolution,
@@ -61,7 +65,9 @@ HOUR = 3600.0
 
 def _empty_core() -> SimpleNamespace:
     """A bare core with no wired components — every producer must stay absent."""
-    return SimpleNamespace(state=SimpleNamespace())
+    core = SimpleNamespace(state=SimpleNamespace())
+    core.get_cached_apparition_metrics = lambda: None
+    return core
 
 
 @pytest.fixture(autouse=True)
@@ -392,16 +398,33 @@ def test_collect_stem_collision_policy():
                 }
             }
 
-    core = _empty_core()
-    core.coupling_monitor = _FakeMonitor()
+    class _FakeCore:
+        def __init__(self):
+            self.coupling_monitor = _FakeMonitor()
+            self.state = SimpleNamespace()
+        
+        def get_cached_apparition_metrics(self):
+            return {
+                "identity_tracking": {"identity_tracking": 0.8},
+                "precision": {"precision": 0.7},
+                "recall": {"recall": 0.6},
+                "pattern_coherence": {"pattern_coherence": 0.4},
+            }
+
+    core = _FakeCore()
     flat = collect_producer_metrics(core)
-    # Metric name always emitted (dict when several stems).
+    # CouplingMonitor is authoritative for identity_tracking -> its stems win.
     assert flat["identity_tracking"] == {
         "voice_attribution_accuracy": 0.9,
         "novelty": 0.5,
         "value": 2.0,
     }
-    # Unique, unambiguous, unowned-elsewhere stem -> flat.
+    # Apperception metrics for precision, recall, pattern_coherence.
+    # Single-stem metrics are emitted as scalar values (the stem value).
+    assert flat["precision"] == 0.7
+    assert flat["recall"] == 0.6
+    assert flat["pattern_coherence"] == 0.4
+    # Unique, unambiguous, unowned-elsewhere stems -> flat (same as metric name for single-stem).
     assert flat["novelty"] == 0.5
     assert flat["voice_attribution_accuracy"] == 0.9
     # Stem owned by another card's item (PRER5_01 target_range) -> protected.
@@ -619,6 +642,10 @@ def test_absent_mechanism_producers_return_none():
     assert prers_counterfactual_reasoning(core) is None
     assert prers_self_model_recovery(core) is None
     assert prers_object_stability(core) is None
+    assert prers_precision(core) is None
+    assert prers_recall(core) is None
+    assert prers_identity_tracking(core) is None
+    assert prers_pattern_coherence(core) is None
     assert prers_agent_detection(core) is None
     assert prers_cross_episode_generalization(core) is None
     assert prers_error_rate_trend(core) is None
@@ -632,23 +659,39 @@ def test_absent_mechanism_producers_return_none():
 def test_write_snapshot_merges_producers_at_boundary(tmp_path):
     class _FakeMonitor:
         def prers_metrics(self):
-            return {"identity_tracking": {"voice_attribution_accuracy": 0.9, "novelty": 0.5}}
+            return {"identity_tracking": {"continuity": 0.9}}
 
-    core = SimpleNamespace(
-        state=SimpleNamespace(coupling_formation_rate=0.4),
-        _tick_count=3,
-        coupling_monitor=_FakeMonitor(),
-    )
+    class _FakeCore:
+        def __init__(self):
+            self.coupling_monitor = _FakeMonitor()
+            self.state = SimpleNamespace(coupling_formation_rate=0.4)
+            self._tick_count = 3
+        
+        def get_cached_apparition_metrics(self):
+            return {
+                "identity_tracking": {"identity_tracking": 0.8},
+                "precision": {"precision": 0.7},
+                "recall": {"recall": 0.6},
+                "pattern_coherence": {"pattern_coherence": 0.4},
+            }
+
+    core = _FakeCore()
     path = tmp_path / "feed.json"
     assert feed.write_snapshot(core, path=path, min_interval_s=0.0) is True
     payload = json.loads(path.read_text(encoding="utf-8"))
     metrics = payload["metrics"]
     # Legacy StateVector-derived key wins (setdefault semantics).
     assert metrics["formation_rate"] == 0.4
-    # Producer metric merged under its exact item-bank name + unique stem.
-    assert metrics["identity_tracking"] == {"voice_attribution_accuracy": 0.9, "novelty": 0.5}
-    assert metrics["novelty"] == 0.5
-    assert metrics["voice_attribution_accuracy"] == 0.9
+    # CouplingMonitor is authoritative for identity_tracking.
+    # Single stem -> scalar value emitted under metric name.
+    assert metrics["identity_tracking"] == 0.9
+    # Apperception metrics merged under their exact item-bank names.
+    # Single-stem metrics emitted as scalars.
+    assert metrics["precision"] == 0.7
+    assert metrics["recall"] == 0.6
+    assert metrics["pattern_coherence"] == 0.4
+    # Unique stems emitted flat (same as metric name for single-stem).
+    assert metrics["continuity"] == 0.9
 
 
 def test_builder_stays_statevector_only():

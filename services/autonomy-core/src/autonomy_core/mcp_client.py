@@ -265,6 +265,26 @@ class BaseMCPClient:
 class ApperceptionClient(BaseMCPClient):
     """MCP client for Apperception service."""
 
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float = 30.0,
+        max_retries: int = 3,
+        failure_threshold: int | None = None,
+        recovery_timeout: float | None = None,
+        half_open_max_calls: int | None = None,
+    ):
+        super().__init__(
+            base_url=base_url,
+            timeout=timeout,
+            max_retries=max_retries,
+            failure_threshold=failure_threshold,
+            recovery_timeout=recovery_timeout,
+            half_open_max_calls=half_open_max_calls,
+        )
+        # PRERS metrics cache (updated by refresh_prers_metrics, read by get_prers_metrics)
+        self._prers_metrics_cache: dict[str, Any] = {}
+
     async def apperceive(self, mass: dict[str, Any]) -> ApperceptionResult:
         """Call apperceive tool."""
         response = await self._call_tool("apperceive", {"mass": mass})
@@ -286,6 +306,27 @@ class ApperceptionClient(BaseMCPClient):
         stale-vector fallback per G1 §4.
         """
         return await self._call_tool("get_apperception_vector", {})
+
+    async def refresh_prers_metrics(self) -> dict[str, Any]:
+        """Fetch and cache PRERS metrics from the apperception service (t_42ee6cb3, P0).
+
+        Updates internal cache and returns the fetched metrics.
+        Returns empty dict on failure (fail-soft).
+        """
+        try:
+            metrics = await self._call_tool("get_prers_metrics", {})
+            self._prers_metrics_cache = metrics
+            return metrics
+        except Exception:
+            self._prers_metrics_cache = {}
+            return {}
+
+    def get_prers_metrics(self) -> dict[str, Any]:
+        """Return cached PRERS metrics (sync accessor for producer functions).
+
+        Returns empty dict if cache is empty or refresh hasn't been called.
+        """
+        return dict(self._prers_metrics_cache)
 
 
 class PredictLearnClient(BaseMCPClient):
@@ -464,3 +505,17 @@ class CuriosityClient(BaseMCPClient):
     async def generate_goals(self, max_goals: int = 3) -> dict[str, Any]:
         """Generate exploration goals."""
         return await self._call_tool("curiosity_generate_goals", {"max_goals": max_goals})
+
+    async def prers_metrics(self) -> dict[str, Any]:
+        """Fetch PRERS metrics from the apperception service (t_42ee6cb3, P0).
+
+        Returns dict with keys:
+        - "object_stability": {"object_count": float, "stability": float}
+        - "precision_recall": {"precision": float, "recall": float}
+
+        Returns empty dict on failure (fail-soft).
+        """
+        try:
+            return await self._call_tool("get_prers_metrics", {})
+        except Exception:
+            return {}

@@ -34,6 +34,7 @@ from autonomy_core.tick_pipeline import (
     TickPipeline,
     build_default_registry,
 )
+from autonomy_core.steps import StressHistoryStep
 from identity.soul_manager import SOULManager
 
 SERVICE_ROOT = Path(__file__).parents[1]  # services/autonomy-core
@@ -108,10 +109,13 @@ class _ActivateStub:
 
 
 def build_stub_registry(
-    log: list, stress: StressSignal, channel_levels: dict | None = None
+    log: list, stress: StressSignal, channel_levels: dict | None = None, stress_history_writer=None
 ) -> ComponentRegistry:
     registry = ComponentRegistry()
     registry.register_instance("scan", _ScanStub(log, stress, channel_levels))
+    # STRESS_HISTORY step (Phase 8C-2) — no-op when writer is None
+    from autonomy_core.steps import StressHistoryStep
+    registry.register_instance("stress_history", StressHistoryStep(stress_history_writer=stress_history_writer))
     registry.register_instance(
         "motive",
         _StepStub(log, "motive", SimpleNamespace(leading=SimpleNamespace(id="motive-1"))),
@@ -280,10 +284,8 @@ class TestTickPipelineStressHistoryHook:
             voice_id="erika",
         )
         channel_levels = {"A_W": 0.7, "A_O": 0.1, "A_A": 0.2}
-        registry = build_stub_registry(log, stress, channel_levels)
-        registry.register_instance(
-            "stress_history_writer", StressHistoryWriter(store, stress_detector=None)
-        )
+        writer = StressHistoryWriter(store, stress_detector=None)
+        registry = build_stub_registry(log, stress, channel_levels, stress_history_writer=writer)
         pipeline = TickPipeline(registry)
 
         await pipeline.execute_tick()
@@ -296,7 +298,7 @@ class TestTickPipelineStressHistoryHook:
         assert len(store.rows) == 2
         assert store.rows[1]["tick_id"] == 2
 
-        # stress_history runs after SCAN, before ACTIVATE.
+        # stress_history runs after SCAN, before MOTIVE.
         names = [name for name, _, _ in log]
         assert names.count("scan") == 2
         assert pipeline.last_outcome is not None
@@ -313,10 +315,8 @@ class TestTickPipelineStressHistoryHook:
             timestamp=datetime.now(UTC),
             voice_id="mikihiko",
         )
-        registry = build_stub_registry(log, stress)
-        registry.register_instance(
-            "stress_history_writer", StressHistoryWriter(store, stress_detector=None)
-        )
+        writer = StressHistoryWriter(store, stress_detector=None)
+        registry = build_stub_registry(log, stress, stress_history_writer=writer)
         pipeline = TickPipeline(registry)
 
         returned = await pipeline.execute_tick()
@@ -335,34 +335,41 @@ class TestTickPipelineStressHistoryHook:
         )
         registry = build_stub_registry(log, stress)
         pipeline = TickPipeline(registry)
-        assert pipeline._stress_history_writer is None
+        # stress_history step exists but has no writer (no-op)
+        stress_history_step = pipeline._steps["stress_history"]
+        assert stress_history_step._writer is None
 
         await pipeline.execute_tick()
         assert pipeline.last_outcome is not None
         assert len(store.rows) == 0
-        assert "stress_history" not in pipeline.last_outcome.steps_executed
+        # stress_history still runs (as no-op) and is recorded in steps_executed
+        assert "stress_history" in pipeline.last_outcome.steps_executed
 
 
 # --------------------------------------------------------- registry ------
 
 
 class TestBuildDefaultRegistryWiring:
-    def test_writer_registered_when_temporal_store_client_given(self):
+    def test_stress_history_step_registered_when_temporal_store_client_given(self):
         store = FakeStressStore()
         registry = build_default_registry(
             stress_detector=StressDetector(AutonomyConfig()),
             temporal_store_client=store,
         )
-        assert registry.has("stress_history_writer")
-        writer = registry.get("stress_history_writer")
-        assert isinstance(writer, StressHistoryWriter)
-        assert writer._store is store
+        assert registry.has("stress_history")
+        step = registry.get("stress_history")
+        assert isinstance(step, StressHistoryStep)
+        assert step._writer is not None
+        assert step._writer._store is store
 
-    def test_writer_absent_without_temporal_store_client(self):
+    def test_stress_history_step_noop_without_temporal_store_client(self):
         registry = build_default_registry(
             stress_detector=StressDetector(AutonomyConfig())
         )
-        assert not registry.has("stress_history_writer")
+        assert registry.has("stress_history")
+        step = registry.get("stress_history")
+        assert isinstance(step, StressHistoryStep)
+        assert step._writer is None
 
 
 # ----------------------------------------------------------- client ------

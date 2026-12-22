@@ -184,6 +184,11 @@ class AutonomousCore:
         self.temporal_store_client = temporal_store_client
         self.curiosity_client = curiosity_client
 
+        # Apperception PRERS metrics cache (OP-05): background fetch with 60s TTL
+        self._apperception_metrics_cache: dict[str, Any] | None = None
+        self._apperception_metrics_cache_ts: float = 0.0
+        self._apperception_cache_ttl_s: float = 60.0
+
         # Teleological Layer P3 (Phase 3.8 wiring): single shared instances so
         # the tick loop, the agenda engine, and persistence all operate on the
         # same goal generator / monitor / meaning engine / motive hierarchy.
@@ -408,6 +413,42 @@ class AutonomousCore:
 
         # Legacy monolithic implementation (for backward compatibility with tests)
         return await self._legacy_autonomous_tick(external_input)
+
+    async def fetch_apparition_metrics(self) -> dict[str, Any] | None:
+        """Fetch PRERS metrics from apperception service and update cache.
+
+        OP-05: Background fetch with 60s TTL. Fail-soft: returns cached value
+        on failure, or None if no cache exists.
+        """
+        import time
+        try:
+            metrics = await self.apperception_client.prers_metrics()
+            # The MCP tool returns the metrics dict directly
+            self._apperception_metrics_cache = metrics
+            self._apperception_metrics_cache_ts = time.monotonic()
+            return metrics
+        except Exception as exc:
+            logger.debug("apperception prers_metrics fetch failed (fail-soft): %s", exc)
+            # Return stale cache if within TTL
+            if self._apperception_metrics_cache is not None:
+                age = time.monotonic() - self._apperception_metrics_cache_ts
+                if age <= self._apperception_cache_ttl_s:
+                    return self._apperception_metrics_cache
+            return None
+
+    def get_cached_apparition_metrics(self) -> dict[str, Any] | None:
+        """Get cached apperception metrics if fresh (within 60s TTL).
+
+        Returns None if cache is stale or empty — caller must handle
+        absent measurement (fail-soft, never fabricate 0.0).
+        """
+        import time
+        if self._apperception_metrics_cache is None:
+            return None
+        age = time.monotonic() - self._apperception_metrics_cache_ts
+        if age > self._apperception_cache_ttl_s:
+            return None
+        return self._apperception_metrics_cache
 
     def _service_sibling(self, rel: str) -> Path | None:
         """Resolve a service-tree sibling (``scripts/…``, ``config/…``).
