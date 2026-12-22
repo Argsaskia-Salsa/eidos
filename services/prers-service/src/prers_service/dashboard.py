@@ -32,7 +32,7 @@ from typing import Any
 from eidos_shared.types import PRERS_DIMENSIONS
 
 from prers_service.calibration import CalibrationFileError, load_calibration
-from prers_service.config import PRERSConfig
+from prers_service.config import PRERSConfig, load_config
 from prers_service.items import PRERSItem, get_item_bank
 from prers_service.reliability import ReliabilityAnalyzer
 from prers_service.scoring import ScoredResponse, estimate_theta_eap
@@ -371,7 +371,11 @@ class DashboardService:
         config: PRERSConfig | None = None,
         normative_db: NormativeDatabase | None = None,
     ) -> None:
-        self.config = config if config is not None else PRERSConfig()
+        if config is None:
+            # Load from the repo-committed YAML config (single source of truth)
+            config_path = Path(__file__).resolve().parents[2] / "config" / "prers.yaml"
+            config = load_config(config_path) if config_path.exists() else PRERSConfig()
+        self.config = config
         self.norms = (
             normative_db
             if normative_db is not None
@@ -571,15 +575,102 @@ class DashboardService:
                 ) from exc
         return records
 
+    def _compute_coverage(self) -> dict[str, Any]:
+        """Compute item-bank coverage against current system state."""
+        items_path = Path(self.config.item_bank_path).expanduser()
+        system_state_path = Path("/home/erika/.local/share/eidos/prers_system_state.json")
+
+        if not items_path.exists() or not system_state_path.exists():
+            return {
+                "total_items": 0,
+                "items_with_stems": 0,
+                "item_coverage_pct": 0.0,
+                "total_required_stems": 0,
+                "stems_covered": 0,
+                "stem_coverage_pct": 0.0,
+                "uncovered_stems": [],
+                "passed": False,
+                "error": "Missing item bank or system state file",
+            }
+
+        # Load item stems
+        item_stems: dict[str, set[str]] = {}
+        with items_path.open(encoding="utf-8") as f:
+            lines = [line for line in f.read().splitlines() if line.strip()]
+        for line in lines[1:]:  # skip header
+            item = json.loads(line)
+            item_id = item["id"]
+            scoring_key = item.get("scoring_key", {})
+            stems: set[str] = set()
+            for key in scoring_key:
+                if key.startswith(("min_", "max_")):
+                    stems.add(key[4:])
+                elif key.endswith("_range"):
+                    if key == "target_range":
+                        stems.add("value")
+                    else:
+                        stems.add(key[: -len("_range")])
+            if stems:
+                item_stems[item_id] = stems
+
+        # Load available stems
+        with system_state_path.open(encoding="utf-8") as f:
+            data = json.load(f)
+        available_stems = set(data.get("metrics", {}).keys())
+
+        # Compute
+        total_items = len(item_stems)
+        if total_items == 0:
+            return {
+                "total_items": 0,
+                "items_with_stems": 0,
+                "item_coverage_pct": 0.0,
+                "total_required_stems": 0,
+                "stems_covered": 0,
+                "stem_coverage_pct": 0.0,
+                "uncovered_stems": [],
+                "passed": False,
+            }
+
+        items_with_stems = 0
+        all_required_stems: set[str] = set()
+        uncovered_stems: set[str] = set()
+
+        for stems in item_stems.values():
+            all_required_stems.update(stems)
+            covered = stems & available_stems
+            if covered:
+                items_with_stems += 1
+            uncovered_stems.update(stems - available_stems)
+
+        item_coverage_pct = (items_with_stems / total_items) * 100
+        stem_coverage_pct = (
+            (len(all_required_stems) - len(uncovered_stems)) / len(all_required_stems) * 100
+            if all_required_stems
+            else 0.0
+        )
+
+        return {
+            "total_items": total_items,
+            "items_with_stems": items_with_stems,
+            "item_coverage_pct": round(item_coverage_pct, 2),
+            "total_required_stems": len(all_required_stems),
+            "stems_covered": len(all_required_stems) - len(uncovered_stems),
+            "stem_coverage_pct": round(stem_coverage_pct, 2),
+            "uncovered_stems": sorted(uncovered_stems),
+            "passed": stem_coverage_pct >= 60.0,
+        }
+
     def get_dashboard_data(
         self, agent_id: str, n_trends: int = 10
     ) -> dict[str, Any]:
         """Dashboard payload for one agent (6.7.5).
 
-        ``{"status": "ok", "agent_id", "latest", "trends", "norms"}`` where
+        ``{"status": "ok", "agent_id", "latest", "trends", "norms", "coverage"}`` where
         ``trends`` are the last ``n_trends`` assessment records (chronological,
         persisted across restarts) and ``norms`` the per-dimension normative
-        summaries. Unknown agent → ``{"status": "no_assessment", ...}``.
+        summaries. ``coverage`` is the item-bank coverage against current system state.
+        Unknown agent → ``{"status": "no_assessment", ...}``.
         """
         records = [
             r for r in self._load_assessments() if r.get("agent_id") == agent_id
@@ -593,6 +684,7 @@ class DashboardService:
             "latest": records[-1],
             "trends": trends,
             "norms": {dim: self.norms.summary(dim) for dim in PRERS_DIMENSIONS},
+            "coverage": self._compute_coverage(),
         }
 
     # -- profile export (6.7.6) ---------------------------------------------------

@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -202,6 +203,48 @@ def run_all_standards(
     return 0
 
 
+def run_coverage(output: Path | None = None) -> int:
+    """Run item-bank coverage check (Standard 7)."""
+    logger.info("📊 Running Item-Bank Coverage Check (Standard 7)...")
+
+    script_path = Path(__file__).parent / "prers_coverage_check.py"
+    if not script_path.exists():
+        logger.error("Coverage script not found at %s", script_path)
+        return 1
+
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except Exception as exc:
+        logger.error("Failed to run coverage check: %s", exc)
+        return 1
+
+    # Print the coverage script output
+    if result.stdout:
+        print(result.stdout)
+    if result.stderr:
+        logger.error(result.stderr)
+
+    if output:
+        output.write_text(
+            json.dumps(
+                {
+                    "exit_code": result.returncode,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                    "passed": result.returncode == 0,
+                },
+                indent=2,
+            )
+        )
+
+    return result.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Psychometric Validation Suite CLI (eidos port)",
@@ -215,6 +258,7 @@ def main(argv: list[str] | None = None) -> int:
             "fairness",
             "measurement-invariance",
             "standardization",
+            "coverage",
             "all",
         ],
         default="all",
@@ -245,12 +289,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     sessions = load_sessions_from_file(args.data) if args.data else []
-    if not sessions and args.standard != "all":
+    if not sessions and args.standard not in ("all", "coverage"):
         logger.error("No sessions loaded — nothing to validate")
         return 1
 
     if args.standard == "reliability":
         return run_reliability(sessions, args.output)
+    elif args.standard == "coverage":
+        return run_coverage(args.output)
     elif args.standard == "all":
         if not sessions:
             logger.error("No sessions provided — --data required for --standard all")
