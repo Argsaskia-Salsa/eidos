@@ -700,7 +700,7 @@ class SocialModel:
         ``interaction_prediction`` (PRER6_03): accuracy of predicted social
         outcomes — share of observed (prediction, actual) pairs whose
         predicted success (>= 0.5) matched the actual outcome. None below
-        three pairs.
+        three pairs. Stem is ``interaction_accuracy``.
 
         ``agent_detection`` (PRER2_02) is ``None``: SocialModel classifies
         intent types but carries no external-agent-intervention detector,
@@ -715,7 +715,7 @@ class SocialModel:
         )
         return {
             "interaction_prediction": {
-                "accuracy": matches / len(self._prediction_pairs)
+                "interaction_accuracy": matches / len(self._prediction_pairs)
             },
             "agent_detection": None,
         }

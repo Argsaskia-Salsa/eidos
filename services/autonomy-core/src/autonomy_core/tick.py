@@ -16,6 +16,7 @@ from starlette.staticfiles import StaticFiles
 from autonomy_core.agenda import AgendaEngine
 from autonomy_core.config import AutonomyConfig, load_config
 from autonomy_core.core import AutonomousCore, TickResult
+from autonomy_core.coupling_factory import CouplingFactory
 from autonomy_core.coupling_monitor import CouplingMonitor
 from autonomy_core.desire import IntrinsicDesireEngine
 from autonomy_core.effect_gateway import EffectGateway, EffectGatewayConfig
@@ -230,6 +231,7 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
     rumination_detector = RuminationDetector(config=config)
     self_efficacy_tracker = SelfEfficacyTracker(config=config)
     coupling_monitor = CouplingMonitor(config)
+    coupling_factory = CouplingFactory(config)
     phase4_stress_detector = CouplingStressDetector(
         config,
         reality_testing=reality_testing,
@@ -292,6 +294,7 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
     forward_model = predict_learn_client  # PredictLearnClient serves as forward model
     core.setup_pipeline_integration(
         coupling_monitor=coupling_monitor,
+        coupling_factory=coupling_factory,
         reality_test=phase4_reality_test,
         effect_gateway=phase4_effect_gateway,
         forward_model=forward_model,

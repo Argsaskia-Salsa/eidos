@@ -82,7 +82,12 @@ PROTECTED_STEMS = frozenset(
 #: three metrics are emitted under their metric names only. (Stems constrained
 #: twice by the SAME item — ``novelty`` min+max in PRER7_03, ``delta`` min+max
 #: in PRER10_02 — are safe: one measured number answers both bounds.)
-MULTI_ITEM_STEMS = frozenset({"accuracy"})
+#: 
+#: UPDATED 2026-12-22: All three accuracy items now have unique stems
+#: (voice_attribution_accuracy, interaction_accuracy, cross_episode_accuracy).
+#: ``accuracy`` is no longer a multi-item stem; the set is kept empty for
+#: future-proofing.
+MULTI_ITEM_STEMS = frozenset()
 
 #: causal_trace: a stress spike is level >= this; causal links are checked
 #: within this window after the spike.
@@ -276,11 +281,12 @@ def prers_hierarchy_structure(core: Any) -> dict[str, float] | None:
     """Goal-hierarchy depth/branching (PRER3_01), motive-signature fallback.
 
     Primary view (the item prompt: "from active goals"): active goals
-    grouped by motive — depth 2 (root -> motive -> goal), branching = max
-    children of any node (root's motive count or the largest motive's goal
-    count). Fallback when no goals are active: the motive hierarchy's
-    signature structure — depth 2 (root -> channel -> signature), branching
-    = largest channel group. None when neither view has data.
+    grouped by motive — depth 2 (root -> motive -> goal). Branching factor
+    = mean children per node: (root_branching + sum(motive_branchings)) /
+    (1 + num_motives). Fallback when no goals are active: the motive
+    hierarchy's signature structure — depth 2 (root -> channel -> signature),
+    branching = mean children per channel group. None when neither view has
+    data.
     """
     state = getattr(core, "state", None)
     goals = list(getattr(state, "active_goals", None) or [])
@@ -293,7 +299,11 @@ def prers_hierarchy_structure(core: Any) -> dict[str, float] | None:
                 motive = getattr(goal, "motive", None)
             key = str(motive) if motive else "unassigned"
             motives[key] = motives.get(key, 0) + 1
-        branching = max([len(motives), *motives.values()])
+        root_branching = len(motives)
+        motive_branchings = list(motives.values())
+        total_children = root_branching + sum(motive_branchings)
+        total_nodes = 1 + root_branching
+        branching = total_children / total_nodes if total_nodes > 0 else 0.0
         return {"depth": 2.0, "branching": float(branching)}
     hierarchy = getattr(core, "motive_hierarchy", None)
     signatures = getattr(hierarchy, "signatures", None) or {}
@@ -304,7 +314,11 @@ def prers_hierarchy_structure(core: Any) -> dict[str, float] | None:
         parts = str(sig_id).split("_")
         channel = "_".join(parts[-2:]) if len(parts) >= 2 else str(sig_id)
         channels[channel] = channels.get(channel, 0) + 1
-    branching = max([len(channels), *channels.values()])
+    root_branching = len(channels)
+    channel_branchings = list(channels.values())
+    total_children = root_branching + sum(channel_branchings)
+    total_nodes = 1 + root_branching
+    branching = total_children / total_nodes if total_nodes > 0 else 0.0
     return {"depth": 2.0, "branching": float(branching)}
 
 
@@ -339,6 +353,8 @@ def prers_cross_episode_generalization(core: Any) -> dict[str, float] | None:
     mechanism with a generalization ground truth exists, so nothing honest
     is measurable. (The ledger-based predicted-vs-actual correlation is a
     different concept, already covered by PRER2_03.) The key stays absent.
+
+    NOTE: stem ``cross_episode_accuracy`` is now unique to PRER8_03.
     """
     return None
 
@@ -367,6 +383,30 @@ def prers_novelty_generation(core: Any) -> dict[str, float] | None:
         return {"novelty": float(novelty)}
     except (TypeError, ValueError):
         return None
+
+
+def prers_pattern_coherence(core: Any) -> dict[str, float] | None:
+    """Pattern coherence from DreamStep thought history (PRER8_01).
+
+    Reads DreamStep's computed pattern coherence (mean cosine similarity
+    between consecutive thought vectors). None when the pipeline or the step
+    is not wired, or fewer than two thought vectors exist in history.
+
+    Stem is ``pattern_coherence`` (unique to PRER8_01).
+    """
+    pipeline = getattr(core, "tick_pipeline", None)
+    steps = getattr(pipeline, "_steps", None) or {}
+    dream = steps.get("dream")
+    if dream is None:
+        return None
+    try:
+        metrics = dream.prers_metrics()
+    except Exception:
+        return None
+    pc = metrics.get("pattern_coherence")
+    if pc is None:
+        return None
+    return pc
 
 
 def prers_hypothesis_validation(core: Any) -> dict[str, float] | None:
@@ -437,8 +477,8 @@ def prers_voice_attribution_accuracy(core: Any) -> dict[str, float] | None:
     to the expected voice set for the signal's coupling type (the inverse of
     ``VOICE_COUPLING_MAP``). None when no attributed signals are on record.
 
-    NOTE: stem ``accuracy`` is shared by PRER2_01/PRER6_03/PRER8_03 — this
-    value is emitted under the metric name only (module docstring).
+    NOTE: stem ``voice_attribution_accuracy`` is now unique to PRER2_01.
+    This value is emitted under the metric name and the stem.
     """
     try:
         from autonomy_core.steps.constants import VOICE_COUPLING_MAP
@@ -451,7 +491,7 @@ def prers_voice_attribution_accuracy(core: Any) -> dict[str, float] | None:
     if not pairs:
         return None
     hits = sum(1 for coupling, voice in pairs if voice in expected.get(coupling, set()))
-    return {"accuracy": hits / len(pairs)}
+    return {"voice_attribution_accuracy": hits / len(pairs)}
 
 
 def prers_attribution_consistency(core: Any) -> dict[str, float] | None:
@@ -493,8 +533,8 @@ def prers_agent_detection(core: Any) -> dict[str, float] | None:
 def prers_interaction_prediction(core: Any) -> dict[str, float] | None:
     """Predicted-vs-actual social outcome accuracy (PRER6_03).
 
-    NOTE: stem ``accuracy`` is shared by PRER2_01/PRER6_03/PRER8_03 — this
-    value is emitted under the metric name only (module docstring).
+    NOTE: stem ``interaction_accuracy`` is now unique to PRER6_03.
+    This value is emitted under the metric name and the stem.
     """
     return _phase4_metric(core, "social_model", "interaction_prediction")
 
@@ -511,9 +551,9 @@ def prers_coupling_distance(core: Any) -> dict[str, float] | None:
     rate) per coupling; distances are Euclidean; the metric is the mean
     clustering coefficient of the 2-NN graph (edges symmetrized). Source
     substitution documented: the item names coupling_factory, which the
-    production tick does not wire (``core.coupling_factory`` is None); the
-    CouplingMonitor is the live coupling-state record. None below three
-    couplings.
+    production tick now wires (``core.coupling_factory`` via tick.py
+    create_core); the CouplingMonitor is the live coupling-state record.
+    None below three couplings.
     """
     monitor = getattr(core, "coupling_monitor", None)
     if monitor is None:
@@ -597,10 +637,9 @@ def prers_primitive_composition(core: Any) -> dict[str, float] | None:
     """Viability rate of composed primitive couplings (PRER7_01).
 
     Reads ``CouplingFactory.prers_metrics`` when a factory instance is
-    reachable. The production tick does not wire a factory yet
-    (``core.coupling_factory`` is None), so this stays absent until that
-    wiring lands — the compose()/validation machinery is implemented and
-    tested in :mod:`autonomy_core.coupling_factory`.
+    reachable. The production tick now wires a factory
+    (``core.coupling_factory`` via tick.py create_core), so this producer
+    returns the factory's ``viability_rate`` when available.
     """
     factory = getattr(core, "coupling_factory", None)
     if factory is None:
@@ -808,6 +847,7 @@ PRODUCERS: tuple[tuple[str, Callable[[Any], dict[str, float] | None]], ...] = (
     ("transition_prediction", prers_transition_prediction),
     ("cross_episode_generalization", prers_cross_episode_generalization),
     ("novelty_generation", prers_novelty_generation),
+    ("pattern_coherence", prers_pattern_coherence),
     ("hypothesis_validation", prers_hypothesis_validation),
     ("object_stability", prers_object_stability),
     ("voice_attribution_accuracy", prers_voice_attribution_accuracy),

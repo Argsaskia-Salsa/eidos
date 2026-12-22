@@ -198,6 +198,40 @@ class DreamStep:
                 best_similarity = similarity
         return max(0.0, min(1.0, 1.0 - best_similarity))
 
+    # ---------------------------------------------------------- PRERS metrics
+    # Card t_42ee6cb3 (P1): pattern_coherence for PRER8_01
+
+    def prers_metrics(self) -> dict[str, dict[str, float] | None]:
+        """PRERS item-bank metrics from the dream step thought history.
+
+        ``pattern_coherence`` (PRER8_01): mean cosine similarity between
+        consecutive thought vectors in the recent history. High coherence =
+        stable/repeating patterns; low = exploratory/noisy. None when fewer
+        than two thought vectors exist in history. Stem is ``pattern_coherence``.
+        """
+        history = list(self._thought_history)
+        if len(history) < 2:
+            return {"pattern_coherence": None}
+
+        similarities: list[float] = []
+        for i in range(len(history) - 1):
+            a = history[i]
+            b = history[i + 1]
+            if not a or not b:
+                continue
+            norm_a = math.sqrt(sum(x * x for x in a))
+            norm_b = math.sqrt(sum(x * x for x in b))
+            if norm_a <= 0.0 or norm_b <= 0.0:
+                continue
+            sim = sum(x * y for x, y in zip(a, b)) / (norm_a * norm_b)
+            similarities.append(sim)
+
+        if not similarities:
+            return {"pattern_coherence": None}
+
+        coherence = sum(similarities) / len(similarities)
+        return {"pattern_coherence": {"pattern_coherence": max(0.0, min(1.0, coherence))}}
+
     @staticmethod
     def _activation_success(activation_result: Any) -> bool:
         if isinstance(activation_result, dict):

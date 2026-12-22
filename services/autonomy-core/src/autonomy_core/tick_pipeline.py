@@ -75,10 +75,13 @@ from autonomy_core.stress import CHANNEL_A_A, CHANNEL_A_O, CHANNEL_A_W
 
 logger = logging.getLogger(__name__)
 
-#: Canonical execution order of the eleven steps (acceptance 7.3.1).
-#: Registry keys match step names one-to-one.
+#: Canonical execution order of the twelve steps (acceptance 7.3.1 + 8C-2).
+#: Registry keys match step names one-to-one; stress_history is conditional
+#: (only when temporal_store_client is provided) but occupies a fixed position
+#: in the canonical order after SCAN and before MOTIVE.
 TICK_STEP_ORDER: tuple[str, ...] = (
     "scan",
+    "stress_history",
     "motive",
     "perceive",
     "predict",

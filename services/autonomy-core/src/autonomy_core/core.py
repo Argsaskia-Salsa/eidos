@@ -283,6 +283,7 @@ class AutonomousCore:
         contract_validator=None,
         hindsight_recall_fn=None,
         hindsight_retain_fn=None,
+        coupling_factory=None,
     ) -> None:
         """Set up TickPipeline, GenerativeCore, and OutcomeLedger for Epic 7.11.
 
@@ -294,6 +295,8 @@ class AutonomousCore:
 
         # Store coupling_monitor on self for attach_generative_core
         self.coupling_monitor = coupling_monitor
+        # Store coupling_factory on self for PRERS producer access
+        self.coupling_factory = coupling_factory
 
         # Build the component registry with all dependencies
         registry = build_default_registry(
@@ -307,7 +310,7 @@ class AutonomousCore:
             reality_test=reality_test,
             effect_gateway=effect_gateway,
             efe=None,  # Will use default ExpectedFreeEnergy
-            coupling_factory=None,
+            coupling_factory=coupling_factory,
             dream_handler=None,
             voice_spawn_fn=None,
             contract_validator=contract_validator,

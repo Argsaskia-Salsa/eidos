@@ -27,13 +27,18 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "services" / "prers-service" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "services" / "autonomy-core" / "src"))
 
 from prers_service.dashboard import StateResponseAdapter  # noqa: E402
 from prers_service.items import get_item_bank  # noqa: E402
 from prers_service.scoring import _score_against_key  # noqa: E402
+from autonomy_core.prers_producers import PRODUCERS  # noqa: E402
 
 SNAPSHOT = Path.home() / ".local" / "share" / "eidos" / "prers_system_state.json"
 DASHBOARD_API = "http://127.0.0.1:8798/api/prers"
+
+# Build a set of producer metric names for triage
+PRODUCER_NAMES = {name for name, _ in PRODUCERS}
 
 
 def main() -> None:
@@ -56,7 +61,12 @@ def main() -> None:
             print(f"  !! adapter error {item.id}: {e}")
         if resp is None:
             score, scorable = 0.0, False
-            detail = "no producer (absent -> 0.0, never fabricated)"
+            # F5 fix: cross-check metadata.metric against PRODUCERS
+            metric_name = item.metadata.get("metric", "") if isinstance(item.metadata, dict) else ""
+            if metric_name in PRODUCER_NAMES:
+                detail = "producer exists, stem unreachable (absent -> 0.0)"
+            else:
+                detail = "no producer (absent -> 0.0, never fabricated)"
         else:
             try:
                 score = _score_against_key(item, resp)

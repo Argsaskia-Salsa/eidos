@@ -337,7 +337,7 @@ def test_social_interaction_prediction_threshold_and_value():
     model._prediction_pairs.clear()
     model._prediction_pairs.extend([(0.8, 1.0), (0.3, 0.0), (0.9, 0.0)])
     stems = model.prers_metrics()["interaction_prediction"]
-    assert stems == {"accuracy": pytest.approx(2.0 / 3.0)}
+    assert stems == {"interaction_accuracy": pytest.approx(2.0 / 3.0)}
 
 
 def test_social_agent_detection_never_fabricated():
@@ -386,7 +386,7 @@ def test_collect_stem_collision_policy():
         def prers_metrics(self):
             return {
                 "identity_tracking": {
-                    "accuracy": 0.9,
+                    "voice_attribution_accuracy": 0.9,
                     "novelty": 0.5,
                     "value": 2.0,
                 }
@@ -397,14 +397,13 @@ def test_collect_stem_collision_policy():
     flat = collect_producer_metrics(core)
     # Metric name always emitted (dict when several stems).
     assert flat["identity_tracking"] == {
-        "accuracy": 0.9,
+        "voice_attribution_accuracy": 0.9,
         "novelty": 0.5,
         "value": 2.0,
     }
     # Unique, unambiguous, unowned-elsewhere stem -> flat.
     assert flat["novelty"] == 0.5
-    # Multi-item stem (PRER2_01/6_03/8_03) -> never flat, even solo-measured.
-    assert "accuracy" not in flat
+    assert flat["voice_attribution_accuracy"] == 0.9
     # Stem owned by another card's item (PRER5_01 target_range) -> protected.
     assert "value" not in flat
 
@@ -487,7 +486,7 @@ def test_voice_attribution_and_consistency():
     # 2 of 3 attributions match VOICE_COUPLING_MAP; both coupling groups are
     # internally consistent -> mean modal share 1.0.
     assert prers_voice_attribution_accuracy(core) == {
-        "accuracy": pytest.approx(2.0 / 3.0)
+        "voice_attribution_accuracy": pytest.approx(2.0 / 3.0)
     }
     assert prers_attribution_consistency(core) == {"consistency": 1.0}
 
@@ -573,21 +572,31 @@ def test_novelty_generation_from_pipeline():
 
 def test_hierarchy_structure_goal_and_motive_views():
     # Goal view: 2 motives, largest motive holds 2 goals -> branching 2.
+    # Root has 2 children (motives A, B), motive A has 2 goals, motive B has 1 goal.
+    # Mean branching = (2 + 2 + 1) / (1 + 2) = 5/3 ≈ 1.667
     core = SimpleNamespace(
         state=SimpleNamespace(
             active_goals=[{"motive": "A"}, {"motive": "A"}, {"motive": "B"}]
         )
     )
-    assert prers_hierarchy_structure(core) == {"depth": 2.0, "branching": 2.0}
+    result = prers_hierarchy_structure(core)
+    assert result is not None
+    assert result["depth"] == 2.0
+    assert result["branching"] == pytest.approx(5.0 / 3.0)
 
     # Motive-signature fallback (no goals): channels A_W / A_O -> branching 2.
+    # Root has 2 children, each channel has 1 signature.
+    # Mean branching = (2 + 1 + 1) / (1 + 2) = 4/3 ≈ 1.333
     core = SimpleNamespace(
         state=SimpleNamespace(),
         motive_hierarchy=SimpleNamespace(
             signatures={"strategic_A_W": None, "ethical_A_O": None}
         ),
     )
-    assert prers_hierarchy_structure(core) == {"depth": 2.0, "branching": 2.0}
+    result = prers_hierarchy_structure(core)
+    assert result is not None
+    assert result["depth"] == 2.0
+    assert result["branching"] == pytest.approx(4.0 / 3.0)
 
     # Neither view has data -> absent.
     assert prers_hierarchy_structure(_empty_core()) is None
@@ -623,7 +632,7 @@ def test_absent_mechanism_producers_return_none():
 def test_write_snapshot_merges_producers_at_boundary(tmp_path):
     class _FakeMonitor:
         def prers_metrics(self):
-            return {"identity_tracking": {"accuracy": 0.9, "novelty": 0.5}}
+            return {"identity_tracking": {"voice_attribution_accuracy": 0.9, "novelty": 0.5}}
 
     core = SimpleNamespace(
         state=SimpleNamespace(coupling_formation_rate=0.4),
@@ -637,10 +646,9 @@ def test_write_snapshot_merges_producers_at_boundary(tmp_path):
     # Legacy StateVector-derived key wins (setdefault semantics).
     assert metrics["formation_rate"] == 0.4
     # Producer metric merged under its exact item-bank name + unique stem.
-    assert metrics["identity_tracking"] == {"accuracy": 0.9, "novelty": 0.5}
+    assert metrics["identity_tracking"] == {"voice_attribution_accuracy": 0.9, "novelty": 0.5}
     assert metrics["novelty"] == 0.5
-    # Multi-item stem never published flat.
-    assert "accuracy" not in metrics
+    assert metrics["voice_attribution_accuracy"] == 0.9
 
 
 def test_builder_stays_statevector_only():
