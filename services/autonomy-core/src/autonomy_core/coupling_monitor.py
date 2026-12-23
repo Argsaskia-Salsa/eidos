@@ -624,6 +624,9 @@ class CouplingMonitor:
         ``formation_count`` counts every formation ever recorded (the event
         deque is trimmed but the counter is not), so the pre-window count is
         exact. None when no coupling was observed inside the window.
+
+        Returns stem ``continuity`` to match the item-bank constraint
+        ``min_continuity`` (PRER1_03 scoring key).
         """
         window_start = now - self.window_hours * 3600.0
         observed = 0

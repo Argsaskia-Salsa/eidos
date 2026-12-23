@@ -795,7 +795,7 @@ def test_identity_tracking_monitor_authoritative_with_cache_fallback():
 
     # No monitor -> apperception cache fallback.
     del core.coupling_monitor
-    assert prers_identity_tracking(core) == {"identity_tracking": 0.8}
+    assert prers_identity_tracking(core) == {"continuity": 0.8}
 
     # Neither source -> absent, never fabricated.
     assert prers_identity_tracking(_apper_core(None)) is None

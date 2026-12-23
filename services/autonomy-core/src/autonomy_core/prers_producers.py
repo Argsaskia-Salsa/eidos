@@ -218,11 +218,13 @@ def prers_identity_tracking(core: Any) -> dict[str, float] | None:
 
     Primary source: CouplingMonitor.prers_metrics() (authoritative).
     Fallback: AutonomousCore's cached apperception metrics (OP-05, 60s TTL).
-    Returns stem: ``continuity`` from monitor, ``identity_tracking`` from apperception.
+    Returns stem: ``continuity`` (matching PRER1_03's ``min_continuity`` constraint)
+    from both sources.
     """
     # Try authoritative CouplingMonitor first
     monitor_result = _component_metric(core, "coupling_monitor", "identity_tracking")
     if monitor_result is not None:
+        # CouplingMonitor returns {"continuity": ...} — correct stem for PRER1_03
         return monitor_result
     # Fallback to apperception cache (local proxy)
     metrics = core.get_cached_apparition_metrics()
@@ -231,7 +233,12 @@ def prers_identity_tracking(core: Any) -> dict[str, float] | None:
     id_track = metrics.get("identity_tracking")
     if not id_track or not isinstance(id_track, dict):
         return None
-    return {"identity_tracking": float(id_track.get("identity_tracking", 0.0))}
+    # Apperception returns "identity_tracking" stem; normalize to "continuity"
+    # for the item-bank constraint (min_continuity).
+    val = id_track.get("identity_tracking")
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    return {"continuity": float(val)}
 
 
 def prers_transition_cycles(core: Any) -> dict[str, float] | None:
@@ -531,27 +538,6 @@ def prers_recall(core: Any) -> dict[str, float] | None:
     if isinstance(val, bool) or not isinstance(val, (int, float)):
         return None
     return {"recall": float(val)}
-
-
-def prers_identity_tracking(core: Any) -> dict[str, float] | None:
-    """Identity continuity across the formation window (PRER1_03).
-
-    Primary source: CouplingMonitor.prers_metrics() (authoritative).
-    Fallback: AutonomousCore's cached apperception metrics (OP-05, 60s TTL).
-    Returns stem: ``continuity`` from monitor, ``identity_tracking`` from apperception.
-    """
-    # Try authoritative CouplingMonitor first
-    monitor_result = _component_metric(core, "coupling_monitor", "identity_tracking")
-    if monitor_result is not None:
-        return monitor_result
-    # Fallback to apperception cache (local proxy)
-    metrics = core.get_cached_apparition_metrics()
-    if metrics is None:
-        return None
-    id_track = metrics.get("identity_tracking")
-    if not id_track or not isinstance(id_track, dict):
-        return None
-    return {"identity_tracking": float(id_track.get("identity_tracking", 0.0))}
 
 
 # ---------------------------------------------------------------------------

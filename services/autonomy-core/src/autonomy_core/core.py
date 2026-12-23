@@ -411,6 +411,12 @@ class AutonomousCore:
         # Phase 8D-4: Backup/Restore as Memory Consolidation - persist state
         # snapshot on every tick (fail-soft: never blocks the tick)
         self._backup_state_in_tick()
+
+        # OP-05: Refresh Apperception PRERS metrics cache (60s TTL)
+        # Fail-soft: errors logged, stale cache returned if within TTL
+        if self.apperception_client is not None:
+            await self.fetch_apparition_metrics()
+
         if self._use_tick_pipeline and self.tick_pipeline is not None:
             return await self._run_pipeline_tick(external_input)
 
