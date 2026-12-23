@@ -18,6 +18,7 @@ from autonomy_core.prers_validation import (
     ValidityResult,
     generate_synthetic_samples,
 )
+from eidos_shared.types import PRERS_DIMENSIONS
 
 
 class TestPRERSValidationConfig:
@@ -98,10 +99,12 @@ class TestPRERSValidator:
 
         assert isinstance(result, DimensionalityResult)
         assert result.n_components >= 1
-        assert len(result.eigenvalues) == len(PRERSValidator.PRERS_DIMENSIONS)
-        assert len(result.variance_explained) == len(PRERSValidator.PRERS_DIMENSIONS)
-        assert len(result.cumulative_variance) == len(PRERSValidator.PRERS_DIMENSIONS)
-        assert result.component_loadings.shape[1] == result.n_components
+        assert len(result.eigenvalues) == len(PRERS_DIMENSIONS)
+        assert len(result.variance_explained) == len(PRERS_DIMENSIONS)
+        assert len(result.cumulative_variance) == len(PRERS_DIMENSIONS)
+        # component_loadings is now list[list[float]] for JSON serialization
+        assert len(result.component_loadings) == len(PRERS_DIMENSIONS)
+        assert len(result.component_loadings[0]) == result.n_components
         assert isinstance(result.kaiser_criterion_met, bool)
         assert isinstance(result.variance_threshold_met, bool)
 
@@ -136,7 +139,9 @@ class TestPRERSValidator:
         assert isinstance(result, ValidityResult)
         assert isinstance(result.convergent_correlations, dict)
         assert isinstance(result.discriminant_correlations, dict)
-        assert result.mtmm_matrix.shape == (len(PRERSValidator.PRERS_DIMENSIONS), len(PRERSValidator.PRERS_DIMENSIONS))
+        # mtmm_matrix is now list[list[float]] for JSON serialization
+        assert len(result.mtmm_matrix) == len(PRERS_DIMENSIONS)
+        assert len(result.mtmm_matrix[0]) == len(PRERS_DIMENSIONS)
         assert all(0 <= v <= 1 for v in result.ave_scores.values())
         assert all(0 <= v <= 1 for v in result.composite_reliability.values())
         assert isinstance(result.convergent_validity, bool)
@@ -204,13 +209,13 @@ class TestSyntheticDataGeneration:
 
         assert len(samples) == 20
         assert all(isinstance(s, PRERSSample) for s in samples)
-        assert all(len(s.prers_scores) == 7 for s in samples)
+        assert all(len(s.prers_scores) == len(PRERS_DIMENSIONS) for s in samples)
         assert all(all(0 <= v <= 1 for v in s.prers_scores.values()) for s in samples)
 
     def test_synthetic_structure(self):
         """Test synthetic data has expected factor structure."""
         samples = generate_synthetic_samples(n=100, seed=42)
-        matrix = np.array([[s.prers_scores[dim] for dim in PRERSValidator.PRERS_DIMENSIONS] for s in samples])
+        matrix = np.array([[s.prers_scores[dim] for dim in PRERS_DIMENSIONS] for s in samples])
 
         # Check correlations match expected factor structure
         corr = np.corrcoef(matrix, rowvar=False)

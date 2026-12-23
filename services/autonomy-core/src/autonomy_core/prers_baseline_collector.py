@@ -8,6 +8,7 @@ Integrates with Dream Cycle, Bicameral Deliberation, Stress Detector, and Apperc
 import asyncio
 import json
 import logging
+import os
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -205,15 +206,93 @@ class PRERSBaselineCollector:
             self.state = PRERSBaselineState()
             logger.info("No existing state found, starting fresh")
 
+    def _merge_on_disk_state(self) -> None:
+        """LB-03 finding F1 fix: reload-merge-on-save (lost-update race).
+
+        The long-running daemon and the evening oneshot share one state file;
+        each holds an in-memory snapshot loaded at startup. A plain overwrite
+        by the last writer drops samples the other process collected since
+        its load (observed live 2026-12-22: cron_evening samples vanished
+        after a daemon save). Before writing, re-read the file and merge:
+
+        - samples are unioned by ``session_id``; the in-memory copy wins on
+          duplicates because it was collected after this process loaded;
+        - the merged list is kept in chronological order (ISO timestamps);
+        - ``alerts_triggered`` keeps the larger of the two counters (it is a
+          monotonic per-process counter, so it must not regress across
+          processes);
+        - the 50-alert ``baseline_alerts`` ring is in-memory only (never
+          persisted), so the merge does not touch it and the trim stays
+          correct.
+
+        Fail-soft: an unreadable/corrupt state file falls back to saving the
+        in-memory state (previous behaviour) rather than blocking persistence.
+        """
+        if not self.config.state_file.exists():
+            return
+        try:
+            disk_data = json.loads(self.config.state_file.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.warning(
+                f"Merge-on-save: failed to re-read state file ({e}); saving memory-only state"
+            )
+            return
+        disk_samples = disk_data.get("samples") or []
+        if not isinstance(disk_samples, list):
+            return
+
+        merged: list[dict] = []
+        seen: set = set()
+        # Memory first: its samples are newer and win session_id duplicates;
+        # disk-only samples are appended so nothing is lost.
+        for sample in [*self.state.samples, *disk_samples]:
+            sid = sample.get("session_id") if isinstance(sample, dict) else None
+            if sid is not None:
+                if sid in seen:
+                    continue
+                seen.add(sid)
+            merged.append(sample)
+
+        if len(merged) <= len(self.state.samples):
+            # Disk contributed no new samples; nothing to merge.
+            return
+
+        merged.sort(key=lambda s: s.get("timestamp", "") if isinstance(s, dict) else "")
+        if len(merged) > self.config.max_samples_in_memory:
+            merged = merged[-self.config.max_samples_in_memory:]
+
+        disk_stats = disk_data.get("stats") if isinstance(disk_data.get("stats"), dict) else {}
+        try:
+            self.state.stats["alerts_triggered"] = max(
+                int(self.state.stats.get("alerts_triggered", 0)),
+                int(disk_stats.get("alerts_triggered", 0)),
+            )
+        except (TypeError, ValueError):
+            pass
+        logger.info(
+            f"Merge-on-save: {len(disk_samples)} disk sample(s) merged -> {len(merged)} total"
+        )
+        self.state.samples = merged
+
     def _save_state(self) -> None:
-        """Save current state to disk atomically."""
+        """Save current state to disk atomically (reload-merge-on-save).
+
+        LB-03 finding F1: merges any samples another process persisted since
+        this one loaded (see ``_merge_on_disk_state``) so concurrent collectors
+        sharing one state file never clobber each other. Stats
+        (total_samples / by_source / last_collection) are recomputed from the
+        merged corpus below; the schema (samples / metadata / stats) is
+        unchanged.
+        """
+        self._merge_on_disk_state()
         self.state.last_save = datetime.now(UTC).isoformat()
         self.state.stats["total_samples"] = len(self.state.samples)
         self.state.stats["by_source"] = self._compute_source_stats()
         self.state.stats["last_collection"] = self.state.samples[-1].get("timestamp") if self.state.samples else None
 
-        # Atomic write
-        tmp_file = self.config.state_file.with_suffix(".tmp")
+        # Atomic write. The temp name carries the PID: two processes sharing
+        # the state file must not interleave through one shared ".tmp".
+        tmp_file = self.config.state_file.with_suffix(f".tmp.{os.getpid()}")
         tmp_file.write_text(json.dumps(self.state.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         tmp_file.replace(self.config.state_file)
         # LB-03: heartbeat for the PRERSBaselineFailure alert (no update in 2h)
@@ -490,13 +569,15 @@ class PRERSBaselineCollector:
         if self._legacy_mode:
             return None
         try:
-            from prers_service.config import PRERSConfig
+            from prers_service.config import load_config
             from prers_service.dashboard import DashboardService
 
             from autonomy_core.prers_service.adapter import PRERSAdapter
 
+            # Load config from the repo-committed YAML (respects dimension_thresholds tuning)
+            config_path = Path(__file__).resolve().parents[3] / "prers-service" / "config" / "prers.yaml"
             self._adapter = PRERSAdapter(
-                service=DashboardService(PRERSConfig()),
+                service=DashboardService(load_config(config_path) if config_path.exists() else PRERSConfig()),
                 agent_id=self.config.baseline_agent_id,
             )
             return self._adapter
@@ -780,6 +861,7 @@ class PRERSBaselineCollector:
         self,
         system_state: dict[str, Any] | None = None,
         coupling_state: dict[str, Any] | None = None,
+        source: str = "cron_hourly",
     ) -> dict[str, Any] | None:
         """Collect an hourly baseline (6.10 real assessment path).
 
@@ -797,7 +879,7 @@ class PRERSBaselineCollector:
         return self.collect_baseline(
             system_state=system_state,
             coupling_state=coupling_state,
-            source="cron_hourly",
+            source=source,
             system_state_source=state_source,
         )
 
@@ -1095,6 +1177,7 @@ async def main():
     parser.add_argument("--once", action="store_true", help="Run single collection and exit")
     parser.add_argument("--validate", action="store_true", help="Run validation and exit")
     parser.add_argument("--stats", action="store_true", help="Show stats and exit")
+    parser.add_argument("--source", type=str, default="cron_hourly", help="Source label for --once collection")
     args = parser.parse_args()
 
     # Setup logging
@@ -1120,7 +1203,8 @@ async def main():
     try:
         if args.once:
             # Single collection
-            await collector.collect_cron_sample()
+            await collector.collect_cron_sample(source=args.source)
+            collector._save_state()
             print(f"Collected 1 sample. Total: {len(collector.state.samples)}")
             return
 

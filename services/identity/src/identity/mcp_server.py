@@ -99,6 +99,12 @@ async def create_mcp_server() -> FastMCP:
         """Health check endpoint."""
         return {"status": "healthy", "service": "identity"}
 
+    @mcp.tool()
+    async def prers_metrics() -> dict[str, Any]:
+        """PRERS item-bank metrics from the SOULManager (PRER11_01 self_model_coherence)."""
+        soul_manager.load()
+        return soul_manager.manager.prers_metrics()
+
     # Store gateway for cleanup
     mcp._llm_gateway = llm_gateway
 

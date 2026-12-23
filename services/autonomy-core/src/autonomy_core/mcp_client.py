@@ -314,12 +314,20 @@ class ApperceptionClient(BaseMCPClient):
         Returns empty dict on failure (fail-soft).
         """
         try:
-            metrics = await self._call_tool("get_prers_metrics", {})
+            metrics = await self._call_tool("prers_metrics", {})
             self._prers_metrics_cache = metrics
             return metrics
         except Exception:
             self._prers_metrics_cache = {}
             return {}
+
+    async def prers_metrics(self) -> dict[str, Any]:
+        """Alias for refresh_prers_metrics for callers expecting this name.
+
+        Fetches and caches PRERS metrics from the apperception service.
+        Returns empty dict on failure (fail-soft).
+        """
+        return await self.refresh_prers_metrics()
 
     def get_prers_metrics(self) -> dict[str, Any]:
         """Return cached PRERS metrics (sync accessor for producer functions).
@@ -519,3 +527,49 @@ class CuriosityClient(BaseMCPClient):
             return await self._call_tool("get_prers_metrics", {})
         except Exception:
             return {}
+
+
+class IdentityClient(BaseMCPClient):
+    """MCP client for Identity service (SOULManager PRERS metrics)."""
+
+    async def prers_metrics(self) -> dict[str, Any]:
+        """Fetch PRERS metrics from the identity service (PRER11_01 self_model_coherence).
+
+        Returns dict with keys:
+        - "self_model_coherence": float
+
+        Returns empty dict on failure (fail-soft).
+        """
+        try:
+            return await self._call_tool("prers_metrics", {})
+        except Exception:
+            return {}
+
+    async def get_identity(self) -> dict[str, Any]:
+        """Get current SOUL.md evolution_vector + identity_anchors."""
+        try:
+            return await self._call_tool("get_identity", {})
+        except Exception:
+            return {}
+
+    async def run_dream_cycle(self) -> dict[str, Any]:
+        """Execute full nightly dream cycle."""
+        try:
+            return await self._call_tool("run_dream_cycle", {})
+        except Exception:
+            return {}
+
+    async def deliberate(self, directions: list[str], context: dict[str, Any]) -> dict[str, Any]:
+        """Manual bicameral deliberation on specific directions."""
+        try:
+            return await self._call_tool("deliberate", {"directions": directions, "context": context})
+        except Exception:
+            return {}
+
+    async def health_check(self) -> bool:
+        """Health check endpoint."""
+        try:
+            result = await self._call_tool("health_check", {})
+            return result.get("status") == "healthy"
+        except Exception:
+            return False

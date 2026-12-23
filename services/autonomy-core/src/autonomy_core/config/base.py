@@ -119,6 +119,9 @@ class AutonomyConfig(BaseServiceSettings):
     curiosity_mcp_url: str = Field(
         default="http://localhost:8790", description="Curiosity Service MCP server URL"
     )
+    identity_mcp_url: str = Field(
+        default="http://localhost:8785", description="Identity MCP server URL"
+    )
     curiosity_tick_interval: int = Field(
         default=60, ge=1, description="Curiosity tick interval in seconds"
     )

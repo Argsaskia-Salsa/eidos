@@ -1,5 +1,4 @@
-"""
-PRERS Validation Suite — Psychometric validation framework for PRERS dimensions.
+"""PRERS Validation Suite - Psychometric validation framework for PRERS dimensions.
 
 Phase 4: Validates PRERS as a psychometric instrument with:
 - Dimensionality analysis (factor analysis, PCA)
@@ -7,14 +6,19 @@ Phase 4: Validates PRERS as a psychometric instrument with:
 - Convergent/discriminant validity (MTMM)
 - Normative benchmarks
 - Integration with bicameral synthesis
+
+Canonical dimensions: PRER-1..PRER-11 per eidos_shared.types.PRERS_DIMENSIONS
+(Decision 1: docs/decisions/phase6/01-prerdimension-single-source.md).
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
+
+from eidos_shared.types import PRERS_DIMENSIONS
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +64,7 @@ class DimensionalityResult:
     eigenvalues: list[float]
     variance_explained: list[float]
     cumulative_variance: list[float]
-    component_loadings: np.ndarray
+    component_loadings: list[list[float]]  # JSON-serializable
     kaiser_criterion_met: bool
     variance_threshold_met: bool
     scree_plot_elbow: int | None = None
@@ -84,7 +88,7 @@ class ValidityResult:
     """Results of validity analysis."""
     convergent_correlations: dict[str, float]  # With external criteria
     discriminant_correlations: dict[str, float]  # Between PRERS dimensions
-    mtmm_matrix: np.ndarray  # Multitrait-Multimethod matrix
+    mtmm_matrix: list[list[float]]  # JSON-serializable
     ave_scores: dict[str, float]  # Average Variance Extracted
     composite_reliability: dict[str, float]
     convergent_validity: bool
@@ -114,19 +118,14 @@ class PRERSValidationReport:
 
 
 class PRERSValidator:
-    """Main validation engine for PRERS psychometric properties."""
+    """Main validation engine for PRERS psychometric properties.
 
-    PRERS_DIMENSIONS = [
-        "architectural_clarity",
-        "risk_calibration",
-        "long_term_coherence",
-        "exploratory_A_W",
-        "tactical_A_W",
-        "ethical_A_O",
-        "pattern_A_W",
-    ]
+    Uses canonical PRER-1..PRER-11 dimensions from eidos_shared.types.
+    """
 
-    def __init__(self, config: PRERSValidationConfig = None) -> None:
+    PRERS_DIMENSIONS = PRERS_DIMENSIONS
+
+    def __init__(self, config: PRERSValidationConfig | None = None) -> None:
         self.config = config or PRERSValidationConfig()
         self.samples: list[PRERSSample] = []
         self.external_criteria: dict[str, list[float]] = {}  # For convergent validity
@@ -164,7 +163,7 @@ class PRERSValidator:
                 eigenvalues=[1.0] * n_dims,
                 variance_explained=[1.0/n_dims] * n_dims,
                 cumulative_variance=np.cumsum([1.0/n_dims] * n_dims).tolist(),
-                component_loadings=np.eye(n_dims),
+                component_loadings=np.eye(n_dims).tolist(),
                 kaiser_criterion_met=False,
                 variance_threshold_met=False,
             )
@@ -202,7 +201,7 @@ class PRERSValidator:
             eigenvalues=eigenvalues.tolist(),
             variance_explained=variance_explained.tolist(),
             cumulative_variance=cumulative_variance.tolist(),
-            component_loadings=Vt[:n_components].T,
+            component_loadings=Vt[:n_components].T.tolist(),
             kaiser_criterion_met=bool(n_components_kaiser > 0),
             variance_threshold_met=bool(cumulative_variance[n_components-1] >= self.config.variance_explained_threshold),
             scree_plot_elbow=elbow,
@@ -402,7 +401,7 @@ class PRERSValidator:
                             convergent_corrs[f"{dim}-{criterion_name}"] = float(r)
 
         # MTMM matrix (simplified)
-        mtmm = corr_matrix if n_samples > 1 else np.eye(n_dims)
+        mtmm = corr_matrix.tolist() if n_samples > 1 else np.eye(n_dims).tolist()
 
         # AVE (Average Variance Extracted) - simplified
         ave_scores = {}
@@ -558,32 +557,38 @@ def create_validator_from_history(samples: list[dict]) -> PRERSValidator:
 
 
 def generate_synthetic_samples(n: int = 100, seed: int = 42) -> list[PRERSSample]:
-    """Generate synthetic PRERS samples for testing."""
+    """Generate synthetic PRERS samples for testing.
+
+    Uses canonical PRER-1..PRER-11 dimensions with a 3-factor structure:
+    - Factor 1: Perceptual/Structural (PRER-1, PRER-3, PRER-4, PRER-8)
+    - Factor 2: Behavioral/Agentic (PRER-2, PRER-5, PRER-6, PRER-7)
+    - Factor 3: Meta/Causal/Reflexive (PRER-9, PRER-10, PRER-11)
+    """
     np.random.seed(seed)
 
-    # Simulate correlated dimensions with known structure
-    # Factor 1: Cognitive (architectural_clarity, risk_calibration, long_term_coherence)
-    # Factor 2: Behavioral (exploratory_A_W, tactical_A_W, pattern_A_W)
-    # Factor 3: Ethical (ethical_A_O)
-
     n_factors = 3
+    # 11 dimensions × 3 factors
     factor_loadings = np.array([
-        [0.8, 0.1, 0.1],  # architectural_clarity
-        [0.7, 0.2, 0.1],  # risk_calibration
-        [0.75, 0.15, 0.1], # long_term_coherence
-        [0.1, 0.8, 0.1],  # exploratory_A_W
-        [0.15, 0.75, 0.1], # tactical_A_W
-        [0.2, 0.7, 0.1],  # pattern_A_W
-        [0.1, 0.1, 0.85], # ethical_A_O
+        [0.8, 0.1, 0.1],  # PRER-1 Objectness
+        [0.1, 0.8, 0.1],  # PRER-2 Agentness
+        [0.7, 0.1, 0.2],  # PRER-3 Geometry
+        [0.75, 0.1, 0.15], # PRER-4 Topology
+        [0.1, 0.7, 0.2],  # PRER-5 Numbers
+        [0.1, 0.75, 0.15], # PRER-6 Social
+        [0.2, 0.7, 0.1],  # PRER-7 Compositionality
+        [0.6, 0.2, 0.2],  # PRER-8 Abstraction
+        [0.1, 0.1, 0.8],  # PRER-9 Causal
+        [0.1, 0.2, 0.7],  # PRER-10 Meta-learning
+        [0.15, 0.15, 0.7], # PRER-11 Reflexivity
     ])
 
     samples = []
     for i in range(n):
         factors = np.random.randn(n_factors)
-        scores = factor_loadings @ factors + np.random.randn(7) * 0.15
+        scores = factor_loadings @ factors + np.random.randn(len(PRERS_DIMENSIONS)) * 0.15
         scores = np.clip(scores, 0, 1)
 
-        prers = dict(zip(PRERSValidator.PRERS_DIMENSIONS, scores))
+        prers = dict(zip(PRERS_DIMENSIONS, scores))
 
         sample = PRERSSample(
             timestamp=datetime.now(UTC),
@@ -594,14 +599,3 @@ def generate_synthetic_samples(n: int = 100, seed: int = 42) -> list[PRERSSample
         samples.append(sample)
 
     return samples
-
-
-PRERSValidator.PRERS_DIMENSIONS = [
-    "architectural_clarity",
-    "risk_calibration",
-    "long_term_coherence",
-    "exploratory_A_W",
-    "tactical_A_W",
-    "ethical_A_O",
-    "pattern_A_W",
-]

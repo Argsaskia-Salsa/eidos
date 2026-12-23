@@ -46,6 +46,7 @@ from autonomy_core.idle_tracking import IdleHoursTracker
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     CuriosityClient,
+    IdentityClient,
     PredictLearnClient,
     ReflexdClient,
     TemporalStoreClient,
@@ -154,6 +155,7 @@ class AutonomousCore:
         reflexd_client: ReflexdClient,
         temporal_store_client: TemporalStoreClient,
         curiosity_client: CuriosityClient | None = None,
+        identity_client: IdentityClient | None = None,
         goal_monitor: GoalPursuitMonitor | None = None,
         teleological_persistence: TeleologicalPersistence | None = None,
         goal_generator: AutonomousGoalGenerator | None = None,
@@ -183,6 +185,7 @@ class AutonomousCore:
         self.reflexd_client = reflexd_client
         self.temporal_store_client = temporal_store_client
         self.curiosity_client = curiosity_client
+        self.identity_client = identity_client
 
         # Apperception PRERS metrics cache (OP-05): background fetch with 60s TTL
         self._apperception_metrics_cache: dict[str, Any] | None = None

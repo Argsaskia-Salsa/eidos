@@ -921,6 +921,21 @@ class SOULManager:
             parsed, entries = _parse_soul_content(content)
 
             self._soul_evolution_vector = dict(parsed.get("evolution_vector") or {})
+            # Initialize internal evolution_vector from SOUL.md evolution vector
+            # Map SOUL keys to PRERS dimensions (approximate mapping for bootstrap)
+            soul_vec = self._soul_evolution_vector
+            if soul_vec:
+                mapped = np.zeros(self.signature_dim)
+                # architectural_clarity -> PRER-7 (Compositionality)
+                if "architectural_clarity" in soul_vec:
+                    mapped[_PRERS_LOOKUP.get("prer-7", 6)] = float(soul_vec["architectural_clarity"])
+                # risk_calibration -> PRER-5 (Numbers/Uncertainty)
+                if "risk_calibration" in soul_vec:
+                    mapped[_PRERS_LOOKUP.get("prer-5", 4)] = float(soul_vec["risk_calibration"])
+                # long_term_coherence -> PRER-11 (Recursive Self-Modeling)
+                if "long_term_coherence" in soul_vec:
+                    mapped[_PRERS_LOOKUP.get("prer-11", 10)] = float(soul_vec["long_term_coherence"])
+                self.evolution_vector = np.clip(mapped, -1.0, 1.0)
             self._soul_anchors = dict(parsed.get("identity_anchors") or {})
             self._irreducible_core = list(parsed.get("irreducible_core") or [])
             # Phase 5.7.3: atrophied concepts (additive key; v1 snapshots
@@ -942,9 +957,64 @@ class SOULManager:
                     self._ghost_anchors = merged
                     self._ghost_anchors_overridden = True
             self._evolution_log = self._prune_log(entries)
+            # Initialize evolution_history from parsed evolution log entries
+            # so that prers_metrics() can compute self_model_coherence from file history
+            self._init_evolution_history_from_log()
             self._loaded = True
 
             return self._state_snapshot_locked()
+
+    def _init_evolution_history_from_log(self) -> None:
+        """Initialize evolution_history from _evolution_log entries.
+        
+        Parses the free-form content strings to extract delta_vector, drift,
+        trigger, and coupling_changes for PRERS self_model_coherence computation.
+        """
+        import re
+        import json
+        
+        for entry in self._evolution_log:
+            content = entry.content
+            # Expected format: "trigger: delta_vector=[...] drift_before=X drift_after=Y coupling_changes={...}"
+            delta_match = re.search(r'delta_vector=\[([^\]]+)\]', content)
+            drift_before_match = re.search(r'drift_before=([\d.]+)', content)
+            drift_after_match = re.search(r'drift_after=([\d.]+)', content)
+            trigger_match = re.search(r'^(\w+):', content)
+            coupling_match = re.search(r'coupling_changes=(\{.*\})', content)
+            
+            if not delta_match:
+                continue
+                
+            try:
+                delta_str = delta_match.group(1)
+                delta_vector = [float(x.strip()) for x in delta_str.split(',')]
+                if len(delta_vector) != 11:
+                    continue
+                    
+                drift_before = float(drift_before_match.group(1)) if drift_before_match else 0.0
+                drift_after = float(drift_after_match.group(1)) if drift_after_match else 0.0
+                trigger = trigger_match.group(1) if trigger_match else "unknown"
+                coupling_changes = {}
+                if coupling_match:
+                    coupling_changes = json.loads(coupling_match.group(1))
+                
+                hist_entry = {
+                    "timestamp": entry.timestamp,
+                    "delta_vector": delta_vector,
+                    "coupling_type": trigger,
+                    "success": True,
+                    "source": "file_history",
+                    "drift_before": drift_before,
+                    "drift_after": drift_after,
+                    "coupling_changes": coupling_changes,
+                }
+                self.evolution_history.append(hist_entry)
+            except (ValueError, json.JSONDecodeError):
+                continue
+        
+        # Cap at max history
+        if len(self.evolution_history) > MAX_EVOLUTION_HISTORY:
+            self.evolution_history = self.evolution_history[-MAX_EVOLUTION_HISTORY:]
 
     # ------------------------------------------------------------------
     # Phase 5.4 (5.4.1): frontmatter metadata + evolution log limits

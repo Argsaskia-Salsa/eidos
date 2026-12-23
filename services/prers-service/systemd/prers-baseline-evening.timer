@@ -6,7 +6,7 @@ Documentation=https://github.com/eidos/eidos
 OnCalendar=*-*-* 17:10:00
 AccuracySec=1m
 Persistent=true
-Unit=prers-baseline.service
+Unit=prers-baseline-evening.service
 
 [Install]
 WantedBy=timers.target

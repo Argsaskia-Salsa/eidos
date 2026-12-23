@@ -1,0 +1,24 @@
+[Unit]
+Description=PRERS Evening Baseline Collection (17:10, cron_evening source)
+Documentation=https://github.com/eidos/eidos
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/eidos/services/autonomy-core
+ExecStart=/home/erika/projects/eidos/.venv/bin/python -m autonomy_core.prers_baseline_collector --once --source cron_evening
+SyslogIdentifier=prers-baseline-evening
+
+# Resource limits
+MemoryMax=512M
+CPUQuota=50%
+
+# Security hardening
+# NoNewPrivileges=true
+# ProtectSystem=strict
+# ProtectHome=read-only
+# ReadWritePaths=%h/.local/share/prers %h/.local/share/eidos
+# PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

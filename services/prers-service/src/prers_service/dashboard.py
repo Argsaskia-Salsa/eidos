@@ -33,7 +33,7 @@ from eidos_shared.types import PRERS_DIMENSIONS
 
 from prers_service.calibration import CalibrationFileError, load_calibration
 from prers_service.config import PRERSConfig, load_config
-from prers_service.items import PRERSItem, get_item_bank
+from prers_service.items import PRERSItem, default_item_bank_path, get_item_bank
 from prers_service.reliability import ReliabilityAnalyzer
 from prers_service.scoring import ScoredResponse, estimate_theta_eap
 from prers_service.test_battery import (
@@ -578,6 +578,14 @@ class DashboardService:
     def _compute_coverage(self) -> dict[str, Any]:
         """Compute item-bank coverage against current system state."""
         items_path = Path(self.config.item_bank_path).expanduser()
+        repo_bank = default_item_bank_path()
+        if not items_path.exists() and repo_bank.is_file():
+            # G2 single source of truth: fall back to the repo-committed item
+            # bank, same resolution order as get_item_bank(). The config
+            # default data dir (~/.config/eidos/prers) is not deployed with
+            # an items.jsonl, so without this the card would permanently
+            # show the error branch on live systems.
+            items_path = repo_bank
         system_state_path = Path("/home/erika/.local/share/eidos/prers_system_state.json")
 
         if not items_path.exists() or not system_state_path.exists():

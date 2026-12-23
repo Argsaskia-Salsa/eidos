@@ -404,27 +404,46 @@ def prers_novelty_generation(core: Any) -> dict[str, float] | None:
 
 
 def prers_pattern_coherence(core: Any) -> dict[str, float] | None:
-    """Pattern coherence from DreamStep thought history (PRER8_01).
+    """Pattern coherence from DreamStep thought history, apperception fallback (PRER8_01).
 
-    Reads DreamStep's computed pattern coherence (mean cosine similarity
-    between consecutive thought vectors). None when the pipeline or the step
-    is not wired, or fewer than two thought vectors exist in history.
+    Primary source: DreamStep's mean cosine similarity of consecutive
+    thought vectors (the mechanism accepted in the LB-02 card scope, item 4).
+    Fallback: AutonomousCore's cached apperception metrics (60s TTL, OP-05)
+    when DreamStep is not wired or has insufficient history — same
+    monitor-first pattern as ``prers_identity_tracking``. None when neither
+    source has data — fail-soft, never a fabricated zero.
 
     Stem is ``pattern_coherence`` (unique to PRER8_01).
     """
+    # Primary: DreamStep thought history.
     pipeline = getattr(core, "tick_pipeline", None)
     steps = getattr(pipeline, "_steps", None) or {}
     dream = steps.get("dream")
-    if dream is None:
+    if dream is not None:
+        try:
+            metrics = dream.prers_metrics() or {}
+        except Exception:
+            metrics = {}
+        pc = metrics.get("pattern_coherence")
+        if pc is not None:
+            if isinstance(pc, dict):
+                val = pc.get("pattern_coherence")
+            else:
+                val = pc
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                return None
+            return {"pattern_coherence": float(val)}
+    # Fallback: apperception cache (local proxy).
+    getter = getattr(core, "get_cached_apparition_metrics", None)
+    if getter is None:
         return None
-    try:
-        metrics = dream.prers_metrics()
-    except Exception:
+    metrics = getter()
+    if metrics is None:
         return None
-    pc = metrics.get("pattern_coherence")
-    if pc is None:
+    pat_coh = metrics.get("pattern_coherence")
+    if not pat_coh or not isinstance(pat_coh, dict):
         return None
-    return pc
+    return {"pattern_coherence": float(pat_coh.get("pattern_coherence", 0.0))}
 
 
 def prers_hypothesis_validation(core: Any) -> dict[str, float] | None:
@@ -451,53 +470,88 @@ def prers_hypothesis_validation(core: Any) -> dict[str, float] | None:
 
 
 # ---------------------------------------------------------------------------
-# P2 — apperception (object_stability, precision, recall)
+# P2 — apperception (object_stability, precision, recall, identity_tracking, pattern_coherence)
 # ---------------------------------------------------------------------------
 
 
 def prers_object_stability(core: Any) -> dict[str, float] | None:
     """Object count/stability from apperception (PRER1_01).
 
-    Reads ApperceptionClient.get_prers_metrics() cache for validated
-    crystallization count and thought coherence.
-    None when the client is not wired or the cache is empty.
+    Reads AutonomousCore's cached apperception metrics (60s TTL, OP-05).
+    Returns stems: ``count``, ``stability``.
+    None when cache is stale/empty — fail-soft, never fabricates.
     """
-    client = getattr(core, "apperception_client", None)
-    if client is None:
+    metrics = core.get_cached_apparition_metrics()
+    if metrics is None:
         return None
-    try:
-        metrics = client.get_prers_metrics()
-        obj_stab = metrics.get("object_stability")
-        if not obj_stab or not isinstance(obj_stab, dict):
-            return None
-        return {
-            "object_count": float(obj_stab.get("object_count", 0.0)),
-            "stability": float(obj_stab.get("stability", 0.0)),
-        }
-    except Exception:
+    obj_stab = metrics.get("object_stability")
+    if not obj_stab or not isinstance(obj_stab, dict):
         return None
+    return {
+        "count": float(obj_stab.get("count", 0.0)),
+        "stability": float(obj_stab.get("stability", 0.0)),
+    }
 
 
-def prers_apperception_precision_recall(core: Any) -> dict[str, float] | None:
-    """Precision/recall from apperception filter (PRER1_02).
+def prers_precision(core: Any) -> dict[str, float] | None:
+    """Precision from apperception self-awareness (PRER1_02).
 
-    Reads ApperceptionClient.get_prers_metrics() cache for precision and recall.
-    None when the client is not wired or the cache is empty.
+    Reads AutonomousCore's cached apperception metrics (60s TTL, OP-05).
+    Stem: ``precision`` (self-awareness coherence_score).
+    None when cache is stale/empty — fail-soft.
     """
-    client = getattr(core, "apperception_client", None)
-    if client is None:
+    metrics = core.get_cached_apparition_metrics()
+    if metrics is None:
         return None
-    try:
-        metrics = client.get_prers_metrics()
-        pr = metrics.get("precision_recall")
-        if not pr or not isinstance(pr, dict):
-            return None
-        return {
-            "precision": float(pr.get("precision", 0.0)),
-            "recall": float(pr.get("recall", 0.0)),
-        }
-    except Exception:
+    precision = metrics.get("precision")
+    if not precision or not isinstance(precision, dict):
         return None
+    # Absent or non-numeric stem stays absent — never fabricate 0.0.
+    val = precision.get("precision")
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    return {"precision": float(val)}
+
+
+def prers_recall(core: Any) -> dict[str, float] | None:
+    """Recall from apperception crystallization rate (PRER1_02).
+
+    Reads AutonomousCore's cached apperception metrics (60s TTL, OP-05).
+    Stem: ``recall`` (validated / total crystallizations).
+    None when cache is stale/empty — fail-soft.
+    """
+    metrics = core.get_cached_apparition_metrics()
+    if metrics is None:
+        return None
+    recall = metrics.get("recall")
+    if not recall or not isinstance(recall, dict):
+        return None
+    # Absent or non-numeric stem stays absent — never fabricate 0.0.
+    val = recall.get("recall")
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return None
+    return {"recall": float(val)}
+
+
+def prers_identity_tracking(core: Any) -> dict[str, float] | None:
+    """Identity continuity across the formation window (PRER1_03).
+
+    Primary source: CouplingMonitor.prers_metrics() (authoritative).
+    Fallback: AutonomousCore's cached apperception metrics (OP-05, 60s TTL).
+    Returns stem: ``continuity`` from monitor, ``identity_tracking`` from apperception.
+    """
+    # Try authoritative CouplingMonitor first
+    monitor_result = _component_metric(core, "coupling_monitor", "identity_tracking")
+    if monitor_result is not None:
+        return monitor_result
+    # Fallback to apperception cache (local proxy)
+    metrics = core.get_cached_apparition_metrics()
+    if metrics is None:
+        return None
+    id_track = metrics.get("identity_tracking")
+    if not id_track or not isinstance(id_track, dict):
+        return None
+    return {"identity_tracking": float(id_track.get("identity_tracking", 0.0))}
 
 
 # ---------------------------------------------------------------------------
@@ -978,7 +1032,8 @@ PRODUCERS: tuple[tuple[str, Callable[[Any], dict[str, float] | None]], ...] = (
     ("pattern_coherence", prers_pattern_coherence),
     ("hypothesis_validation", prers_hypothesis_validation),
     ("object_stability", prers_object_stability),
-    ("apperception_precision_recall", prers_apperception_precision_recall),
+    ("precision", prers_precision),
+    ("recall", prers_recall),
     ("voice_attribution_accuracy", prers_voice_attribution_accuracy),
     ("attribution_consistency", prers_attribution_consistency),
     ("agent_detection", prers_agent_detection),

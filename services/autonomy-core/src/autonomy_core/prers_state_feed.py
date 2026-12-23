@@ -504,6 +504,50 @@ def build_tick_system_state(
         metrics["semantic_richness"] = semantic_richness
         metrics["richness"] = semantic_richness["richness"]
 
+    # ---- Apperception PRERS metrics (OP-05) -------------------------------
+    # Read cached PRERS metrics from ApperceptionClient (OP-05 async bridge).
+    # Feeds PRER1_01 (object_stability: count, stability),
+    # PRER1_02 (coherence: precision, recall),
+    # PRER1_03 (identity_tracking: identity_tracking),
+    # PRER8_01 (pattern_coherence: pattern_coherence).
+    # Fail-soft: missing/empty cache is omitted, not fabricated as 0.0.
+    apperception_client = getattr(core, "apperception_client", None)
+    if apperception_client is not None:
+        try:
+            apperception_metrics = apperception_client.get_prers_metrics()
+        except Exception:
+            apperception_metrics = {}
+        if apperception_metrics:
+            # object_stability (PRER1_01): count + stability
+            obj_stab = apperception_metrics.get("object_stability")
+            if isinstance(obj_stab, dict):
+                if "count" in obj_stab:
+                    metrics["object_stability_count"] = float(obj_stab["count"])
+                if "stability" in obj_stab:
+                    metrics["object_stability"] = float(obj_stab["stability"])
+            # coherence (PRER1_02): precision, recall
+            # Apperception service returns 'precision' and 'recall' directly (not nested under 'coherence')
+            if "precision" in apperception_metrics:
+                prec = apperception_metrics["precision"]
+                if isinstance(prec, dict) and "precision" in prec:
+                    metrics["precision"] = float(prec["precision"])
+                elif isinstance(prec, (int, float)):
+                    metrics["precision"] = float(prec)
+            if "recall" in apperception_metrics:
+                rec = apperception_metrics["recall"]
+                if isinstance(rec, dict) and "recall" in rec:
+                    metrics["recall"] = float(rec["recall"])
+                elif isinstance(rec, (int, float)):
+                    metrics["recall"] = float(rec)
+            # identity_tracking (PRER1_03)
+            id_track = apperception_metrics.get("identity_tracking")
+            if isinstance(id_track, dict) and "identity_tracking" in id_track:
+                metrics["identity_tracking"] = float(id_track["identity_tracking"])
+            # pattern_coherence (PRER8_01)
+            pat_coh = apperception_metrics.get("pattern_coherence")
+            if pat_coh is not None:
+                metrics["pattern_coherence"] = float(pat_coh)
+
     # coherence — included ONLY when actually measured (see docstring).
     if coherence is not None:
         metrics["coherence"] = float(coherence)

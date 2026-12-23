@@ -774,6 +774,10 @@ class ApperceptionLayer:
         self.crystallization_events.append(event)
 
         logger.info(f"Self-awareness passed: coherence={thought.magnitude:.3f}")
+
+        # Record thought in self-awareness history for PRERS metrics
+        self.self_awareness.update(thought)
+
         return True
 
     def crystallize_to_action(self, thought: ThoughtVector) -> dict | None:

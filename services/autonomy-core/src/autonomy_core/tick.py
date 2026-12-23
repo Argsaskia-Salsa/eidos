@@ -34,6 +34,7 @@ from autonomy_core.generative_core import GenerativeCore, attach_generative_core
 from autonomy_core.mcp_client import (
     ApperceptionClient,
     CuriosityClient,
+    IdentityClient,
     PredictLearnClient,
     ReflexdClient,
     TemporalStoreClient,
@@ -200,6 +201,11 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         timeout=config.mcp_timeout,
         max_retries=config.mcp_max_retries,
     ) if config.curiosity_enabled else None
+    identity_client = IdentityClient(
+        base_url=config.identity_mcp_url,
+        timeout=config.mcp_timeout,
+        max_retries=config.mcp_max_retries,
+    )
 
     core = AutonomousCore(
         config=config,
@@ -215,6 +221,7 @@ async def create_core(config: AutonomyConfig | None = None) -> AutonomousCore:
         reflexd_client=reflexd_client,
         temporal_store_client=temporal_store_client,
         curiosity_client=curiosity_client,
+        identity_client=identity_client,
         goal_monitor=goal_monitor,
         teleological_persistence=teleological_persistence,
         goal_generator=goal_generator,
@@ -501,6 +508,33 @@ async def _monitor_ws_server(websocket):
         print(f"[DEBUG] WS client disconnected, remaining clients: {len(_ws_clients)}")
 
 
+async def apperception_metrics_fetch_loop(
+    core, stop_event: asyncio.Event, fetch_interval: float = 60.0
+) -> None:
+    """Background fetch for apperception PRERS metrics with 60s TTL cache (OP-05).
+
+    Fetches immediately on start, then once per *fetch_interval* seconds until
+    *stop_event* is set. Fail-soft: fetch errors are logged and retried on the
+    next interval, never fatal.
+    """
+    # Initial fetch
+    try:
+        await core.fetch_apparition_metrics()
+    except Exception:
+        pass  # fail-soft: initial fetch failure is ok
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=fetch_interval)
+        except TimeoutError:
+            pass
+        if stop_event.is_set():
+            break
+        try:
+            await core.fetch_apparition_metrics()
+        except Exception as exc:
+            logger.debug("apperception metrics background fetch error (fail-soft): %s", exc)
+
+
 async def run_service(config: AutonomyConfig | None = None) -> None:
     """Run the autonomy core as a service with monitoring HTTP server."""
     if config is None:
@@ -577,29 +611,11 @@ async def run_service(config: AutonomyConfig | None = None) -> None:
             pass
 
     # Background task: fetch apperception PRERS metrics every 60s (OP-05)
-    async def _apperception_metrics_fetch_loop():
-        """Background fetch for apperception PRERS metrics with 60s TTL cache."""
-        fetch_interval = 60.0  # seconds
-        # Initial fetch
-        try:
-            await core.fetch_apparition_metrics()
-        except Exception:
-            pass  # fail-soft: initial fetch failure is ok
-        while not stop_event.is_set():
-            try:
-                await asyncio.wait_for(stop_event.wait(), timeout=fetch_interval)
-            except TimeoutError:
-                pass
-            if stop_event.is_set():
-                break
-            try:
-                await core.fetch_apparition_metrics()
-            except Exception as exc:
-                logger.debug("apperception metrics background fetch error (fail-soft): %s", exc)
-
     # Run tick loop
     tick_task = asyncio.create_task(_tick_loop(core, config, stop_event))
-    apperception_fetch_task = asyncio.create_task(_apperception_metrics_fetch_loop())
+    apperception_fetch_task = asyncio.create_task(
+        apperception_metrics_fetch_loop(core, stop_event)
+    )
 
     try:
         # Run WebSocket server, HTTP server, and tick loop concurrently

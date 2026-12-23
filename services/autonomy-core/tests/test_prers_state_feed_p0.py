@@ -177,8 +177,10 @@ def test_error_rate_trend_first_sample_no_shift():
         "error_rate": pytest.approx(0.10),
         "window_mean": pytest.approx(0.10),
         "window_size": 1,
+        # CUSUM runs from the first sample; with a single point the residual
+        # is 0, so no shift is flagged (documented: emits ``shift_detected``).
+        "shift_detected": False,
     }
-    assert "shift" not in trend  # no prior sample -> no shift indicator
 
 
 def test_error_rate_trend_window_evolution():

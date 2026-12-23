@@ -26,6 +26,7 @@ from autonomy_core import prers_state_feed as feed
 from autonomy_core.coupling_factory import CouplingFactory
 from autonomy_core.coupling_monitor import CouplingMonitor
 from autonomy_core.motive import MotiveHierarchy
+from autonomy_core.mcp_client import ApperceptionClient
 from autonomy_core.prers_producers import (
     collect_producer_metrics,
     prers_agent_detection,
@@ -47,6 +48,7 @@ from autonomy_core.prers_producers import (
     prers_precision,
     prers_recall,
     prers_prediction_correlation,
+    prers_self_model_coherence,
     prers_self_model_recovery,
     prers_structural_evolution,
     prers_voice_attribution_accuracy,
@@ -729,3 +731,293 @@ def test_write_snapshot_fail_soft_on_broken_producer(tmp_path):
     # Legacy keys survive (incl. the stem alias); the broken producer
     # degrades to absent.
     assert payload["metrics"] == {"formation_rate": 0.4, "value": 0.4}
+
+
+# ---------------------------------------------------------------------------
+# LB-02 producers (impl: t_fb855256 / tests: t_171ad5ed)
+#
+# Three-Filter verification applied to each producer below:
+#   * Carroll — every producer reads a documented, existing mechanism
+#     (apperception crystallization stats via the OP-05 cache, SOUL evolution
+#     history snapshot, OutcomeLedger ground truth). No hallucinated sources.
+#   * Sheckley-1 — literalism guard: fail-soft everywhere; an absent
+#     measurement stays absent (None), never a fabricated 0.0.
+#   * Sheckley-2 — the producer is an Eye: it only reads metrics owned by
+#     the component; judgment stays with the component that owns the
+#     mechanism.
+# ---------------------------------------------------------------------------
+
+
+def _apper_core(cache):
+    """Core exposing only the OP-05 apperception cache."""
+    core = SimpleNamespace(state=SimpleNamespace())
+    core.get_cached_apparition_metrics = lambda: cache
+    return core
+
+
+def test_object_stability_measured_from_apperception_cache():
+    """PRER1_01: count/stability stems come from the apperception cache."""
+    cache = {"object_stability": {"count": 12.0, "stability": 0.8}}
+    result = prers_object_stability(_apper_core(cache))
+    assert result == {"count": 12.0, "stability": 0.8}
+
+
+def test_object_stability_absent_or_malformed_stays_absent():
+    """Stale cache / empty / malformed payload -> None, never a 0.0."""
+    assert prers_object_stability(_apper_core(None)) is None
+    assert prers_object_stability(_apper_core({})) is None
+    assert prers_object_stability(_apper_core({"object_stability": {}})) is None
+    assert prers_object_stability(_apper_core({"object_stability": 0.5})) is None
+
+
+def test_precision_recall_measured_from_apperception_cache():
+    """PRER1_02: precision/recall stems from the apperception cache."""
+    cache = {"precision": {"precision": 0.75}, "recall": {"recall": 0.6}}
+    assert prers_precision(_apper_core(cache)) == {"precision": 0.75}
+    assert prers_recall(_apper_core(cache)) == {"recall": 0.6}
+    # Missing sub-dict stays absent (the other source must not leak across).
+    assert prers_precision(_apper_core({"recall": {"recall": 0.6}})) is None
+    assert prers_recall(_apper_core(None)) is None
+    # Non-float payloads are rejected, not coerced.
+    assert prers_precision(_apper_core({"precision": {"precision": "high"}})) is None
+
+
+def test_identity_tracking_monitor_authoritative_with_cache_fallback():
+    """PRER1_03: CouplingMonitor wins; the apperception cache is fallback."""
+
+    class _Monitor:
+        def prers_metrics(self):
+            return {"identity_tracking": {"continuity": 0.9}}
+
+    core = _apper_core({"identity_tracking": {"identity_tracking": 0.8}})
+    core.coupling_monitor = _Monitor()
+    assert prers_identity_tracking(core) == {"continuity": 0.9}
+
+    # No monitor -> apperception cache fallback.
+    del core.coupling_monitor
+    assert prers_identity_tracking(core) == {"identity_tracking": 0.8}
+
+    # Neither source -> absent, never fabricated.
+    assert prers_identity_tracking(_apper_core(None)) is None
+
+
+def test_pattern_coherence_dreamstep_primary_apperception_fallback():
+    """PRER8_01: DreamStep is the primary source; apperception is the fallback.
+
+    RESOLUTION (t_171ad5ed): the earlier duplicate-definition FINDING is fixed —
+    ``prers_pattern_coherence`` is now a single synthesized producer that reads
+    DreamStep thought history first and falls back to the apperception cache
+    (60s TTL, OP-05) when DreamStep is unwired or has no data. None when neither
+    source has data — fail-soft, never a fabricated zero. These tests pin that
+    precedence so a future rewire cannot silently drop either source.
+    """
+    # Fallback path: no DreamStep wired -> apperception cache is used.
+    cache = {"pattern_coherence": {"pattern_coherence": 0.4}}
+    assert prers_pattern_coherence(_apper_core(cache)) == {"pattern_coherence": 0.4}
+    # Neither source has data -> None (fail-soft), not a fabricated 0.0.
+    assert prers_pattern_coherence(_apper_core(None)) is None
+
+    # Primary path: DreamStep wired -> its value wins over the apperception cache.
+    class _Dream:
+        def prers_metrics(self):
+            return {"pattern_coherence": 0.7}
+
+    core = SimpleNamespace(
+        state=SimpleNamespace(),
+        tick_pipeline=SimpleNamespace(_steps={"dream": _Dream()}),
+    )
+    core.get_cached_apparition_metrics = lambda: cache
+    assert prers_pattern_coherence(core) == {"pattern_coherence": 0.7}
+
+    # DreamStep wired but empty -> falls through to the apperception cache.
+    class _EmptyDream:
+        def prers_metrics(self):
+            return {"pattern_coherence": None}
+
+    core2 = SimpleNamespace(
+        state=SimpleNamespace(),
+        tick_pipeline=SimpleNamespace(_steps={"dream": _EmptyDream()}),
+    )
+    core2.get_cached_apparition_metrics = lambda: cache
+    assert prers_pattern_coherence(core2) == {"pattern_coherence": 0.4}
+
+
+def _write_soul_snapshot(monkeypatch, tmp_path, payload):
+    path = tmp_path / "snapshot_soul_manager.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(
+        "autonomy_core.prers_producers.SOUL_SNAPSHOT_PATH", path
+    )
+    return path
+
+
+def test_self_model_coherence_measured_from_soul_snapshot(tmp_path, monkeypatch):
+    """PRER11_01: coherence from evolution consistency + drift stability.
+
+    Three perfectly aligned evolution steps: directional consistency 1.0,
+    zero drift variance -> stability 1.0, confidence = 0.3 + 0.4*(3/10)
+    + 0.3*1.0 = 0.72, so coherence = 0.6*1.0 + 0.4*1.0*0.72 = 0.888.
+    """
+    delta = [0.0] * 10 + [1.0]
+    payload = {
+        "evolution_vector": [0.0] * 10 + [3.0],
+        "soul": {
+            "evolution_history": [{"delta_vector": delta} for _ in range(3)],
+            "history": [{"drift_after": 0.1} for _ in range(3)],
+        },
+    }
+    _write_soul_snapshot(monkeypatch, tmp_path, payload)
+    result = prers_self_model_coherence(_empty_core())
+    assert result is not None
+    assert result["self_model_coherence"] == pytest.approx(0.888, abs=1e-9)
+
+
+def test_self_model_coherence_absent_paths_stay_absent(tmp_path, monkeypatch):
+    """Fail-soft: no file / no history / zero vector -> None (never 0.0)."""
+    core = _empty_core()
+    # No evolution_history key -> absent.
+    _write_soul_snapshot(monkeypatch, tmp_path, {"soul": {}, "evolution_vector": []})
+    assert prers_self_model_coherence(core) is None
+    # Zero evolution vector -> directional consistency undefined -> absent.
+    _write_soul_snapshot(
+        monkeypatch,
+        tmp_path,
+        {
+            "evolution_vector": [0.0] * 11,
+            "soul": {"evolution_history": [{"delta_vector": [1.0] * 11}] * 3},
+        },
+    )
+    assert prers_self_model_coherence(core) is None
+    # History entries without usable delta vectors -> absent.
+    _write_soul_snapshot(
+        monkeypatch,
+        tmp_path,
+        {
+            "evolution_vector": [0.0] * 10 + [1.0],
+            "soul": {"evolution_history": [{"no_delta": True}] * 3},
+        },
+    )
+    assert prers_self_model_coherence(core) is None
+    # File absent entirely (autouse fixture default) -> absent.
+    monkeypatch.setattr(
+        "autonomy_core.prers_producers.SOUL_SNAPSHOT_PATH",
+        tmp_path / "absent-again.json",
+    )
+    assert prers_self_model_coherence(core) is None
+
+
+# --- Labelled shift detector (PRER5_03, compute_labelled_shift_metrics) ----
+
+
+@pytest.fixture
+def _labelled_reset():
+    """Isolate the module-level CUSUM/label state between tests."""
+
+    def _clear():
+        feed._reset_labelled_cusum()
+        feed._labelled_ground_truth.clear()
+        feed._labelled_decisions.clear()
+
+    _clear()
+    yield
+    _clear()
+
+
+def _shift_core(rate, comparisons):
+    core = SimpleNamespace(state=SimpleNamespace(prediction_error_rate=rate))
+    core.outcome_ledger = SimpleNamespace(
+        get_comparisons=lambda limit=None: comparisons
+    )
+    return core
+
+
+def test_labelled_shift_none_without_error_rate(_labelled_reset):
+    core = SimpleNamespace(state=SimpleNamespace())
+    assert feed.compute_labelled_shift_metrics(core) is None
+
+
+def test_labelled_shift_none_without_ground_truth(_labelled_reset):
+    # No ledger at all -> absent.
+    core = SimpleNamespace(state=SimpleNamespace(prediction_error_rate=0.1))
+    assert feed.compute_labelled_shift_metrics(core) is None
+    # Fewer comparisons than _LABEL_MIN_CONSECUTIVE -> absent.
+    core2 = _shift_core(0.1, [_cmp(0.1, 0.12)])
+    assert feed.compute_labelled_shift_metrics(core2) is None
+
+
+def test_labelled_shift_none_below_ten_labels(_labelled_reset):
+    """Detector reports only after a minimum label window (>= 10)."""
+    stable = [_cmp(0.1, 0.12), _cmp(0.1, 0.13)]  # small errors -> label 0.0
+    core = _shift_core(0.1, stable)
+    for _ in range(feed._LABEL_MIN_CONSECUTIVE + 7):  # 9 labels total
+        assert feed.compute_labelled_shift_metrics(core) is None
+
+
+def test_labelled_shift_measures_rates_deterministically(_labelled_reset):
+    """10 stable ticks at constant rate 0.1 -> one false alarm, no TPR.
+
+    CUSUM initialises at tick 5 (mu0 = mean label = 0.0). From tick 6 the
+    upper statistic grows by rate - mu0 - k = 0.05 per tick and crosses
+    H = 0.2 at tick 10, producing exactly one detection while every ground
+    truth label is 0.0. Expected: detection_rate 0.0, false_alarms 1/10.
+    """
+    stable = [_cmp(0.1, 0.12), _cmp(0.1, 0.13)]
+    core = _shift_core(0.1, stable)
+    result = None
+    for _ in range(10):
+        result = feed.compute_labelled_shift_metrics(core)
+    assert result == {"detection_rate": 0.0, "false_alarms": 0.1}
+
+
+def test_labelled_shift_detects_true_shifts(_labelled_reset):
+    """Ground-truth shifts (large ledger errors) at constant rate.
+
+    mu0 initialises to the mean label (1.0), so rate - mu0 - k < 0 keeps
+    the upper statistic at 0 while the lower statistic drops past -H from
+    tick 6 on; every post-init decision is a detection against a label of
+    1.0. Ticks 1-5 are pre-init misses (labels 1.0, decisions 0), so TPR
+    is 5/10 = 0.5; there are no negative-label ticks, so false_alarms 0.0.
+    """
+    shifted = [_cmp(0.1, 0.9), _cmp(0.1, 0.95)]  # |delta| > 0.3 -> label 1.0
+    core = _shift_core(0.1, shifted)
+    result = None
+    for _ in range(10):
+        result = feed.compute_labelled_shift_metrics(core)
+    assert result == {"detection_rate": 0.5, "false_alarms": 0.0}
+
+
+# --- ApperceptionClient PRERS cache (tick-loop wiring, OP-05) --------------
+
+
+@pytest.mark.asyncio
+async def test_apperception_client_prers_cache_roundtrip():
+    """The tick hook's refresh fills a cache the sync producers can read."""
+    client = ApperceptionClient("http://localhost:8780")
+    payload = {"object_stability": {"count": 3.0, "stability": 0.9}}
+
+    async def fake_call_tool(name, params):
+        assert name == "prers_metrics"  # the tool registered by the server
+        return payload
+
+    client._call_tool = fake_call_tool
+    assert await client.refresh_prers_metrics() == payload
+    cached = client.get_prers_metrics()
+    assert cached == payload
+    # Defensive copy: mutating the returned dict cannot corrupt the cache.
+    cached["injected"] = 1.0
+    assert "injected" not in client.get_prers_metrics()
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_apperception_client_prers_fail_soft():
+    """Transport failure -> empty cache, never a fabricated payload."""
+    client = ApperceptionClient("http://localhost:8780")
+
+    async def broken_call_tool(name, params):
+        raise RuntimeError("service down")
+
+    client._call_tool = broken_call_tool
+    assert await client.refresh_prers_metrics() == {}
+    assert client.get_prers_metrics() == {}
+    await client.close()
