@@ -33,6 +33,7 @@
 | [generative-fs](#generative-fs)                           | Daemon          | AI-powered generative file system                            | 8797                       | ✅ Active                      |
 | [time-service](#time-service)                             | Daemon          | Internal clock, NTP sync, StateVector updates                | —                          | ✅ Active                      |
 | [eidos-monitors](#eidos-monitors)                         | Monitor         | Aggregated monitoring dashboard                              | —                          | ⚠️ Not Running                 |
+| [metrics-dashboard](#metrics-dashboard)                   | Dashboard Server | Eidos Observability Dashboard: per-source snapshots, staleness alerts, PRERS view, Prometheus /metrics | 8798                       | ✅ Active                      |
 | [jedi-club-evening](#jedi-club-evening)                   | Oneshot (Timer) | Daily Jedi Club scraper at 21:00                             | —                          | ✅ Timer Active                |
 | [Hermes Agent Gateway](#hermes-agent-gateway)             | Platform Component | Hermes Agent messaging platform integration                  | —                          | ✅ Active                      |
 
@@ -106,6 +107,7 @@
 | **agent-channel**  | SSE server for agent communication          |
 | **Eidos LLM Gateway**  | MCP server for LLM routing                      |
 | **eidos-monitors** | Aggregated monitoring dashboard             |
+| **metrics-dashboard** | Eidos Observability Dashboard — per-source snapshot store, change/staleness detection, PRERS view, Prometheus exposition on port 8798 |
 | **Hermes Agent Gateway** | Hermes Agent messaging platform integration |
 
 ### External Integrations
@@ -337,6 +339,17 @@ Validates via `PRERSValidator` (CTT/IRA reliability, IRT calibration, DIF analys
 **Purpose:** Aggregated monitoring dashboard  
 **Status:** ⚠️ Not Running
 
+### metrics-dashboard
+**Type:** Dashboard Server (user service, direct)  
+**File:** `~/.config/systemd/user/eidos-metrics-dashboard.service` (runs `platform/metrics_store/dashboard_server.py --host 0.0.0.0 --port 8798` from the repo venv)  
+**Module:** `platform.metrics_store.dashboard_server`  
+**Purpose:** Eidos Observability Dashboard — read-only observability over per-service metrics snapshots scraped every 5 minutes by `eidos-metrics-snapshot.timer` into `~/.local/share/eidos/metrics_snapshots.sqlite`. Shows current value + history + change-vs-previous per source; detects changed/new/disappeared/frozen sources; raises staleness alerts for sources silent >2h; serves the PRERS baseline view (`/prers`); exposes its own Prometheus `/metrics` (e.g. `eidos_metrics_source_last_success_timestamp`, `eidos_metrics_source_silent`). Prometheus scrapes the dashboard itself (`localhost:8798` job in prometheus.yml).  
+**Port:** 8798 (HTTP, bound to 0.0.0.0; UI `http://127.0.0.1:8798`, PRERS view at `/prers`)  
+**State:** `~/.local/share/eidos/metrics_snapshots.sqlite` (scraper writes; dashboard reads read-only). Retention: rows older than 7 days purged on every scraper run; DB file capped at 500 MB (oldest 20% purged + VACUUM).  
+**Dependencies:** None — reads the SQLite store only.  
+**API:** `GET /health`, `GET /api/snapshot` (per-source ok/latency/n_samples/error), `GET /api/changes` (changed/new/disappeared/frozen + top deltas), `GET /api/alerts` (staleness, >2h silent sources), `GET /api/prers`, `GET /api/history`, `GET /metrics`; UI pages `/` and `/prers`  
+**Status:** ✅ Active — `eidos-metrics-dashboard.service` enabled, `Restart=on-failure`; verified live 2026-12-23 (`GET :8798/health` → `{"ok": true}`, timer armed with next run within ~5–10 min)
+
 ### jedi-club-evening
 **Type:** Oneshot + Timer (user service, direct)  
 **Files:** `~/.config/systemd/user/jedi-club-evening.service`, `jedi-club-evening.timer`  
@@ -419,4 +432,4 @@ See [service_creation_guide.md](service_creation_guide.md) for complete template
 
 ---
 
-*Last updated: December 19, 2026 — port/type/status synchronized with docs/architecture.md; all values verified live (ss -tlnp + systemctl --user).*
+*Last updated: December 23, 2026 — metrics-dashboard entry added (port 8798; `GET :8798/health` → `{"ok": true}`, unit active+enabled, timer armed). Other entries synchronized with docs/architecture.md per prior live verification (ss -tlnp + systemctl --user).*

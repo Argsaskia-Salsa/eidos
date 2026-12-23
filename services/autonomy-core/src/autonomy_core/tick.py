@@ -57,6 +57,7 @@ from autonomy_core.metrics import (
     refresh_process_memory,
     start_metrics_server,
     stop_metrics_server,
+    update_state_vector_gauges,
 )
 from autonomy_core.motive import MotiveHierarchy
 from autonomy_core.outcome_ledger import get_outcome_ledger
@@ -356,6 +357,17 @@ async def _tick_loop(core, config, stop_event):
     """Background task that runs the autonomy tick loop."""
     tick_interval = config.tick_interval
 
+    # t_4625213d: seed the StateVector field gauges once from the persisted
+    # state so /metrics exposes the series immediately after a restart,
+    # before the first tick completes. Fail-soft — observability must never
+    # break the loop.
+    _sv_state = getattr(core, "state", None)
+    if _sv_state is not None:
+        try:
+            update_state_vector_gauges(_sv_state)
+        except Exception:
+            pass
+
     while not stop_event.is_set():
         # LB-02: reconcile approval resolutions (CLI/external processes) BEFORE
         # the tick so human decisions take effect without a restart: approved
@@ -451,6 +463,21 @@ async def _tick_loop(core, config, stop_event):
                     voice_id=result.stress_signal.voice_id
                 ).set(1)
             refresh_process_memory('autonomy-core')
+
+            # t_4625213d: StateVector field gauges (dashboard "Must show" gap).
+            # Same hook as the other tick gauges. Read the live StateVector:
+            # core.state is the canonical handle; when the Phase4 loop runs it
+            # SYNC-INs a freshly loaded vector each tick, so prefer its state
+            # when present. Fail-soft — observability must never break the tick.
+            _sv_state = getattr(core, "state", None)
+            _p4_state = getattr(getattr(core, "phase4_loop", None), "state", None)
+            if _p4_state is not None:
+                _sv_state = _p4_state
+            if _sv_state is not None:
+                try:
+                    update_state_vector_gauges(_sv_state)
+                except Exception:
+                    pass
 
             # Broadcast tick completion event
             await _broadcast_event("tick_completed", {

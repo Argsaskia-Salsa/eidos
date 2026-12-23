@@ -2,8 +2,10 @@
 Prometheus metrics instrumentation for all services.
 """
 
+import math
 import time
 from pathlib import Path
+from typing import Any
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
@@ -364,8 +366,131 @@ STRESS_CHANNEL = Gauge(
     'Per-channel stress level from the 3-channel coupling architecture '
     '(channel = A_W tool / A_O social / A_A identity)',
     ['service', 'channel'],
-    registry=REGISTRY
+    registry=REGISTRY,
 )
+
+# =============================================================================
+# STATE VECTOR FIELDS (t_4625213d — t_34fd1fdf "Must show" gap)
+# =============================================================================
+# The observability dashboard mandates showing the State Vector fields; until
+# now NO service exported them. These gauges are set from the live
+# StateVector at tick end in tick._tick_loop — the same hook that sets
+# TICK_STRESS / STRESS_CHANNEL — and are seeded once at startup so a fresh
+# restart exposes the series before the first tick completes.
+#
+# Anti-fabrication rule (enforced by update_state_vector_gauges): only the
+# real measured field value is exported — never a constant substitution, and
+# missing/non-finite fields are skipped. Each gauge's help text carries the
+# 2026-12-23 producer audit: which component writes the field and whether
+# the live canonical tick (TickPipeline → _run_pipeline_tick) refreshes it
+# on the persisted StateVector or only on the tick-local SystemState copy.
+
+STATE_VECTOR_GAUGES: dict[str, Gauge] = {}
+
+
+def _register_state_vector_gauge(field: str, help_text: str) -> Gauge:
+    gauge = Gauge(f"eidos_state_vector_{field}", help_text, registry=REGISTRY)
+    STATE_VECTOR_GAUGES[field] = gauge
+    return gauge
+
+
+STATE_VECTOR_GAUGES["valence"] = _register_state_vector_gauge(
+    "valence",
+    "Valence from the live StateVector. Producer: computed every tick into "
+    "the tick SystemState (PERCEIVE synthesized mass, contagion blend, "
+    "MOTIVE leading motive) but NOT mirrored back onto StateVector by the "
+    "canonical pipeline tick — value shown is the last persisted one.",
+)
+STATE_VECTOR_GAUGES["arousal"] = _register_state_vector_gauge(
+    "arousal",
+    "Arousal from the live StateVector. Producer: computed every tick into "
+    "the tick SystemState (PERCEIVE synthesized mass, contagion blend) but "
+    "NOT mirrored back onto StateVector by the canonical pipeline tick — "
+    "value shown is the last persisted one.",
+)
+STATE_VECTOR_GAUGES["clarity"] = _register_state_vector_gauge(
+    "clarity",
+    "Clarity from the live StateVector. Producer: computed every tick into "
+    "the tick SystemState by the PERCEIVE synthesized mass but NOT mirrored "
+    "back onto StateVector by the canonical pipeline tick — value shown is "
+    "the last persisted one.",
+)
+STATE_VECTOR_GAUGES["stress_level"] = _register_state_vector_gauge(
+    "stress_level",
+    "Stress level from the live StateVector. Producer: computed every tick "
+    "by the stress detector into the tick SystemState but NOT mirrored back "
+    "onto StateVector by the canonical pipeline tick — value shown is the "
+    "last persisted one (live per-tick stress: eidos_autonomy_tick_stress).",
+)
+STATE_VECTOR_GAUGES["prediction_error_rate"] = _register_state_vector_gauge(
+    "prediction_error_rate",
+    "Prediction error rate from the live StateVector. Producer: none inside "
+    "the live service tick — the predict-learn (:8781) ingestion lives in "
+    "scripts/intrinsic_desire_wrapped.py, which is not the systemd "
+    "entrypoint — value shown is the last persisted one or the default.",
+)
+STATE_VECTOR_GAUGES["coupling_formation_rate"] = _register_state_vector_gauge(
+    "coupling_formation_rate",
+    "Coupling formation rate from the live StateVector. Producer: computed "
+    "live by CouplingMonitor.get_formation_rate(), but its "
+    "sync_to_state_vector() runs only in the Phase4 loop path, not in the "
+    "canonical pipeline tick — value shown is the last persisted one.",
+)
+STATE_VECTOR_GAUGES["prer11_activation"] = _register_state_vector_gauge(
+    "prer11_activation",
+    "PRER-11 activation from the live StateVector. Producer: "
+    "refresh_prer11_activation updates it every tick (baseline 1.0 when no "
+    "PRER-11 signal exists from curiosity) — value shown is live.",
+)
+STATE_VECTOR_GAUGES["ethical_A_O_idle_hours"] = _register_state_vector_gauge(
+    "ethical_A_O_idle_hours",
+    "Idle hours of the ethical A_O coupling from the live StateVector. "
+    "Producer: IdleHoursTracker updates and mirrors it every tick "
+    "(GAP1-P0-2) — value shown is live.",
+)
+STATE_VECTOR_GAUGES["strategic_A_W_idle_hours"] = _register_state_vector_gauge(
+    "strategic_A_W_idle_hours",
+    "Idle hours of the strategic A_W coupling from the live StateVector. "
+    "Producer: IdleHoursTracker updates and mirrors it every tick "
+    "(GAP1-P0-2) — value shown is live.",
+)
+
+
+def _finite_float(value: Any) -> float | None:
+    """Coerce to a finite float, or None — the anti-fabrication guard.
+
+    NaN/inf never reach the endpoint: a non-measured number is not reported
+    as one.
+    """
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(result) or math.isinf(result):
+        return None
+    return result
+
+
+def update_state_vector_gauges(state: Any) -> int:
+    """Set every ``eidos_state_vector_*`` gauge from a live StateVector.
+
+    Reads the real measured field values only — never substitutes constants.
+    Fields that are missing, non-numeric or non-finite are skipped (the
+    gauge keeps its previous value), so the endpoint can never show a
+    fabricated number.
+
+    Returns the number of gauges set.
+    """
+    if state is None:
+        return 0
+    set_count = 0
+    for field, gauge in STATE_VECTOR_GAUGES.items():
+        value = _finite_float(getattr(state, field, None))
+        if value is None:
+            continue
+        gauge.set(value)
+        set_count += 1
+    return set_count
 
 TICK_FAILURE_COUNT = Counter(
     'eidos_autonomy_tick_failure_total',
